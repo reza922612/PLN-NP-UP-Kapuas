@@ -24,6 +24,7 @@ import {
   FileCheck2,
   X,
   ArrowLeftRight,
+  Package,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import PlnNpLogo from '../common/PlnNpLogo';
@@ -68,6 +69,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         { id: 'sppd', label: 'Pengajuan SPPD', icon: Plane },
         { id: 'letter-numbers', label: 'Nomor Surat & BA', icon: FileCheck2 },
         { id: 'vehicles', label: 'Kendaraan Dinas', icon: Car },
+        { id: 'atk', label: 'Pengelolaan ATK', icon: Package },
         { id: 'certifications', label: 'Data Sertifikasi', icon: Award },
         { id: 'org-structure', label: 'Struktur Organisasi', icon: ShieldCheck },
       ],

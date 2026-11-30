@@ -9,6 +9,7 @@
         "email": { "type": "string", "format": "email" },
         "displayName": { "type": "string", "maxLength": 256 },
         "role": { "type": "string", "enum": ["super_admin", "admin", "viewer", "employee"] },
+        "atkRole": { "type": "string", "enum": ["super_admin", "admin_up", "admin_unit", "manager", "pegawai"] },
         "unitId": { "type": "string", "maxLength": 128 },
         "employeeId": { "type": "string", "maxLength": 128 },
         "themePreference": { "type": "string", "enum": ["light", "dark"] },
@@ -134,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -372,7 +373,9 @@
             "regulasi_doc",
             "perdir_doc",
             "publication_media",
-            "mutation_doc"
+            "mutation_doc",
+            "atk_nota",
+            "atk_transfer"
           ]
         },
         "isPublic": { "type": "boolean" },
@@ -763,6 +766,223 @@
         "status", "appliedToEmployee", "createdByUid", "createdByEmail", "createdByName",
         "createdAt", "updatedAt"
       ]
+    },
+    "AtkCategory": {
+      "title": "AtkCategory",
+      "description": "Dynamic stationery (ATK) category master record",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 300 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "name", "isActive", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AtkItem": {
+      "title": "AtkItem",
+      "description": "Per-unit ATK master item with isolated real-time stock balance",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 128 },
+        "kodeAtk": { "type": "string", "maxLength": 64 },
+        "namaAtk": { "type": "string", "maxLength": 200 },
+        "kategoriAtk": { "type": "string", "maxLength": 128 },
+        "spesifikasi": { "type": "string", "maxLength": 500 },
+        "satuan": { "type": "string", "maxLength": 64 },
+        "stokAwal": { "type": "number" },
+        "currentStock": { "type": "number" },
+        "stokMinimum": { "type": "number" },
+        "hargaSatuanTerakhir": { "type": "number" },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "lokasiPenyimpanan": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Aktif", "Nonaktif"] },
+        "lastTransferRef": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "kodeAtk", "namaAtk", "kategoriAtk", "satuan", "stokAwal", "currentStock", "stokMinimum", "hargaSatuanTerakhir", "unitKerja", "lokasiPenyimpanan", "status", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "AtkPurchase": {
+      "title": "AtkPurchase",
+      "description": "Immutable ATK purchase transaction supporting multiple line items per invoice",
+      "type": "object",
+      "properties": {
+        "purchaseId": { "type": "string", "maxLength": 128 },
+        "nomorTransaksi": { "type": "string", "maxLength": 64 },
+        "dedupeKey": { "type": "string", "maxLength": 256 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "tanggalPembelian": { "type": "string", "format": "date", "maxLength": 32 },
+        "items": { "type": "array" },
+        "totalItemQty": { "type": "number" },
+        "totalBiaya": { "type": "number" },
+        "namaToko": { "type": "string", "maxLength": 256 },
+        "nomorNota": { "type": "string", "maxLength": 128 },
+        "nomorPrkCoa": { "type": "string", "maxLength": 128 },
+        "sumberAnggaran": { "type": "string", "maxLength": 128 },
+        "dokumenBukti": { "type": "object" },
+        "keterangan": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["purchaseId", "nomorTransaksi", "dedupeKey", "unitKerja", "tanggalPembelian", "items", "totalItemQty", "totalBiaya", "namaToko", "nomorNota", "sumberAnggaran", "createdByUid", "createdByName", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "AtkUsage": {
+      "title": "AtkUsage",
+      "description": "ATK usage and employee withdrawal transaction history",
+      "type": "object",
+      "properties": {
+        "usageId": { "type": "string", "maxLength": 128 },
+        "nomorTransaksi": { "type": "string", "maxLength": 64 },
+        "dedupeKey": { "type": "string", "maxLength": 256 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "kodeAtk": { "type": "string", "maxLength": 64 },
+        "namaAtk": { "type": "string", "maxLength": 200 },
+        "kategoriAtk": { "type": "string", "maxLength": 128 },
+        "satuan": { "type": "string", "maxLength": 64 },
+        "jumlah": { "type": "number" },
+        "stokSebelum": { "type": "number" },
+        "stokSesudah": { "type": "number" },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "namaPegawai": { "type": "string", "maxLength": 256 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "tanggalPengambilan": { "type": "string", "format": "date", "maxLength": 32 },
+        "keperluan": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Menunggu Persetujuan", "Selesai", "Ditolak"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 256 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["usageId", "nomorTransaksi", "dedupeKey", "unitKerja", "itemId", "kodeAtk", "namaAtk", "kategoriAtk", "satuan", "jumlah", "stokSebelum", "stokSesudah", "namaPegawai", "nip", "bidang", "tanggalPengambilan", "keperluan", "status", "createdByUid", "createdByName", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "AtkTransfer": {
+      "title": "AtkTransfer",
+      "description": "Inter-unit ATK stock mutation and handover confirmation record",
+      "type": "object",
+      "properties": {
+        "transferId": { "type": "string", "maxLength": 128 },
+        "nomorTransaksi": { "type": "string", "maxLength": 64 },
+        "dedupeKey": { "type": "string", "maxLength": 256 },
+        "unitAsal": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "unitTujuan": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "itemIdAsal": { "type": "string", "maxLength": 128 },
+        "itemIdTujuan": { "type": "string", "maxLength": 128 },
+        "kodeAtk": { "type": "string", "maxLength": 64 },
+        "namaAtk": { "type": "string", "maxLength": 200 },
+        "kategoriAtk": { "type": "string", "maxLength": 128 },
+        "satuan": { "type": "string", "maxLength": 64 },
+        "jumlah": { "type": "number" },
+        "tanggalTransfer": { "type": "string", "format": "date", "maxLength": 32 },
+        "penanggungJawab": { "type": "string", "maxLength": 256 },
+        "keterangan": { "type": "string", "maxLength": 500 },
+        "buktiSerahTerima": { "type": "object" },
+        "status": { "type": "string", "enum": ["Menunggu Konfirmasi", "Selesai", "Ditolak"] },
+        "confirmedByUid": { "type": "string", "maxLength": 128 },
+        "confirmedByName": { "type": "string", "maxLength": 256 },
+        "confirmedAt": { "type": "string", "maxLength": 64 },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transferId", "nomorTransaksi", "dedupeKey", "unitAsal", "unitTujuan", "itemIdAsal", "kodeAtk", "namaAtk", "kategoriAtk", "satuan", "jumlah", "tanggalTransfer", "penanggungJawab", "keterangan", "status", "createdByUid", "createdByName", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "AtkStockOpname": {
+      "title": "AtkStockOpname",
+      "description": "Physical stock opname verification and approved balance adjustment record",
+      "type": "object",
+      "properties": {
+        "opnameId": { "type": "string", "maxLength": 128 },
+        "nomorTransaksi": { "type": "string", "maxLength": 64 },
+        "dedupeKey": { "type": "string", "maxLength": 256 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "tanggalOpname": { "type": "string", "format": "date", "maxLength": 32 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "kodeAtk": { "type": "string", "maxLength": 64 },
+        "namaAtk": { "type": "string", "maxLength": 200 },
+        "kategoriAtk": { "type": "string", "maxLength": 128 },
+        "satuan": { "type": "string", "maxLength": 64 },
+        "stokSistem": { "type": "number" },
+        "stokFisik": { "type": "number" },
+        "selisih": { "type": "number" },
+        "keterangan": { "type": "string", "maxLength": 500 },
+        "petugasPemeriksa": { "type": "string", "maxLength": 256 },
+        "status": { "type": "string", "enum": ["Sesuai", "Menunggu Persetujuan", "Disetujui", "Ditolak"] },
+        "alasanPenyesuaian": { "type": "string", "maxLength": 500 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 256 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "createdByEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["opnameId", "nomorTransaksi", "dedupeKey", "unitKerja", "tanggalOpname", "itemId", "kodeAtk", "namaAtk", "kategoriAtk", "satuan", "stokSistem", "stokFisik", "selisih", "keterangan", "petugasPemeriksa", "status", "createdByUid", "createdByName", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "AtkBudget": {
+      "title": "AtkBudget",
+      "description": "Annual ATK procurement budget allocation per operational unit with audit trail",
+      "type": "object",
+      "properties": {
+        "budgetId": { "type": "string", "maxLength": 128 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "tahun": { "type": "number" },
+        "paguAnggaran": { "type": "number" },
+        "catatan": { "type": "string", "maxLength": 500 },
+        "auditTrail": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["budgetId", "unitKerja", "tahun", "paguAnggaran", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "AtkStockLedger": {
+      "title": "AtkStockLedger",
+      "description": "Immutable chronological stock card ledger entries per item and unit",
+      "type": "object",
+      "properties": {
+        "ledgerId": { "type": "string", "maxLength": 128 },
+        "tanggalTransaksi": { "type": "string", "format": "date", "maxLength": 32 },
+        "nomorTransaksi": { "type": "string", "maxLength": 64 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "kodeAtk": { "type": "string", "maxLength": 64 },
+        "namaAtk": { "type": "string", "maxLength": 200 },
+        "kategoriAtk": { "type": "string", "maxLength": 128 },
+        "satuan": { "type": "string", "maxLength": 64 },
+        "jenisTransaksi": { "type": "string", "enum": ["Stok Awal", "Pembelian", "Pemakaian", "Transfer Masuk", "Transfer Keluar", "Penyesuaian"] },
+        "stokMasuk": { "type": "number" },
+        "stokKeluar": { "type": "number" },
+        "saldoStok": { "type": "number" },
+        "keterangan": { "type": "string", "maxLength": 500 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "petugasUid": { "type": "string", "maxLength": 128 },
+        "petugasName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ledgerId", "tanggalTransaksi", "nomorTransaksi", "unitKerja", "itemId", "kodeAtk", "namaAtk", "kategoriAtk", "satuan", "jenisTransaksi", "stokMasuk", "stokKeluar", "saldoStok", "keterangan", "referenceId", "petugasUid", "petugasName", "createdAt"]
     }
   },
   "firestore": {
@@ -881,6 +1101,38 @@
     "employee_mutations/{mutationId}": {
       "schema": "EmployeeMutation",
       "description": "Employee internal and external unit/position mutation workflow and permanent history"
+    },
+    "atk_categories/{categoryId}": {
+      "schema": "AtkCategory",
+      "description": "Dynamic ATK categories"
+    },
+    "atk_items/{itemId}": {
+      "schema": "AtkItem",
+      "description": "Per-unit ATK master data and isolated stock balances"
+    },
+    "atk_purchases/{purchaseId}": {
+      "schema": "AtkPurchase",
+      "description": "Immutable ATK procurement transactions"
+    },
+    "atk_usages/{usageId}": {
+      "schema": "AtkUsage",
+      "description": "ATK usage and employee withdrawal records"
+    },
+    "atk_transfers/{transferId}": {
+      "schema": "AtkTransfer",
+      "description": "Inter-unit ATK stock transfers and confirmations"
+    },
+    "atk_opnames/{opnameId}": {
+      "schema": "AtkStockOpname",
+      "description": "Stock opname counts and approved adjustments"
+    },
+    "atk_budgets/{budgetId}": {
+      "schema": "AtkBudget",
+      "description": "Annual ATK budget caps per unit"
+    },
+    "atk_stock_ledger/{ledgerId}": {
+      "schema": "AtkStockLedger",
+      "description": "Immutable ATK stock card movement ledger"
     }
   }
 }

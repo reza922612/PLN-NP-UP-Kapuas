@@ -16,6 +16,7 @@ import {
   Plane,
   Car,
   FileCheck2,
+  Package,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { signOut } from 'firebase/auth';
@@ -27,12 +28,13 @@ import SppdManagement from '../sppd/SppdManagement';
 import KnowledgeGovernanceView from '../knowledge/KnowledgeGovernanceView';
 import VehicleLoanManagement from '../vehicle/VehicleLoanManagement';
 import LetterNumberManagement from '../letter/LetterNumberManagement';
+import AtkManagement from '../atk/AtkManagement';
 
 const EmployeeDashboard: React.FC = () => {
   const { profile } = useAuth();
   const [employeeData, setEmployeeData] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'edit' | 'biometric' | 'sppd' | 'letter-numbers' | 'vehicles' | 'knowledge'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'edit' | 'biometric' | 'sppd' | 'letter-numbers' | 'vehicles' | 'atk' | 'knowledge'>('overview');
   const [knowledgeSection, setKnowledgeSection] = useState<KnowledgeSectionType>('knowledge-sharing');
 
   useEffect(() => {
@@ -201,6 +203,19 @@ const EmployeeDashboard: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('atk')}
+              className={cn(
+                'w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all',
+                activeTab === 'atk'
+                  ? 'bg-[#0072BC] text-white shadow-sm'
+                  : 'bg-white dark:bg-[#0E1A2E] text-slate-500 dark:text-slate-300 hover:text-[#173B65] border border-slate-200/80 dark:border-slate-800'
+              )}
+            >
+              <Package size={18} />
+              Pengambilan ATK
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('knowledge')}
               className={cn(
                 'w-full flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-bold transition-all',
@@ -265,6 +280,12 @@ const EmployeeDashboard: React.FC = () => {
                 employees={[employeeData]}
                 defaultEmployee={employeeData}
                 canManage={false}
+                compactHeader
+              />
+            ) : activeTab === 'atk' ? (
+              <AtkManagement
+                employees={[employeeData]}
+                defaultEmployee={employeeData}
                 compactHeader
               />
             ) : activeTab === 'knowledge' ? (

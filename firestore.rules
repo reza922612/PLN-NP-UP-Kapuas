@@ -45,13 +45,34 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isAdminUp() {
+      return hasRole('super_admin') || (
+        hasRole('admin') && (
+          !('atkRole' in getUserData()) ||
+          getUserData().atkRole == null ||
+          getUserData().atkRole in ['admin_up', 'super_admin']
+        )
+      );
+    }
+
+    function isAtkUnitManager(unitKerja) {
+      return isAdminUp() || (
+        hasRole('admin') &&
+        'atkRole' in getUserData() &&
+        getUserData().atkRole == 'admin_unit' &&
+        'unitId' in getUserData() &&
+        getUserData().unitId == unitKerja
+      );
+    }
+
     // 1. Users Collection
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'email', 'role']) &&
-             data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'unitId', 'employeeId', 'themePreference', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'atkRole', 'unitId', 'employeeId', 'themePreference', 'createdAt', 'updatedAt']) &&
              data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
              data.email is string && data.email.size() > 0 && data.email.size() <= 256 &&
              data.role in ['super_admin', 'admin', 'viewer', 'employee'] &&
+             (!('atkRole' in data) || data.atkRole == null || data.atkRole in ['super_admin', 'admin_up', 'admin_unit', 'manager', 'pegawai']) &&
              (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 256)) &&
              (!('unitId' in data) || (data.unitId is string && data.unitId.size() <= 128)) &&
              (!('employeeId' in data) || data.employeeId == null || (data.employeeId is string && data.employeeId.size() <= 128)) &&
@@ -216,7 +237,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
              data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -460,7 +481,9 @@ service cloud.firestore {
                'regulasi_doc',
                'perdir_doc',
                'publication_media',
-               'mutation_doc'
+               'mutation_doc',
+               'atk_nota',
+               'atk_transfer'
              ] &&
              data.isPublic is bool &&
              data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 120 &&
@@ -1350,6 +1373,492 @@ service cloud.firestore {
                     incoming().createdAt == existing().createdAt &&
                     incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    // 24. ATK Inventory & Management System (Per-Unit Isolated Stock, Immutable Ledger & Budget)
+    function isValidAtkUnit(unitKerja) {
+      return unitKerja in [
+        'UP Kapuas',
+        'ULPLTD Sei Raya',
+        'ULPLTG/D Siantan',
+        'ULPLTD Ketapang',
+        'ULPLTD Sanggau dan Sintang'
+      ];
+    }
+
+    function isValidAtkAttachment(att) {
+      return att == null || (
+        att is map &&
+        att.keys().hasAll(['name', 'url', 'uploadedAt']) &&
+        att.keys().hasOnly(['name', 'url', 'size', 'type', 'uploadedAt']) &&
+        att.name is string && att.name.size() > 0 && att.name.size() <= 256 &&
+        att.url is string && att.url.size() > 0 && att.url.size() <= 1024 &&
+        att.uploadedAt is string && att.uploadedAt.size() <= 64
+      );
+    }
+
+    function isValidAtkCategory(data, categoryId) {
+      return data.keys().hasAll(['categoryId', 'name', 'isActive', 'createdByUid', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['categoryId', 'name', 'description', 'isActive', 'sortOrder', 'createdByUid', 'createdAt', 'updatedAt']) &&
+             data.categoryId == categoryId &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+             (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 300)) &&
+             data.isActive is bool &&
+             (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /atk_categories/{categoryId} {
+      allow get: if isValidId(categoryId) && isRegisteredUser();
+      allow list: if isRegisteredUser();
+      allow create: if isValidId(categoryId) && isAdminUp() &&
+                    isValidAtkCategory(incoming(), categoryId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId) && isAdminUp() &&
+                    isValidAtkCategory(incoming(), categoryId) &&
+                    incoming().categoryId == existing().categoryId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && hasRole('super_admin');
+    }
+
+    function isValidAtkItem(data, itemId) {
+      return data.keys().hasAll([
+               'itemId', 'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan',
+               'stokAwal', 'currentStock', 'stokMinimum', 'hargaSatuanTerakhir',
+               'unitKerja', 'lokasiPenyimpanan', 'status', 'createdByUid', 'createdByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'itemId', 'kodeAtk', 'namaAtk', 'kategoriAtk', 'spesifikasi', 'satuan',
+               'stokAwal', 'currentStock', 'stokMinimum', 'hargaSatuanTerakhir',
+               'unitKerja', 'lokasiPenyimpanan', 'status', 'lastTransferRef',
+               'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.itemId == itemId &&
+             data.kodeAtk is string && data.kodeAtk.size() > 0 && data.kodeAtk.size() <= 64 &&
+             data.namaAtk is string && data.namaAtk.size() > 0 && data.namaAtk.size() <= 200 &&
+             data.kategoriAtk is string && data.kategoriAtk.size() > 0 && data.kategoriAtk.size() <= 128 &&
+             (!('spesifikasi' in data) || (data.spesifikasi is string && data.spesifikasi.size() <= 500)) &&
+             data.satuan is string && data.satuan.size() > 0 && data.satuan.size() <= 64 &&
+             data.stokAwal is number && data.stokAwal >= 0 &&
+             data.currentStock is number && data.currentStock >= 0 &&
+             data.stokMinimum is number && data.stokMinimum >= 0 &&
+             data.hargaSatuanTerakhir is number && data.hargaSatuanTerakhir >= 0 &&
+             isValidAtkUnit(data.unitKerja) &&
+             data.lokasiPenyimpanan is string && data.lokasiPenyimpanan.size() <= 200 &&
+             data.status in ['Aktif', 'Nonaktif'] &&
+             (!('lastTransferRef' in data) || data.lastTransferRef == null || isValidId(data.lastTransferRef)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function canConfirmAtkTransferItemWrite(transferId) {
+      let trf = getAfter(/databases/$(database)/documents/atk_transfers/$(transferId)).data;
+      return isValidId(transferId) &&
+             existsAfter(/databases/$(database)/documents/atk_transfers/$(transferId)) &&
+             trf.status == 'Selesai' &&
+             (isAtkUnitManager(trf.unitAsal) || isAtkUnitManager(trf.unitTujuan));
+    }
+
+    match /atk_items/{itemId} {
+      allow get: if isValidId(itemId) && isRegisteredUser();
+      allow list: if isRegisteredUser();
+      allow create: if isValidId(itemId) &&
+                    isValidAtkItem(incoming(), itemId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time && (
+                      isAtkUnitManager(incoming().unitKerja) ||
+                      ('lastTransferRef' in incoming() && incoming().lastTransferRef != null && canConfirmAtkTransferItemWrite(incoming().lastTransferRef))
+                    );
+      allow update: if isValidId(itemId) &&
+                    isValidAtkItem(incoming(), itemId) &&
+                    incoming().itemId == existing().itemId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time && (
+                      (
+                        isAtkUnitManager(existing().unitKerja) &&
+                        isAtkUnitManager(incoming().unitKerja)
+                      ) ||
+                      (
+                        'lastTransferRef' in incoming() &&
+                        incoming().lastTransferRef != null &&
+                        incoming().unitKerja == existing().unitKerja &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['currentStock', 'lastTransferRef', 'updatedAt']) &&
+                        canConfirmAtkTransferItemWrite(incoming().lastTransferRef)
+                      )
+                    );
+      allow delete: if isValidId(itemId) && hasRole('super_admin');
+    }
+
+    function isValidAtkPurchase(data, purchaseId) {
+      return data.keys().hasAll([
+               'purchaseId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'tanggalPembelian',
+               'items', 'totalItemQty', 'totalBiaya', 'namaToko', 'nomorNota',
+               'sumberAnggaran', 'createdByUid', 'createdByName', 'createdByEmail',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'purchaseId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'tanggalPembelian',
+               'items', 'totalItemQty', 'totalBiaya', 'namaToko', 'nomorNota',
+               'nomorPrkCoa', 'sumberAnggaran', 'dokumenBukti', 'keterangan',
+               'createdByUid', 'createdByName', 'createdByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             data.purchaseId == purchaseId &&
+             data.nomorTransaksi is string && data.nomorTransaksi.size() > 0 && data.nomorTransaksi.size() <= 64 &&
+             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 256 &&
+             isValidAtkUnit(data.unitKerja) &&
+             data.tanggalPembelian is string && data.tanggalPembelian.size() > 0 && data.tanggalPembelian.size() <= 32 &&
+             data.items is list && data.items.size() > 0 && data.items.size() <= 100 &&
+             data.items[0] is map &&
+             data.items[0].itemId is string &&
+             data.items[0].jumlah is number && data.items[0].jumlah > 0 &&
+             data.items[0].hargaSatuan is number && data.items[0].hargaSatuan >= 0 &&
+             data.totalItemQty is number && data.totalItemQty > 0 &&
+             data.totalBiaya is number && data.totalBiaya >= 0 &&
+             data.namaToko is string && data.namaToko.size() > 0 && data.namaToko.size() <= 256 &&
+             data.nomorNota is string && data.nomorNota.size() > 0 && data.nomorNota.size() <= 128 &&
+             (!('nomorPrkCoa' in data) || data.nomorPrkCoa == null || (data.nomorPrkCoa is string && data.nomorPrkCoa.size() <= 128)) &&
+             data.sumberAnggaran is string && data.sumberAnggaran.size() > 0 && data.sumberAnggaran.size() <= 128 &&
+             (!('dokumenBukti' in data) || isValidAtkAttachment(data.dokumenBukti)) &&
+             (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 500)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.createdByEmail is string && data.createdByEmail.size() > 0 && data.createdByEmail.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /atk_purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(purchaseId) &&
+                    isValidAtkPurchase(incoming(), purchaseId) &&
+                    isAtkUnitManager(incoming().unitKerja) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    function isValidAtkUsage(data, usageId) {
+      return data.keys().hasAll([
+               'usageId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'itemId',
+               'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jumlah',
+               'stokSebelum', 'stokSesudah', 'namaPegawai', 'nip', 'bidang',
+               'tanggalPengambilan', 'keperluan', 'status',
+               'createdByUid', 'createdByName', 'createdByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'usageId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'itemId',
+               'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jumlah',
+               'stokSebelum', 'stokSesudah', 'employeeId', 'namaPegawai', 'nip', 'bidang',
+               'tanggalPengambilan', 'keperluan', 'status',
+               'approvedByUid', 'approvedByName', 'approvedAt', 'rejectionReason',
+               'createdByUid', 'createdByName', 'createdByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             data.usageId == usageId &&
+             data.nomorTransaksi is string && data.nomorTransaksi.size() > 0 && data.nomorTransaksi.size() <= 64 &&
+             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 256 &&
+             isValidAtkUnit(data.unitKerja) &&
+             isValidId(data.itemId) &&
+             data.kodeAtk is string && data.kodeAtk.size() > 0 && data.kodeAtk.size() <= 64 &&
+             data.namaAtk is string && data.namaAtk.size() > 0 && data.namaAtk.size() <= 200 &&
+             data.kategoriAtk is string && data.kategoriAtk.size() > 0 && data.kategoriAtk.size() <= 128 &&
+             data.satuan is string && data.satuan.size() > 0 && data.satuan.size() <= 64 &&
+             data.jumlah is number && data.jumlah > 0 &&
+             data.stokSebelum is number && data.stokSebelum >= 0 &&
+             data.stokSesudah is number && data.stokSesudah >= 0 &&
+             (!('employeeId' in data) || data.employeeId == null || (data.employeeId is string && data.employeeId.size() <= 128)) &&
+             data.namaPegawai is string && data.namaPegawai.size() > 0 && data.namaPegawai.size() <= 256 &&
+             data.nip is string && data.nip.size() > 0 && data.nip.size() <= 64 &&
+             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
+             data.tanggalPengambilan is string && data.tanggalPengambilan.size() > 0 && data.tanggalPengambilan.size() <= 32 &&
+             data.keperluan is string && data.keperluan.size() > 0 && data.keperluan.size() <= 500 &&
+             data.status in ['Menunggu Persetujuan', 'Selesai', 'Ditolak'] &&
+             (!('approvedByUid' in data) || data.approvedByUid == null || (data.approvedByUid is string && data.approvedByUid.size() <= 128)) &&
+             (!('approvedByName' in data) || data.approvedByName == null || (data.approvedByName is string && data.approvedByName.size() <= 256)) &&
+             (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is string && data.approvedAt.size() <= 64)) &&
+             (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.createdByEmail is string && data.createdByEmail.size() > 0 && data.createdByEmail.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /atk_usages/{usageId} {
+      allow get: if isValidId(usageId) && (
+        isViewer() ||
+        (isRegisteredUser() && (
+          existing().createdByUid == request.auth.uid ||
+          existing().employeeId == getUserData().get('employeeId', '')
+        ))
+      );
+      allow list: if isViewer() || (
+        isRegisteredUser() && (
+          resource.data.createdByUid == request.auth.uid ||
+          resource.data.employeeId == getUserData().get('employeeId', '')
+        )
+      );
+      allow create: if isValidId(usageId) &&
+                    isValidAtkUsage(incoming(), usageId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time &&
+                    exists(/databases/$(database)/documents/atk_items/$(incoming().itemId)) && (
+                      (isAtkUnitManager(incoming().unitKerja) && incoming().status == 'Selesai') ||
+                      (isRegisteredUser() && incoming().status == 'Menunggu Persetujuan')
+                    );
+      allow update: if isValidId(usageId) &&
+                    isAtkUnitManager(existing().unitKerja) &&
+                    isValidAtkUsage(incoming(), usageId) &&
+                    existing().status == 'Menunggu Persetujuan' &&
+                    incoming().status in ['Selesai', 'Ditolak'] &&
+                    incoming().usageId == existing().usageId &&
+                    incoming().itemId == existing().itemId &&
+                    incoming().unitKerja == existing().unitKerja &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByEmail == existing().createdByEmail &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function isValidAtkTransfer(data, transferId) {
+      return data.keys().hasAll([
+               'transferId', 'nomorTransaksi', 'dedupeKey', 'unitAsal', 'unitTujuan',
+               'itemIdAsal', 'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jumlah',
+               'tanggalTransfer', 'penanggungJawab', 'keterangan', 'status',
+               'createdByUid', 'createdByName', 'createdByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'transferId', 'nomorTransaksi', 'dedupeKey', 'unitAsal', 'unitTujuan',
+               'itemIdAsal', 'itemIdTujuan', 'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jumlah',
+               'tanggalTransfer', 'penanggungJawab', 'keterangan', 'buktiSerahTerima', 'status',
+               'confirmedByUid', 'confirmedByName', 'confirmedAt', 'rejectionReason',
+               'createdByUid', 'createdByName', 'createdByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             data.transferId == transferId &&
+             data.nomorTransaksi is string && data.nomorTransaksi.size() > 0 && data.nomorTransaksi.size() <= 64 &&
+             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 256 &&
+             isValidAtkUnit(data.unitAsal) &&
+             isValidAtkUnit(data.unitTujuan) &&
+             data.unitAsal != data.unitTujuan &&
+             isValidId(data.itemIdAsal) &&
+             (!('itemIdTujuan' in data) || data.itemIdTujuan == null || isValidId(data.itemIdTujuan)) &&
+             data.kodeAtk is string && data.kodeAtk.size() > 0 && data.kodeAtk.size() <= 64 &&
+             data.namaAtk is string && data.namaAtk.size() > 0 && data.namaAtk.size() <= 200 &&
+             data.kategoriAtk is string && data.kategoriAtk.size() > 0 && data.kategoriAtk.size() <= 128 &&
+             data.satuan is string && data.satuan.size() > 0 && data.satuan.size() <= 64 &&
+             data.jumlah is number && data.jumlah > 0 &&
+             data.tanggalTransfer is string && data.tanggalTransfer.size() > 0 && data.tanggalTransfer.size() <= 32 &&
+             data.penanggungJawab is string && data.penanggungJawab.size() > 0 && data.penanggungJawab.size() <= 256 &&
+             data.keterangan is string && data.keterangan.size() > 0 && data.keterangan.size() <= 500 &&
+             (!('buktiSerahTerima' in data) || isValidAtkAttachment(data.buktiSerahTerima)) &&
+             data.status in ['Menunggu Konfirmasi', 'Selesai', 'Ditolak'] &&
+             (!('confirmedByUid' in data) || data.confirmedByUid == null || (data.confirmedByUid is string && data.confirmedByUid.size() <= 128)) &&
+             (!('confirmedByName' in data) || data.confirmedByName == null || (data.confirmedByName is string && data.confirmedByName.size() <= 256)) &&
+             (!('confirmedAt' in data) || data.confirmedAt == null || (data.confirmedAt is string && data.confirmedAt.size() <= 64)) &&
+             (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.createdByEmail is string && data.createdByEmail.size() > 0 && data.createdByEmail.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /atk_transfers/{transferId} {
+      allow get: if isValidId(transferId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(transferId) &&
+                    isValidAtkTransfer(incoming(), transferId) &&
+                    isAtkUnitManager(incoming().unitAsal) &&
+                    incoming().status == 'Menunggu Konfirmasi' &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time &&
+                    exists(/databases/$(database)/documents/atk_items/$(incoming().itemIdAsal));
+      allow update: if isValidId(transferId) &&
+                    (isAtkUnitManager(existing().unitAsal) || isAtkUnitManager(existing().unitTujuan)) &&
+                    isValidAtkTransfer(incoming(), transferId) &&
+                    existing().status == 'Menunggu Konfirmasi' &&
+                    incoming().status in ['Selesai', 'Ditolak'] &&
+                    incoming().transferId == existing().transferId &&
+                    incoming().unitAsal == existing().unitAsal &&
+                    incoming().unitTujuan == existing().unitTujuan &&
+                    incoming().itemIdAsal == existing().itemIdAsal &&
+                    incoming().jumlah == existing().jumlah &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByEmail == existing().createdByEmail &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function isValidAtkOpname(data, opnameId) {
+      return data.keys().hasAll([
+               'opnameId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'tanggalOpname',
+               'itemId', 'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan',
+               'stokSistem', 'stokFisik', 'selisih', 'keterangan', 'petugasPemeriksa',
+               'status', 'createdByUid', 'createdByName', 'createdByEmail',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'opnameId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'tanggalOpname',
+               'itemId', 'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan',
+               'stokSistem', 'stokFisik', 'selisih', 'keterangan', 'petugasPemeriksa',
+               'status', 'alasanPenyesuaian', 'approvedByUid', 'approvedByName', 'approvedAt',
+               'rejectionReason', 'createdByUid', 'createdByName', 'createdByEmail',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.opnameId == opnameId &&
+             data.nomorTransaksi is string && data.nomorTransaksi.size() > 0 && data.nomorTransaksi.size() <= 64 &&
+             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 256 &&
+             isValidAtkUnit(data.unitKerja) &&
+             data.tanggalOpname is string && data.tanggalOpname.size() > 0 && data.tanggalOpname.size() <= 32 &&
+             isValidId(data.itemId) &&
+             data.kodeAtk is string && data.kodeAtk.size() > 0 && data.kodeAtk.size() <= 64 &&
+             data.namaAtk is string && data.namaAtk.size() > 0 && data.namaAtk.size() <= 200 &&
+             data.kategoriAtk is string && data.kategoriAtk.size() > 0 && data.kategoriAtk.size() <= 128 &&
+             data.satuan is string && data.satuan.size() > 0 && data.satuan.size() <= 64 &&
+             data.stokSistem is number && data.stokSistem >= 0 &&
+             data.stokFisik is number && data.stokFisik >= 0 &&
+             data.selisih is number &&
+             data.keterangan is string && data.keterangan.size() > 0 && data.keterangan.size() <= 500 &&
+             data.petugasPemeriksa is string && data.petugasPemeriksa.size() > 0 && data.petugasPemeriksa.size() <= 256 &&
+             data.status in ['Sesuai', 'Menunggu Persetujuan', 'Disetujui', 'Ditolak'] &&
+             (!('alasanPenyesuaian' in data) || data.alasanPenyesuaian == null || (data.alasanPenyesuaian is string && data.alasanPenyesuaian.size() <= 500)) &&
+             (!('approvedByUid' in data) || data.approvedByUid == null || (data.approvedByUid is string && data.approvedByUid.size() <= 128)) &&
+             (!('approvedByName' in data) || data.approvedByName == null || (data.approvedByName is string && data.approvedByName.size() <= 256)) &&
+             (!('approvedAt' in data) || data.approvedAt == null || (data.approvedAt is string && data.approvedAt.size() <= 64)) &&
+             (!('rejectionReason' in data) || data.rejectionReason == null || (data.rejectionReason is string && data.rejectionReason.size() <= 500)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.createdByEmail is string && data.createdByEmail.size() > 0 && data.createdByEmail.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /atk_opnames/{opnameId} {
+      allow get: if isValidId(opnameId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(opnameId) &&
+                    isValidAtkOpname(incoming(), opnameId) &&
+                    isAtkUnitManager(incoming().unitKerja) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time &&
+                    exists(/databases/$(database)/documents/atk_items/$(incoming().itemId)) && (
+                      (incoming().selisih == 0 && incoming().status == 'Sesuai') ||
+                      (incoming().selisih != 0 && incoming().status == 'Menunggu Persetujuan')
+                    );
+      allow update: if isValidId(opnameId) &&
+                    isAtkUnitManager(existing().unitKerja) &&
+                    isValidAtkOpname(incoming(), opnameId) &&
+                    existing().status == 'Menunggu Persetujuan' &&
+                    incoming().status in ['Disetujui', 'Ditolak'] &&
+                    incoming().opnameId == existing().opnameId &&
+                    incoming().itemId == existing().itemId &&
+                    incoming().unitKerja == existing().unitKerja &&
+                    incoming().selisih == existing().selisih &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByEmail == existing().createdByEmail &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function isValidAtkBudget(data, budgetId) {
+      return data.keys().hasAll(['budgetId', 'unitKerja', 'tahun', 'paguAnggaran', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['budgetId', 'unitKerja', 'tahun', 'paguAnggaran', 'catatan', 'auditTrail', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt']) &&
+             data.budgetId == budgetId &&
+             isValidAtkUnit(data.unitKerja) &&
+             data.tahun is int && data.tahun >= 2024 && data.tahun <= 2100 &&
+             data.paguAnggaran is number && data.paguAnggaran >= 0 &&
+             (!('catatan' in data) || data.catatan == null || (data.catatan is string && data.catatan.size() <= 500)) &&
+             (!('auditTrail' in data) || (data.auditTrail is list && data.auditTrail.size() <= 100)) &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /atk_budgets/{budgetId} {
+      allow get: if isValidId(budgetId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(budgetId) &&
+                    isValidAtkBudget(incoming(), budgetId) &&
+                    isAtkUnitManager(incoming().unitKerja) &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(budgetId) &&
+                    isValidAtkBudget(incoming(), budgetId) &&
+                    isAtkUnitManager(existing().unitKerja) &&
+                    incoming().budgetId == existing().budgetId &&
+                    incoming().unitKerja == existing().unitKerja &&
+                    incoming().tahun == existing().tahun &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function isValidAtkLedgerEntry(data, ledgerId) {
+      return data.keys().hasAll([
+               'ledgerId', 'tanggalTransaksi', 'nomorTransaksi', 'unitKerja', 'itemId',
+               'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jenisTransaksi',
+               'stokMasuk', 'stokKeluar', 'saldoStok', 'keterangan', 'referenceId',
+               'petugasUid', 'petugasName', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'ledgerId', 'tanggalTransaksi', 'nomorTransaksi', 'unitKerja', 'itemId',
+               'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jenisTransaksi',
+               'stokMasuk', 'stokKeluar', 'saldoStok', 'keterangan', 'referenceId',
+               'petugasUid', 'petugasName', 'createdAt'
+             ]) &&
+             data.ledgerId == ledgerId &&
+             data.tanggalTransaksi is string && data.tanggalTransaksi.size() > 0 && data.tanggalTransaksi.size() <= 32 &&
+             data.nomorTransaksi is string && data.nomorTransaksi.size() > 0 && data.nomorTransaksi.size() <= 64 &&
+             isValidAtkUnit(data.unitKerja) &&
+             isValidId(data.itemId) &&
+             data.kodeAtk is string && data.kodeAtk.size() > 0 && data.kodeAtk.size() <= 64 &&
+             data.namaAtk is string && data.namaAtk.size() > 0 && data.namaAtk.size() <= 200 &&
+             data.kategoriAtk is string && data.kategoriAtk.size() > 0 && data.kategoriAtk.size() <= 128 &&
+             data.satuan is string && data.satuan.size() > 0 && data.satuan.size() <= 64 &&
+             data.jenisTransaksi in ['Stok Awal', 'Pembelian', 'Pemakaian', 'Transfer Masuk', 'Transfer Keluar', 'Penyesuaian'] &&
+             data.stokMasuk is number && data.stokMasuk >= 0 &&
+             data.stokKeluar is number && data.stokKeluar >= 0 &&
+             data.saldoStok is number && data.saldoStok >= 0 &&
+             data.keterangan is string && data.keterangan.size() > 0 && data.keterangan.size() <= 500 &&
+             data.referenceId is string && data.referenceId.size() > 0 && data.referenceId.size() <= 128 &&
+             data.petugasUid is string && data.petugasUid == request.auth.uid &&
+             data.petugasName is string && data.petugasName.size() > 0 && data.petugasName.size() <= 256 &&
+             data.createdAt == request.time;
+    }
+
+    match /atk_stock_ledger/{ledgerId} {
+      allow get: if isValidId(ledgerId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(ledgerId) &&
+                    isValidAtkLedgerEntry(incoming(), ledgerId) && (
+                      isAtkUnitManager(incoming().unitKerja) ||
+                      (
+                        incoming().jenisTransaksi in ['Transfer Masuk', 'Transfer Keluar'] &&
+                        canConfirmAtkTransferItemWrite(incoming().referenceId)
+                      )
+                    );
+      allow update, delete: if false;
     }
   }
 }

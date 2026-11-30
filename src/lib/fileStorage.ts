@@ -23,7 +23,9 @@ export type FileCategory =
   | 'regulasi_doc'
   | 'perdir_doc'
   | 'publication_media'
-  | 'mutation_doc';
+  | 'mutation_doc'
+  | 'atk_nota'
+  | 'atk_transfer';
 
 export interface UploadFileSmartOptions {
   file: File | Blob;

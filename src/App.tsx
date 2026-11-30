@@ -30,6 +30,7 @@ import PublicationManagementView from './components/dashboard/PublicationManagem
 import VehicleLoanManagement from './components/vehicle/VehicleLoanManagement';
 import LetterNumberManagement from './components/letter/LetterNumberManagement';
 import MutationManagement from './components/employee/MutationManagement';
+import AtkManagement from './components/atk/AtkManagement';
 import LandingPage from './components/public/LandingPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
@@ -49,6 +50,7 @@ const TAB_TITLES: Record<string, string> = {
   sppd: 'Pengajuan SPPD',
   'letter-numbers': 'Pengajuan Nomor Surat & Berita Acara',
   vehicles: 'Peminjaman & Tracking Kendaraan Dinas',
+  atk: 'Pengelolaan Alat Tulis Kantor (ATK)',
   certifications: 'Data Sertifikasi',
   'org-structure': 'Struktur Organisasi',
   'knowledge-sharing': 'Knowledge Sharing Forum',
@@ -340,6 +342,8 @@ const MainApp: React.FC = () => {
             canManage={profile?.role === 'admin' || profile?.role === 'super_admin'}
           />
         );
+      case 'atk':
+        return <AtkManagement employees={employees} />;
       case 'knowledge-sharing':
       case 'cop':
       case 'inovasi':

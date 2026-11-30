@@ -327,6 +327,39 @@ function buildVehicleLoanMessageText(body: Record<string, unknown>, senderLocal:
   return lines.join("\n");
 }
 
+function buildAtkStockAlertMessageText(
+  body: Record<string, unknown>,
+  senderLocal: string
+): string | null {
+  const recipientName = clampField(body?.recipientName || "Pengelola ATK", 200);
+  const unitKerja = clampField(body?.unitKerja, 128);
+  const itemsSummary = clampField(body?.itemsSummary, 1600);
+  const totalCriticalCount = Number(body?.totalCriticalCount || 0);
+  const tanggal = clampField(body?.tanggal, 32) || new Date().toISOString().slice(0, 10);
+
+  if (!unitKerja || !itemsSummary) {
+    return null;
+  }
+
+  return [
+    `Yth. Bapak/Ibu ${recipientName},`,
+    ``,
+    `*PERINGATAN STOK ATK KRITIS / HABIS — SIMAP UP KAPUAS*`,
+    `Unit Kerja: *${unitKerja}*`,
+    `Tanggal Monitoring: ${tanggal}`,
+    `Total Item Memerlukan Pengadaan Segera: *${totalCriticalCount} Jenis ATK*`,
+    ``,
+    `Daftar ATK yang mencapai batas minimum / habis:`,
+    itemsSummary,
+    ``,
+    `Mohon segera ditindaklanjuti melalui menu Pengelolaan ATK di SIMAP UP Kapuas.`,
+    ``,
+    `PT PLN Nusantara Power`,
+    `Unit Pembangkitan Kapuas`,
+    `WhatsApp Resmi SIMAP: ${senderLocal}`,
+  ].join("\n");
+}
+
 async function sendViaConfiguredGateway(recipient: string, messageText: string) {
   const sender = resolveSimapSender();
   const cfg = resolveWhatsAppConfig();
@@ -580,6 +613,8 @@ async function startServer() {
       messageText = buildVehicleLoanMessageText(req.body || {}, sender.local);
     } else if (category === "letter_number") {
       messageText = buildLetterMessageText(req.body || {}, sender.local);
+    } else if (category === "atk_stock_alert") {
+      messageText = buildAtkStockAlertMessageText(req.body || {}, sender.local);
     } else {
       res.status(400).json({
         sent: false,

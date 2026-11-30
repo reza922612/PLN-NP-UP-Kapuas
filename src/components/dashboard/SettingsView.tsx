@@ -23,7 +23,8 @@ import { logActivity } from '../../lib/activityLogger';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { cn } from '../../lib/utils';
-import { ThemeMode, UserProfile, UserRole } from '../../types';
+import { AtkRole, ThemeMode, UserProfile, UserRole } from '../../types';
+import { ATK_UNIT_OPTIONS } from '../../data/atkConstants';
 import { PageHeader, SectionCard } from '../common/DashboardUI';
 import BiometricSettingsCard from '../common/BiometricSettingsCard';
 import {
@@ -159,8 +160,20 @@ const SettingsView: React.FC = () => {
     setUpdatingUid(targetUser.uid);
     setErrorMsg(null);
     try {
+      const defaultAtkRole: AtkRole =
+        newRole === 'super_admin'
+          ? 'super_admin'
+          : newRole === 'admin'
+          ? targetUser.atkRole === 'admin_unit'
+            ? 'admin_unit'
+            : 'admin_up'
+          : newRole === 'viewer'
+          ? 'manager'
+          : 'pegawai';
+
       await updateDoc(doc(db, 'users', targetUser.uid), {
         role: newRole,
+        atkRole: defaultAtkRole,
         updatedAt: serverTimestamp(),
       });
       await logActivity({
@@ -171,13 +184,49 @@ const SettingsView: React.FC = () => {
         description: `Mengubah hak akses akun ${targetUser.email} menjadi ${newRole.replace('_', ' ')}`,
       });
       setUsersList((prev) =>
-        prev.map((u) => (u.uid === targetUser.uid ? { ...u, role: newRole } : u))
+        prev.map((u) =>
+          u.uid === targetUser.uid ? { ...u, role: newRole, atkRole: defaultAtkRole } : u
+        )
       );
       setSavedNotice(`Hak akses ${targetUser.email} diperbarui menjadi ${ROLE_LABELS[newRole].name}.`);
       setTimeout(() => setSavedNotice(null), 3500);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
       setErrorMsg('Gagal memperbarui peran pengguna.');
+    } finally {
+      setUpdatingUid(null);
+    }
+  };
+
+  const handleChangeUserAtkScope = async (
+    targetUser: UserProfile,
+    atkRole: AtkRole,
+    unitId: string
+  ) => {
+    if (!isSuperAdmin || targetUser.uid === user?.uid) return;
+    setUpdatingUid(targetUser.uid);
+    setErrorMsg(null);
+    try {
+      await updateDoc(doc(db, 'users', targetUser.uid), {
+        atkRole,
+        unitId,
+        updatedAt: serverTimestamp(),
+      });
+      await logActivity({
+        action: 'UPDATE',
+        entityType: 'system',
+        entityId: targetUser.uid,
+        entityName: targetUser.email,
+        description: `Mengatur kewenangan ATK ${targetUser.email}: ${atkRole} (${unitId}).`,
+      });
+      setUsersList((prev) =>
+        prev.map((u) => (u.uid === targetUser.uid ? { ...u, atkRole, unitId } : u))
+      );
+      setSavedNotice(`Kewenangan ATK ${targetUser.email} diperbarui (${unitId}).`);
+      setTimeout(() => setSavedNotice(null), 3500);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+      setErrorMsg('Gagal memperbarui kewenangan unit ATK.');
     } finally {
       setUpdatingUid(null);
     }
@@ -544,7 +593,7 @@ const SettingsView: React.FC = () => {
                 <thead className="bg-[#F4F8FB] dark:bg-[#0B172A] border-b border-slate-100 dark:border-slate-800">
                   <tr className="text-[11px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">
                     <th className="px-6 py-3.5">Pengguna</th>
-                    <th className="px-6 py-3.5">Unit</th>
+                    <th className="px-6 py-3.5">Unit &amp; Scope ATK</th>
                     <th className="px-6 py-3.5">Tema</th>
                     <th className="px-6 py-3.5 text-right">Peran Akses</th>
                   </tr>
@@ -567,7 +616,45 @@ const SettingsView: React.FC = () => {
                           <p className="text-[11px] text-slate-400">{u.email}</p>
                         </td>
                         <td className="px-6 py-3.5 text-slate-600 dark:text-slate-300 font-medium">
-                          {u.unitId || 'UP Kapuas'}
+                          {isSuperAdmin && !isSelf && u.role === 'admin' ? (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <select
+                                value={u.atkRole === 'admin_unit' ? 'admin_unit' : 'admin_up'}
+                                disabled={updatingUid === u.uid}
+                                onChange={(e) =>
+                                  handleChangeUserAtkScope(
+                                    u,
+                                    e.target.value as AtkRole,
+                                    u.unitId || 'UP Kapuas'
+                                  )
+                                }
+                                className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold"
+                              >
+                                <option value="admin_up">Admin UP Kapuas (Semua Unit)</option>
+                                <option value="admin_unit">Admin Unit Layanan</option>
+                              </select>
+                              <select
+                                value={u.unitId || 'UP Kapuas'}
+                                disabled={updatingUid === u.uid}
+                                onChange={(e) =>
+                                  handleChangeUserAtkScope(
+                                    u,
+                                    u.atkRole === 'admin_unit' ? 'admin_unit' : 'admin_up',
+                                    e.target.value
+                                  )
+                                }
+                                className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold"
+                              >
+                                {ATK_UNIT_OPTIONS.map((unitName) => (
+                                  <option key={unitName} value={unitName}>
+                                    {unitName}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : (
+                            <span>{u.unitId || 'UP Kapuas'}</span>
+                          )}
                         </td>
                         <td className="px-6 py-3.5 text-slate-500 dark:text-slate-400 capitalize">
                           {u.themePreference || 'light'}

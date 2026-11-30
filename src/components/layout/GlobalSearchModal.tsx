@@ -41,6 +41,11 @@ const NAV_SHORTCUTS = [
     label: 'Peminjaman & Tracking Kendaraan',
     desc: 'Pengajuan kendaraan dinas, Perintah Jalan PIC & live tracking GPS',
   },
+  {
+    id: 'atk',
+    label: 'Pengelolaan Alat Tulis Kantor (ATK)',
+    desc: 'Master ATK, pembelian, pemakaian, anggaran, mutasi antarunit, stock opname & kartu stok',
+  },
   { id: 'analytics', label: 'Laporan & Analitik', desc: 'Grafik Bar, Line, Donut dan ekspor analitik' },
   { id: 'certifications', label: 'Data Sertifikasi', desc: 'Pemantauan masa berlaku sertifikat' },
   { id: 'org-structure', label: 'Struktur Organisasi', desc: 'Hierarki jabatan dan profil personel' },

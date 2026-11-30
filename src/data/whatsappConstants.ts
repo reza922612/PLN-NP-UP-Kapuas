@@ -228,6 +228,32 @@ export function buildVehicleLoanWhatsAppMessage(loan: {
   return lines.join('\n');
 }
 
+export function buildAtkStockAlertWhatsAppMessage(alertData: {
+  recipientName: string;
+  unitKerja: string;
+  itemsSummary: string;
+  totalCriticalCount: number;
+  tanggal: string;
+}): string {
+  return [
+    `Yth. Bapak/Ibu ${alertData.recipientName || 'Pengelola ATK'},`,
+    '',
+    '*PERINGATAN STOK ATK KRITIS / HABIS — SIMAP UP KAPUAS*',
+    `Unit Kerja: *${alertData.unitKerja}*`,
+    `Tanggal Monitoring: ${alertData.tanggal}`,
+    `Total Item Memerlukan Pengadaan Segera: *${alertData.totalCriticalCount} Jenis ATK*`,
+    '',
+    'Daftar ATK yang mencapai batas minimum / habis:',
+    alertData.itemsSummary,
+    '',
+    'Mohon segera ditindaklanjuti melalui menu Pengelolaan ATK (Pembelian atau Mutasi Stok Antarunit) di SIMAP.',
+    '',
+    'PT PLN Nusantara Power',
+    'Unit Pembangkitan Kapuas',
+    `WhatsApp Resmi SIMAP: ${SIMAP_WHATSAPP_NUMBER_LOCAL}`,
+  ].join('\n');
+}
+
 export async function fetchWhatsAppGatewayStatus(): Promise<WhatsAppGatewayStatus> {
   const defaultStatus: WhatsAppGatewayStatus = {
     configured: false,
@@ -324,6 +350,15 @@ export type SimapWhatsAppPayload =
       kendaraanNama?: string | null;
       driverNama?: string | null;
       berangkatJam?: string | null;
+    }
+  | {
+      category: 'atk_stock_alert';
+      nomorWhatsapp: string;
+      recipientName: string;
+      unitKerja: string;
+      itemsSummary: string;
+      totalCriticalCount: number;
+      tanggal: string;
     };
 
 export async function dispatchSimapWhatsAppNotification(

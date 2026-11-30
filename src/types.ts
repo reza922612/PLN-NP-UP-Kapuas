@@ -1,4 +1,5 @@
 export type UserRole = 'super_admin' | 'admin' | 'viewer' | 'employee';
+export type AtkRole = 'super_admin' | 'admin_up' | 'admin_unit' | 'manager' | 'pegawai';
 export type EmployeeStatus = 'Pegawai Organik' | 'Pegawai Tugas Khusus' | 'Tenaga Alih Daya';
 export type CompanyName = 'PT PLN Nusantara Power' | 'PT PLN (Persero)' | 'PT PLN Paguntaka Cahaya Nusantara' | 'PT Mitra Karya Prima';
 export type ThemeMode = 'light' | 'dark';
@@ -7,6 +8,7 @@ export interface UserProfile {
   uid: string;
   email: string;
   role: UserRole;
+  atkRole?: AtkRole;
   displayName: string;
   unitId?: string;
   employeeId?: string;
@@ -149,7 +151,8 @@ export type ActivityEntityType =
   | 'knowledge'
   | 'publikasi'
   | 'vehicle'
-  | 'letter_number';
+  | 'letter_number'
+  | 'atk';
 
 export interface ActivityLog {
   id?: string;
@@ -692,5 +695,242 @@ export interface EmployeeMutation {
   createdAt: any;
   updatedAt: any;
 }
+
+export type AtkUnitWork =
+  | 'UP Kapuas'
+  | 'ULPLTD Sei Raya'
+  | 'ULPLTG/D Siantan'
+  | 'ULPLTD Ketapang'
+  | 'ULPLTD Sanggau dan Sintang';
+
+export type AtkItemStatus = 'Aktif' | 'Nonaktif';
+export type AtkStockHealthStatus = 'Habis' | 'Kritis' | 'Menipis' | 'Aman';
+
+export interface AtkCategory {
+  id?: string;
+  categoryId: string;
+  name: string;
+  description?: string | null;
+  isActive: boolean;
+  sortOrder?: number;
+  createdByUid: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface AtkItem {
+  id?: string;
+  itemId: string;
+  kodeAtk: string;
+  namaAtk: string;
+  kategoriAtk: string;
+  spesifikasi: string;
+  satuan: string;
+  stokAwal: number;
+  currentStock: number;
+  stokMinimum: number;
+  hargaSatuanTerakhir: number;
+  unitKerja: AtkUnitWork;
+  lokasiPenyimpanan: string;
+  status: AtkItemStatus;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface AtkAttachment {
+  name: string;
+  url: string;
+  size?: number;
+  type?: string;
+  uploadedAt: string;
+}
+
+export interface AtkPurchaseLineItem {
+  itemId: string;
+  kodeAtk: string;
+  namaAtk: string;
+  kategoriAtk: string;
+  satuan: string;
+  jumlah: number;
+  hargaSatuan: number;
+  subtotal: number;
+}
+
+export interface AtkPurchase {
+  id?: string;
+  purchaseId: string;
+  nomorTransaksi: string;
+  dedupeKey: string;
+  unitKerja: AtkUnitWork;
+  tanggalPembelian: string;
+  items: AtkPurchaseLineItem[];
+  totalItemQty: number;
+  totalBiaya: number;
+  namaToko: string;
+  nomorNota: string;
+  nomorPrkCoa?: string | null;
+  sumberAnggaran: string;
+  dokumenBukti?: AtkAttachment | null;
+  keterangan?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  createdByEmail: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type AtkUsageStatus = 'Menunggu Persetujuan' | 'Selesai' | 'Ditolak';
+
+export interface AtkUsage {
+  id?: string;
+  usageId: string;
+  nomorTransaksi: string;
+  dedupeKey: string;
+  unitKerja: AtkUnitWork;
+  itemId: string;
+  kodeAtk: string;
+  namaAtk: string;
+  kategoriAtk: string;
+  satuan: string;
+  jumlah: number;
+  stokSebelum: number;
+  stokSesudah: number;
+  employeeId?: string | null;
+  namaPegawai: string;
+  nip: string;
+  bidang: string;
+  tanggalPengambilan: string;
+  keperluan: string;
+  status: AtkUsageStatus;
+  approvedByUid?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+  rejectionReason?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  createdByEmail: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type AtkTransferStatus = 'Menunggu Konfirmasi' | 'Selesai' | 'Ditolak';
+
+export interface AtkTransfer {
+  id?: string;
+  transferId: string;
+  nomorTransaksi: string;
+  dedupeKey: string;
+  unitAsal: AtkUnitWork;
+  unitTujuan: AtkUnitWork;
+  itemIdAsal: string;
+  itemIdTujuan?: string | null;
+  kodeAtk: string;
+  namaAtk: string;
+  kategoriAtk: string;
+  satuan: string;
+  jumlah: number;
+  tanggalTransfer: string;
+  penanggungJawab: string;
+  keterangan: string;
+  buktiSerahTerima?: AtkAttachment | null;
+  status: AtkTransferStatus;
+  confirmedByUid?: string | null;
+  confirmedByName?: string | null;
+  confirmedAt?: string | null;
+  rejectionReason?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  createdByEmail: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type AtkOpnameStatus = 'Sesuai' | 'Menunggu Persetujuan' | 'Disetujui' | 'Ditolak';
+
+export interface AtkStockOpname {
+  id?: string;
+  opnameId: string;
+  nomorTransaksi: string;
+  dedupeKey: string;
+  unitKerja: AtkUnitWork;
+  tanggalOpname: string;
+  itemId: string;
+  kodeAtk: string;
+  namaAtk: string;
+  kategoriAtk: string;
+  satuan: string;
+  stokSistem: number;
+  stokFisik: number;
+  selisih: number;
+  keterangan: string;
+  petugasPemeriksa: string;
+  status: AtkOpnameStatus;
+  alasanPenyesuaian?: string | null;
+  approvedByUid?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
+  rejectionReason?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  createdByEmail: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface AtkBudgetAuditEntry {
+  updatedAt: string;
+  updatedByUid: string;
+  updatedByName: string;
+  previousPagu: number;
+  newPagu: number;
+  reason: string;
+}
+
+export interface AtkBudget {
+  id?: string;
+  budgetId: string;
+  unitKerja: AtkUnitWork;
+  tahun: number;
+  paguAnggaran: number;
+  catatan?: string | null;
+  auditTrail?: AtkBudgetAuditEntry[];
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type AtkLedgerType =
+  | 'Stok Awal'
+  | 'Pembelian'
+  | 'Pemakaian'
+  | 'Transfer Masuk'
+  | 'Transfer Keluar'
+  | 'Penyesuaian';
+
+export interface AtkLedgerEntry {
+  id?: string;
+  ledgerId: string;
+  tanggalTransaksi: string;
+  nomorTransaksi: string;
+  unitKerja: AtkUnitWork;
+  itemId: string;
+  kodeAtk: string;
+  namaAtk: string;
+  kategoriAtk: string;
+  satuan: string;
+  jenisTransaksi: AtkLedgerType;
+  stokMasuk: number;
+  stokKeluar: number;
+  saldoStok: number;
+  keterangan: string;
+  referenceId: string;
+  petugasUid: string;
+  petugasName: string;
+  createdAt: any;
+}
+
 
 

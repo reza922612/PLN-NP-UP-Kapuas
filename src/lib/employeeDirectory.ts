@@ -10,6 +10,8 @@ export interface EmployeeDirectoryItem {
   nip: string;
   jabatanLengkap: string;
   unitPelaksana: string;
+  subUnit?: string;
+  bidang?: string;
   atasanId?: string | null;
   atasanNama?: string;
 }
@@ -27,6 +29,8 @@ export async function syncEmployeeDirectory(employees: Employee[]): Promise<void
         nip: String(e.nip).slice(0, 40),
         jabatanLengkap: String(e.jabatanLengkap || '-').slice(0, 150),
         unitPelaksana: String(e.unitPelaksana || 'UP Kapuas').slice(0, 100),
+        subUnit: String(e.subUnit || '').slice(0, 150),
+        bidang: String(e.bidang || e.subUnit || '').slice(0, 150),
         atasanId: e.atasanId ? String(e.atasanId) : null,
         atasanNama: e.atasanNama ? String(e.atasanNama).slice(0, 150) : '',
       }));
@@ -62,7 +66,8 @@ export async function fetchEmployeeDirectory(): Promise<Employee[]> {
       unitPelaksana: item.unitPelaksana,
       atasanId: item.atasanId || null,
       atasanNama: item.atasanNama || '',
-      subUnit: '',
+      subUnit: item.subUnit || '',
+      bidang: item.bidang || item.subUnit || '',
       personGrade: '',
       positionGrade: '',
       tanggalMasuk: '',
