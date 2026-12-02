@@ -100,17 +100,32 @@ service cloud.firestore {
              data.dismissedAt is timestamp;
     }
 
+    function isDesignatedAdminAccount() {
+      return request.auth.uid in [
+        'wTs5DrDuGCPUbaqEWTE27Lu87yZ2',
+        'ekwQOO09L8Mgcfpc8smMgPYEW3v1'
+      ] && request.auth.token.email in [
+        'hardiyanto@plnnpupks.co.id',
+        'diah@plnnpupks.co.id'
+      ];
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
       // Users can see their own role to bootstrap UI
       allow list: if isAdmin();
       
       // Only super_admin can create/update roles
-      // BOOTSTRAP: Allow current user email to register as super_admin
-      allow create: if isValidId(userId) && isSignedIn() && request.auth.uid == userId &&
-                    isValidUser(incoming()) && incoming().uid == userId && (
-        incoming().role == 'viewer' || 
-        (request.auth.token.email == 'rzardiansyah92@gmail.com' && incoming().role == 'super_admin')
+      // BOOTSTRAP: Allow super_admin email and designated admin accounts to register their role
+      allow create: if isValidId(userId) && isSignedIn() && isValidUser(incoming()) && incoming().uid == userId && (
+        (
+          request.auth.uid == userId && (
+            incoming().role == 'viewer' || 
+            (request.auth.token.email == 'rzardiansyah92@gmail.com' && incoming().role == 'super_admin') ||
+            (isDesignatedAdminAccount() && incoming().role == 'admin')
+          )
+        ) ||
+        hasRole('super_admin')
       );
       allow update: if isValidId(userId) && isSignedIn() && isValidUser(incoming()) && (
         (
@@ -119,6 +134,14 @@ service cloud.firestore {
           incoming().uid == existing().uid &&
           incoming().email == existing().email &&
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'themePreference', 'updatedAt'])
+        ) ||
+        (
+          request.auth.uid == userId &&
+          isDesignatedAdminAccount() &&
+          incoming().role == 'admin' &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'atkRole', 'unitId', 'displayName', 'updatedAt'])
         ) ||
         hasRole('super_admin')
       );

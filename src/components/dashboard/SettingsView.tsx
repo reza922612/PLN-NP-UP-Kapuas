@@ -16,8 +16,15 @@ import {
   MessageSquare,
   Phone,
   RefreshCw,
+  UserPlus,
+  X,
+  EyeOff,
+  AlertCircle,
 } from 'lucide-react';
-import { collection, doc, getDocs, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { deleteApp, getApps, initializeApp } from 'firebase/app';
+import { createUserWithEmailAndPassword, getAuth, signOut, updateProfile } from 'firebase/auth';
+import { collection, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import firebaseConfig from '../../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { logActivity } from '../../lib/activityLogger';
 import { useAuth } from '../../context/AuthContext';
@@ -72,6 +79,16 @@ const SettingsView: React.FC = () => {
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
+  const [newUserEmail, setNewUserEmail] = useState('');
+  const [newUserName, setNewUserName] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [showNewUserPassword, setShowNewUserPassword] = useState(false);
+  const [newUserRole, setNewUserRole] = useState<UserRole>('admin');
+  const [newUserAtkRole, setNewUserAtkRole] = useState<AtkRole>('admin_up');
+  const [newUserUnit, setNewUserUnit] = useState<string>('UP Kapuas');
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createUserError, setCreateUserError] = useState<string | null>(null);
   const [waGatewayStatus, setWaGatewayStatus] = useState<WhatsAppGatewayStatus>({
     configured: false,
     provider: null,
@@ -229,6 +246,112 @@ const SettingsView: React.FC = () => {
       setErrorMsg('Gagal memperbarui kewenangan unit ATK.');
     } finally {
       setUpdatingUid(null);
+    }
+  };
+
+  const handleCreateUserAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    setCreateUserError(null);
+
+    const emailTrimmed = newUserEmail.trim().toLowerCase();
+    const nameTrimmed = newUserName.trim() || emailTrimmed.split('@')[0] || 'Admin SIMAP';
+    if (!emailTrimmed) {
+      setCreateUserError('Email akun wajib diisi.');
+      return;
+    }
+    if (newUserPassword.length < 6) {
+      setCreateUserError('Password minimal 6 karakter.');
+      return;
+    }
+
+    setCreatingUser(true);
+    const secondaryAppName = `simap-provisioner-${Date.now()}`;
+    const existingApp = getApps().find((a) => a.name === secondaryAppName);
+    const secondaryApp = existingApp || initializeApp(firebaseConfig, secondaryAppName);
+    const secondaryAuth = getAuth(secondaryApp);
+
+    try {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, emailTrimmed, newUserPassword);
+      await updateProfile(cred.user, { displayName: nameTrimmed });
+      const newUid = cred.user.uid;
+
+      const resolvedAtkRole: AtkRole =
+        newUserRole === 'super_admin'
+          ? 'super_admin'
+          : newUserRole === 'admin'
+          ? newUserAtkRole
+          : newUserRole === 'viewer'
+          ? 'manager'
+          : 'pegawai';
+
+      await setDoc(doc(db, 'users', newUid), {
+        uid: newUid,
+        email: emailTrimmed,
+        displayName: nameTrimmed,
+        role: newUserRole,
+        atkRole: resolvedAtkRole,
+        unitId: newUserUnit || 'UP Kapuas',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await logActivity({
+        action: 'CREATE',
+        entityType: 'system',
+        entityId: newUid,
+        entityName: emailTrimmed,
+        description: `Membuat akun pengguna baru ${emailTrimmed} dengan peran ${newUserRole.replace('_', ' ')} (${newUserUnit})`,
+      });
+
+      setUsersList((prev) => {
+        const next: UserProfile[] = [
+          ...prev.filter((u) => u.uid !== newUid),
+          {
+            uid: newUid,
+            email: emailTrimmed,
+            displayName: nameTrimmed,
+            role: newUserRole,
+            atkRole: resolvedAtkRole,
+            unitId: newUserUnit || 'UP Kapuas',
+            createdAt: new Date(),
+          },
+        ];
+        return next.sort((a, b) => (a.email || '').localeCompare(b.email || ''));
+      });
+
+      setIsCreateUserOpen(false);
+      setNewUserEmail('');
+      setNewUserName('');
+      setNewUserPassword('');
+      setNewUserRole('admin');
+      setNewUserAtkRole('admin_up');
+      setNewUserUnit('UP Kapuas');
+      setSavedNotice(`Akun ${emailTrimmed} berhasil dibuat dengan peran ${ROLE_LABELS[newUserRole].name}.`);
+      setTimeout(() => setSavedNotice(null), 5000);
+    } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/email-already-in-use') {
+        setCreateUserError('Email tersebut sudah terdaftar di Firebase Authentication.');
+      } else if (code === 'auth/invalid-email') {
+        setCreateUserError('Format email tidak valid.');
+      } else if (code === 'auth/weak-password') {
+        setCreateUserError('Password terlalu lemah (minimal 6 karakter).');
+      } else {
+        setCreateUserError(err?.message || 'Gagal membuat akun pengguna baru.');
+      }
+    } finally {
+      try {
+        await signOut(secondaryAuth);
+      } catch {
+        // ignore secondary signOut error
+      }
+      try {
+        await deleteApp(secondaryApp);
+      } catch {
+        // ignore deleteApp error
+      }
+      setCreatingUser(false);
     }
   };
 
@@ -577,6 +700,21 @@ const SettingsView: React.FC = () => {
               : 'Daftar akun terdaftar (perubahan peran hanya tersedia untuk Super Admin)'
           }
           icon={Users}
+          action={
+            isSuperAdmin ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateUserError(null);
+                  setIsCreateUserOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#005E9D] text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                <UserPlus size={14} />
+                Tambah Akun Admin / User
+              </button>
+            ) : undefined
+          }
         >
           {loadingUsers ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-400 font-semibold">
@@ -693,6 +831,182 @@ const SettingsView: React.FC = () => {
             </div>
           )}
         </SectionCard>
+      )}
+
+      {/* Modal Tambah Akun Pengguna (Super Admin only) */}
+      {isSuperAdmin && isCreateUserOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => {
+            if (!creatingUser) setIsCreateUserOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-[#0E1A2E] rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-[#173B65] to-[#0072BC] border-b-4 border-[#F9D423] px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#F9D423]">
+                  <UserPlus size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">Tambah Akun Pengguna SIMAP</h3>
+                  <p className="text-[11px] text-sky-100/90">
+                    Buat akun login baru dan tentukan hak aksesnya
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={creatingUser}
+                onClick={() => setIsCreateUserOpen(false)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUserAccount} className="p-6 space-y-4">
+              {createUserError && (
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs font-semibold text-red-700 dark:text-red-300">
+                  <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                  <span>{createUserError}</span>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Nama Lengkap / Tampilan <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newUserName}
+                  onChange={(e) => setNewUserName(e.target.value)}
+                  placeholder="Contoh: Hardiyanto"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Email Login <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={newUserEmail}
+                  onChange={(e) => setNewUserEmail(e.target.value)}
+                  placeholder="nama@plnnpupks.co.id"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  Password <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showNewUserPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewUserPassword((p) => !p)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                    aria-label="Toggle password"
+                  >
+                    {showNewUserPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Peran Sistem
+                  </label>
+                  <select
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value as UserRole)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    <option value="admin">Admin SDM / Input Data</option>
+                    <option value="viewer">Viewer / Eksekutif</option>
+                    <option value="employee">Pegawai</option>
+                    <option value="super_admin">Super Admin</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Unit Kerja
+                  </label>
+                  <select
+                    value={newUserUnit}
+                    onChange={(e) => setNewUserUnit(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    {ATK_UNIT_OPTIONS.map((unitName) => (
+                      <option key={unitName} value={unitName}>
+                        {unitName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {newUserRole === 'admin' && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Cakupan Pengelolaan ATK
+                  </label>
+                  <select
+                    value={newUserAtkRole}
+                    onChange={(e) => setNewUserAtkRole(e.target.value as AtkRole)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    <option value="admin_up">Admin UP Kapuas (Semua Unit)</option>
+                    <option value="admin_unit">Admin Unit Layanan ({newUserUnit})</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={creatingUser}
+                  onClick={() => setIsCreateUserOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0072BC] hover:bg-[#005E9D] text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-60"
+                >
+                  {creatingUser ? (
+                    <>
+                      <Loader2 size={14} className="animate-spin" /> Membuat Akun...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={14} /> Buat Akun
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

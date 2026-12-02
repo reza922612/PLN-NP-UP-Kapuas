@@ -36,6 +36,12 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
+const SUPER_ADMIN_EMAILS = ['rzardiansyah92@gmail.com'];
+const DESIGNATED_ADMIN_EMAILS = [
+  'hardiyanto@plnnpupks.co.id',
+  'diah@plnnpupks.co.id',
+];
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -46,6 +52,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser && currentUser.email) {
+        const normalizedEmail = currentUser.email.trim().toLowerCase();
+        const isSuperAdminEmail = SUPER_ADMIN_EMAILS.includes(normalizedEmail);
+        const isDesignatedAdminEmail = DESIGNATED_ADMIN_EMAILS.includes(normalizedEmail);
+
         const docRef = doc(db, 'users', currentUser.uid);
         let docSnap;
         try {
@@ -73,15 +83,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const profileData = docSnap.data() as UserProfile;
           const updatedData: Partial<UserProfile> = {};
 
-          // Auto-upgrade if it's the admin email but role is viewer
-          if (currentUser.email === 'rzardiansyah92@gmail.com' && profileData.role === 'viewer') {
+          // Auto-upgrade designated super_admin / admin emails if still viewer/employee
+          if (isSuperAdminEmail && profileData.role === 'viewer') {
             updatedData.role = 'super_admin';
+          } else if (
+            isDesignatedAdminEmail &&
+            (profileData.role === 'viewer' || profileData.role === 'employee')
+          ) {
+            updatedData.role = 'admin';
+            if (!profileData.atkRole) {
+              updatedData.atkRole = 'admin_up';
+            }
+            if (!profileData.unitId) {
+              updatedData.unitId = 'UP Kapuas';
+            }
           }
 
           // Link employeeId if found and not already linked
           if (employeeId && (profileData.employeeId !== employeeId || profileData.role === 'viewer')) {
             updatedData.employeeId = employeeId;
-            if (profileData.role === 'viewer') {
+            if (profileData.role === 'viewer' && !isSuperAdminEmail && !isDesignatedAdminEmail) {
               updatedData.role = 'employee';
             }
           }
@@ -99,7 +120,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } else {
           // If profile doesn't exist, create a default profile
-          const isAdminEmail = currentUser.email === 'rzardiansyah92@gmail.com';
           const savedLocalTheme =
             typeof window !== 'undefined'
               ? (localStorage.getItem('simap_theme_preference') as ThemeMode | null)
@@ -109,7 +129,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             uid: currentUser.uid,
             email: currentUser.email || '',
             displayName: currentUser.displayName || currentUser.email?.split('@')[0] || 'User',
-            role: isAdminEmail ? 'super_admin' : employeeId ? 'employee' : 'viewer',
+            role: isSuperAdminEmail ? 'super_admin' : isDesignatedAdminEmail ? 'admin' : 'viewer',
+            ...(isDesignatedAdminEmail ? { atkRole: 'admin_up' } : {}),
             unitId: 'UP Kapuas',
             ...(employeeId ? { employeeId } : {}),
             ...(savedLocalTheme === 'light' || savedLocalTheme === 'dark'
