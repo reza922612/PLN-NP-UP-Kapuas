@@ -467,19 +467,21 @@ export const AtkMasterFormModal: React.FC<AtkMasterFormModalProps> = ({
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Satuan *
               </label>
-              <input
-                list="atk-satuan-list"
+              <select
                 required
                 value={satuan}
                 onChange={(e) => setSatuan(e.target.value)}
-                placeholder="Pilih atau ketik satuan"
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-              />
-              <datalist id="atk-satuan-list">
+              >
+                {satuan && !ATK_SATUAN_OPTIONS.includes(satuan) && (
+                  <option value={satuan}>{satuan}</option>
+                )}
                 {ATK_SATUAN_OPTIONS.map((s) => (
-                  <option key={s} value={s} />
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">

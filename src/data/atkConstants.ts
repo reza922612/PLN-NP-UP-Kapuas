@@ -34,18 +34,14 @@ export const ATK_DEFAULT_CATEGORIES: string[] = [
 
 export const ATK_SATUAN_OPTIONS: string[] = [
   'Pcs',
-  'Buah',
-  'Rim',
-  'Box',
-  'Pack',
-  'Lusin',
-  'Unit',
-  'Set',
-  'Roll',
-  'Botol',
-  'Buku',
   'Lembar',
-  'Karton',
+  'Box',
+  'Rim',
+  'Pack',
+  'Set',
+  'Lusin',
+  'Lot',
+  'Botol',
 ];
 
 export const ATK_SUMBER_ANGGARAN_OPTIONS: string[] = [
