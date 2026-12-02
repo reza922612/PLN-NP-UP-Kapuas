@@ -54,6 +54,19 @@ export function calculateTimeDurationLabel(startHHMM: string, endHHMM: string): 
   return `${hours} Jam ${mins} Menit (${decimalHours} Jam)`;
 }
 
+export function calculateDateDurationLabel(startYYYYMMDD: string, endYYYYMMDD: string): string {
+  if (!startYYYYMMDD || !endYYYYMMDD) return '-';
+  const startMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startYYYYMMDD.trim());
+  const endMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(endYYYYMMDD.trim());
+  if (!startMatch || !endMatch) return '-';
+
+  const startUtc = Date.UTC(Number(startMatch[1]), Number(startMatch[2]) - 1, Number(startMatch[3]));
+  const endUtc = Date.UTC(Number(endMatch[1]), Number(endMatch[2]) - 1, Number(endMatch[3]));
+  const diffDays = Math.round((endUtc - startUtc) / 86400000);
+  if (diffDays < 0) return '-';
+  return `${diffDays + 1} Hari`;
+}
+
 const clampStr = (val: string | null | undefined, maxLen: number): string => {
   const s = (val || '').trim();
   return s.length > maxLen ? s.slice(0, maxLen) : s;
@@ -75,8 +88,10 @@ export interface SaveVehicleLoanInput {
   tanggalDipergunakan: string;
   bidang: string;
   keperluan: string;
-  jamMulai: string;
-  jamSelesai: string;
+  tanggalMulai: string;
+  tanggalAkhir: string;
+  jamMulai?: string | null;
+  jamSelesai?: string | null;
   pemohonEmployeeId?: string | null;
   pemohonNama: string;
   pemohonNip?: string | null;
@@ -353,8 +368,10 @@ export const useVehicleManagement = (enabled: boolean = true) => {
         tujuan: loan.tujuan,
         keperluan: loan.keperluan,
         tanggalDipergunakan: loan.tanggalDipergunakan,
-        jamMulai: loan.jamMulai,
-        jamSelesai: loan.jamSelesai,
+        tanggalMulai: loan.tanggalMulai || null,
+        tanggalAkhir: loan.tanggalAkhir || null,
+        jamMulai: loan.jamMulai || null,
+        jamSelesai: loan.jamSelesai || null,
         bidang: loan.bidang,
         status: loan.status,
         rejectionReason: loan.rejectionReason || null,
@@ -395,7 +412,10 @@ export const useVehicleManagement = (enabled: boolean = true) => {
       throw new Error('Format Nomor WhatsApp tidak valid. Gunakan format +628xxxxxxxxxx.');
     }
 
-    const durasiJam = clampStr(calculateTimeDurationLabel(input.jamMulai, input.jamSelesai), 64);
+    const durasiJam = clampStr(
+      calculateDateDurationLabel(input.tanggalMulai, input.tanggalAkhir),
+      64
+    );
     const loanNumber = clampStr(
       input.existingLoanNumber ||
         `PKD-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
@@ -414,11 +434,13 @@ export const useVehicleManagement = (enabled: boolean = true) => {
       nama: clampStr(input.nama, 256),
       jumlahPenumpang: Math.min(100, Math.max(1, safeNonNegativeInt(input.jumlahPenumpang, 1))),
       tujuan: clampStr(input.tujuan, 300),
-      tanggalDipergunakan: clampStr(input.tanggalDipergunakan, 32),
+      tanggalDipergunakan: clampStr(input.tanggalDipergunakan || input.tanggalMulai, 32),
+      tanggalMulai: clampStr(input.tanggalMulai, 32),
+      tanggalAkhir: clampStr(input.tanggalAkhir, 32),
       bidang: clampStr(input.bidang, 128),
       keperluan: clampStr(input.keperluan, 500),
-      jamMulai: clampStr(input.jamMulai, 16),
-      jamSelesai: clampStr(input.jamSelesai, 16),
+      jamMulai: null,
+      jamSelesai: null,
       durasiJam,
       pemohonEmployeeId: clampStr(input.pemohonEmployeeId, 128) || null,
       pemohonNama: clampStr(input.pemohonNama, 256),

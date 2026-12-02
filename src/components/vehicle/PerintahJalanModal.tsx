@@ -61,7 +61,12 @@ const PerintahJalanModal: React.FC<PerintahJalanModalProps> = ({
     setError(null);
 
     const pj = loan.perintahJalan;
-    setTanggal(pj?.tanggal || loan.tanggalDipergunakan || new Date().toISOString().slice(0, 10));
+    setTanggal(
+      pj?.tanggal ||
+        loan.tanggalMulai ||
+        loan.tanggalDipergunakan ||
+        new Date().toISOString().slice(0, 10)
+    );
     setDriverId(pj?.driverId || '');
     setDriverNama(pj?.driverNama || '');
     setBerangkatJam(pj?.berangkatJam || loan.jamMulai || '08:00');
@@ -155,7 +160,14 @@ const PerintahJalanModal: React.FC<PerintahJalanModalProps> = ({
         ['Nama', loan.nama, 'Jumlah Penumpang', `${loan.jumlahPenumpang} Orang`],
         ['Pemohon', `${loan.pemohonNama} (${loan.pemohonNip || '-'})`, 'Bidang', loan.bidang],
         ['Tujuan', loan.tujuan, 'Tanggal Dipergunakan', loan.tanggalDipergunakan],
-        ['Jam Mulai - Selesai', `${loan.jamMulai} - ${loan.jamSelesai}`, 'Durasi', loan.durasiJam],
+        [
+          loan.tanggalMulai && loan.tanggalAkhir ? 'Tanggal Mulai - Akhir' : 'Jam Mulai - Selesai',
+          loan.tanggalMulai && loan.tanggalAkhir
+            ? `${loan.tanggalMulai} s.d. ${loan.tanggalAkhir}`
+            : `${loan.jamMulai || '-'} - ${loan.jamSelesai || '-'}`,
+          'Durasi',
+          loan.durasiJam,
+        ],
         ['Keperluan', loan.keperluan, 'Status', targetStatus],
         [
           'Atasan Langsung',
@@ -346,9 +358,13 @@ const PerintahJalanModal: React.FC<PerintahJalanModalProps> = ({
               <p className="font-bold text-[#173B65] dark:text-white">{loan.jumlahPenumpang} Orang</p>
             </div>
             <div>
-              <p className="text-[10px] font-bold uppercase text-slate-400">Rencana Jam</p>
+              <p className="text-[10px] font-bold uppercase text-slate-400">
+                {loan.tanggalMulai && loan.tanggalAkhir ? 'Tanggal Mulai – Akhir' : 'Rencana Jam'}
+              </p>
               <p className="font-bold text-[#173B65] dark:text-white">
-                {loan.jamMulai} – {loan.jamSelesai}
+                {loan.tanggalMulai && loan.tanggalAkhir
+                  ? `${loan.tanggalMulai} – ${loan.tanggalAkhir}`
+                  : `${loan.jamMulai || '-'} – ${loan.jamSelesai || '-'}`}
               </p>
             </div>
             <div>

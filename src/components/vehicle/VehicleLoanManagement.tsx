@@ -805,8 +805,9 @@ const VehicleLoanManagement: React.FC<VehicleLoanManagementProps> = ({
                           </span>
                           <span className="inline-flex items-center gap-1.5">
                             <Calendar size={13} className="text-[#0072BC]" />
-                            {loan.tanggalDipergunakan} ({loan.jamMulai} – {loan.jamSelesai} ·{' '}
-                            {loan.durasiJam})
+                            {loan.tanggalMulai && loan.tanggalAkhir
+                              ? `${loan.tanggalMulai} s.d. ${loan.tanggalAkhir} · ${loan.durasiJam}`
+                              : `${loan.tanggalDipergunakan} (${loan.jamMulai || '-'} – ${loan.jamSelesai || '-'} · ${loan.durasiJam})`}
                           </span>
                           {resolveLoanPhone(loan) && (
                             <span className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-700 dark:text-emerald-300">

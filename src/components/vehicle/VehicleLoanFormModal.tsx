@@ -22,7 +22,7 @@ import {
   SIMAP_WHATSAPP_NUMBER_LOCAL,
 } from '../../data/whatsappConstants';
 import {
-  calculateTimeDurationLabel,
+  calculateDateDurationLabel,
   SaveVehicleLoanInput,
 } from '../../hooks/useVehicleManagement';
 import { cn } from '../../lib/utils';
@@ -143,8 +143,8 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
   const [tanggalDipergunakan, setTanggalDipergunakan] = useState('');
   const [bidang, setBidang] = useState<string>(SPPD_BIDANG_OPTIONS[0]);
   const [keperluan, setKeperluan] = useState('');
-  const [jamMulai, setJamMulai] = useState('08:00');
-  const [jamSelesai, setJamSelesai] = useState('16:00');
+  const [tanggalMulai, setTanggalMulai] = useState('');
+  const [tanggalAkhir, setTanggalAkhir] = useState('');
 
   const [pemohonId, setPemohonId] = useState<string | null>(null);
   const [pemohonNama, setPemohonNama] = useState('');
@@ -180,14 +180,20 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
     setError(null);
 
     if (initialLoan) {
+      const startFallback =
+        initialLoan.tanggalMulai ||
+        initialLoan.tanggalDipergunakan ||
+        new Date().toISOString().slice(0, 10);
+      const endFallback = initialLoan.tanggalAkhir || startFallback;
+
       setNama(initialLoan.nama || '');
       setJumlahPenumpang(initialLoan.jumlahPenumpang || 1);
       setTujuan(initialLoan.tujuan || '');
-      setTanggalDipergunakan(initialLoan.tanggalDipergunakan || '');
+      setTanggalDipergunakan(initialLoan.tanggalDipergunakan || startFallback);
       setBidang(initialLoan.bidang || SPPD_BIDANG_OPTIONS[0]);
       setKeperluan(initialLoan.keperluan || '');
-      setJamMulai(initialLoan.jamMulai || '08:00');
-      setJamSelesai(initialLoan.jamSelesai || '16:00');
+      setTanggalMulai(startFallback);
+      setTanggalAkhir(endFallback);
       setPemohonId(initialLoan.pemohonEmployeeId || null);
       setPemohonNama(initialLoan.pemohonNama || '');
       setPemohonNip(initialLoan.pemohonNip || '');
@@ -208,8 +214,8 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
     setTujuan('');
     setBidang(SPPD_BIDANG_OPTIONS[0]);
     setKeperluan('');
-    setJamMulai('08:00');
-    setJamSelesai('16:00');
+    setTanggalMulai(todayStr);
+    setTanggalAkhir(todayStr);
 
     if (defaultEmployee) {
       setNama(defaultEmployee.fullName || '');
@@ -254,9 +260,9 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
     }
   }, [open, initialLoan?.id, defaultEmployee?.id, defaultAsman?.id]);
 
-  const durasiJamLabel = useMemo(
-    () => calculateTimeDurationLabel(jamMulai, jamSelesai),
-    [jamMulai, jamSelesai]
+  const durasiLabel = useMemo(
+    () => calculateDateDurationLabel(tanggalMulai, tanggalAkhir),
+    [tanggalMulai, tanggalAkhir]
   );
 
   const handleSelectPemohon = (emp: Employee) => {
@@ -288,7 +294,12 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
     if (!tanggalDipergunakan) return setError('Tanggal Dipergunakan wajib diisi.');
     if (!bidang) return setError('Bidang wajib dipilih.');
     if (!keperluan.trim()) return setError('Kolom Keperluan wajib diisi.');
-    if (!jamMulai || !jamSelesai) return setError('Jam Mulai dan Jam Selesai wajib diisi.');
+    if (!tanggalMulai || !tanggalAkhir) {
+      return setError('Tanggal Mulai dan Tanggal Akhir wajib diisi.');
+    }
+    if (tanggalAkhir < tanggalMulai) {
+      return setError('Tanggal Akhir tidak boleh lebih awal dari Tanggal Mulai.');
+    }
     if (!pemohonNama.trim()) return setError('Pemohon (data pegawai) wajib diisi.');
     if (!atasanNama.trim()) return setError('Atasan Langsung wajib diisi.');
     if (!asmanNama.trim()) {
@@ -310,8 +321,8 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
         tanggalDipergunakan,
         bidang,
         keperluan,
-        jamMulai,
-        jamSelesai,
+        tanggalMulai,
+        tanggalAkhir,
         pemohonEmployeeId: pemohonId,
         pemohonNama,
         pemohonNip,
@@ -469,7 +480,16 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
                 <input
                   type="date"
                   value={tanggalDipergunakan}
-                  onChange={(e) => setTanggalDipergunakan(e.target.value)}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setTanggalDipergunakan(nextVal);
+                    if (!tanggalMulai || tanggalMulai === tanggalDipergunakan) {
+                      setTanggalMulai(nextVal);
+                      if (!tanggalAkhir || tanggalAkhir < nextVal) {
+                        setTanggalAkhir(nextVal);
+                      }
+                    }
+                  }}
                   className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
                 />
               </div>
@@ -538,28 +558,38 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
             </div>
           </div>
 
-          {/* Jam Mulai, Jam Selesai, Hitung Durasi */}
+          {/* Tanggal Mulai, Tanggal Akhir, Hitung Durasi */}
           <div className="p-4 rounded-2xl bg-[#F8FBFD] dark:bg-[#0B172A] border border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-[#173B65] dark:text-slate-200">
-                Jam Mulai <span className="text-red-500">*</span>
+                Tanggal Mulai <span className="text-red-500">*</span>
               </label>
               <input
-                type="time"
-                value={jamMulai}
-                onChange={(e) => setJamMulai(e.target.value)}
+                type="date"
+                value={tanggalMulai}
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  setTanggalMulai(nextStart);
+                  if (!tanggalAkhir || tanggalAkhir < nextStart) {
+                    setTanggalAkhir(nextStart);
+                  }
+                  if (!initialLoan || tanggalDipergunakan === tanggalMulai) {
+                    setTanggalDipergunakan(nextStart);
+                  }
+                }}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
               />
             </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-[#173B65] dark:text-slate-200">
-                Jam Selesai <span className="text-red-500">*</span>
+                Tanggal Akhir <span className="text-red-500">*</span>
               </label>
               <input
-                type="time"
-                value={jamSelesai}
-                onChange={(e) => setJamSelesai(e.target.value)}
+                type="date"
+                min={tanggalMulai || undefined}
+                value={tanggalAkhir}
+                onChange={(e) => setTanggalAkhir(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
               />
             </div>
@@ -571,7 +601,7 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
                   Durasi Peminjaman
                 </p>
                 <p className="text-xs font-extrabold text-[#173B65] dark:text-white truncate tabular-nums">
-                  {durasiJamLabel}
+                  {durasiLabel}
                 </p>
               </div>
             </div>

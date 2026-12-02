@@ -53,6 +53,8 @@ import {
   PUBLIC_PUBLICATION_CATEGORIES,
   PublicPublication,
 } from '../../types';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 import { cn, formatDate } from '../../lib/utils';
 
 const HERO_IMAGE = '/src/assets/images/hero_digital_powerplant_1794932209286.jpg';
@@ -96,6 +98,88 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
   const [activePublication, setActivePublication] = useState<PublicPublication | null>(null);
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
   const [verifyInputId, setVerifyInputId] = useState('');
+  const [publicVerifByEmpId, setPublicVerifByEmpId] = useState<
+    Record<string, { fullName?: string; photoUrl?: string | null }>
+  >({});
+
+  useEffect(() => {
+    const missingIds = new Set<string>();
+    innovationList.forEach((item) => {
+      const hasAllExplicit =
+        Boolean(item.inovator1PhotoUrl) &&
+        (!item.inovator2 || Boolean(item.inovator2PhotoUrl)) &&
+        (!item.inovator3 || Boolean(item.inovator3PhotoUrl));
+      if (hasAllExplicit) return;
+      (item.inovatorEmployeeIds || []).forEach((empId) => {
+        if (empId && !(empId in publicVerifByEmpId)) {
+          missingIds.add(empId);
+        }
+      });
+    });
+
+    if (missingIds.size === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      const entries = await Promise.all(
+        Array.from(missingIds).map(async (empId) => {
+          try {
+            const snap = await getDoc(doc(db, 'public_verifications', empId));
+            if (snap.exists()) {
+              const d = snap.data() as { fullName?: string; photoUrl?: string | null };
+              return [empId, { fullName: d.fullName, photoUrl: d.photoUrl || null }] as const;
+            }
+          } catch {
+            // ignore missing or inaccessible public verification doc
+          }
+          return [empId, { photoUrl: null }] as const;
+        })
+      );
+      if (cancelled) return;
+      setPublicVerifByEmpId((prev) => {
+        const next = { ...prev };
+        entries.forEach(([id, val]) => {
+          next[id] = val;
+        });
+        return next;
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [innovationList, publicVerifByEmpId]);
+
+  const getPublicInnovatorPhoto = (
+    item: InnovationRecord,
+    slotIndex: number,
+    explicitUrl: string | null | undefined,
+    name: string | undefined
+  ): string | null => {
+    if (explicitUrl) return explicitUrl;
+    const empIds = item.inovatorEmployeeIds || [];
+    const directId = empIds[slotIndex];
+    if (directId && publicVerifByEmpId[directId]?.photoUrl) {
+      return publicVerifByEmpId[directId].photoUrl || null;
+    }
+    const cleanName = (name || '').trim().toLowerCase();
+    if (cleanName) {
+      for (const id of empIds) {
+        const cached = publicVerifByEmpId[id];
+        if (cached?.fullName && cached.fullName.trim().toLowerCase() === cleanName && cached.photoUrl) {
+          return cached.photoUrl;
+        }
+      }
+    }
+    return null;
+  };
+
+  const getInitials = (name: string) => {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'IN';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  };
 
   // Ctrl+K / Cmd+K shortcut for Global Search
   useEffect(() => {
@@ -1139,15 +1223,45 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {filteredInnovations.map((item) => {
-                  const innovators = [item.inovator1, item.inovator2, item.inovator3].filter(
-                    (name) => Boolean(name && name.trim())
-                  );
+                  const innovatorEntries = [
+                    {
+                      idx: 1,
+                      name: item.inovator1?.trim() || '',
+                      photoUrl: getPublicInnovatorPhoto(
+                        item,
+                        0,
+                        item.inovator1PhotoUrl,
+                        item.inovator1
+                      ),
+                    },
+                    {
+                      idx: 2,
+                      name: item.inovator2?.trim() || '',
+                      photoUrl: getPublicInnovatorPhoto(
+                        item,
+                        1,
+                        item.inovator2PhotoUrl,
+                        item.inovator2
+                      ),
+                    },
+                    {
+                      idx: 3,
+                      name: item.inovator3?.trim() || '',
+                      photoUrl: getPublicInnovatorPhoto(
+                        item,
+                        2,
+                        item.inovator3PhotoUrl,
+                        item.inovator3
+                      ),
+                    },
+                  ].filter((entry) => Boolean(entry.name));
+
                   return (
                     <article
                       key={item.id}
                       className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col justify-between gap-5 hover:border-pln-blue dark:hover:border-cyan-400 transition-colors"
                     >
-                      <div className="space-y-3">
+                      <div className="space-y-3.5">
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                           <span className="font-bold text-pln-blue dark:text-cyan-400">
                             {item.kategoriInovasi}
@@ -1164,12 +1278,45 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                           {item.judulInovasi}
                         </h4>
 
-                        <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                          Tim Inovator:{' '}
-                          <span className="font-semibold text-slate-900 dark:text-white">
-                            {innovators.join(' · ') || '—'}
-                          </span>
-                        </p>
+                        {/* Tim Inovator & Foto Inovator */}
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            Tim Inovator
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {innovatorEntries.length > 0 ? (
+                              innovatorEntries.map((inv) => (
+                                <div
+                                  key={inv.idx}
+                                  className="inline-flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80"
+                                >
+                                  <div className="w-9 h-9 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 dark:border-cyan-400/30 flex items-center justify-center shrink-0">
+                                    <StoredImage
+                                      src={inv.photoUrl}
+                                      alt={`Foto ${inv.name}`}
+                                      className="w-full h-full object-cover"
+                                      fallback={
+                                        <span className="text-[11px] font-extrabold text-pln-blue dark:text-cyan-400">
+                                          {getInitials(inv.name)}
+                                        </span>
+                                      }
+                                    />
+                                  </div>
+                                  <div className="min-w-0 leading-tight">
+                                    <p className="text-xs font-bold text-slate-900 dark:text-white truncate max-w-[160px]">
+                                      {inv.name}
+                                    </p>
+                                    <p className="text-[10px] font-semibold text-slate-400">
+                                      {inv.idx === 1 ? 'Ketua Tim' : `Inovator ${inv.idx}`}
+                                    </p>
+                                  </div>
+                                </div>
+                              ))
+                            ) : (
+                              <span className="text-sm text-slate-500">—</span>
+                            )}
+                          </div>
+                        </div>
 
                         {item.ringkasan && (
                           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
@@ -1651,27 +1798,49 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                       Inovasi Pegawai
                     </p>
                     <div className="space-y-1">
-                      {searchResults.innovations.map((inv) => (
-                        <button
-                          key={inv.id}
-                          type="button"
-                          onClick={() => {
-                            setSearchOpen(false);
-                            setActivePublicInnovation(inv);
-                          }}
-                          className="w-full p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3 text-left transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                              {inv.judulInovasi}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                              {inv.kategoriInovasi} · {[inv.inovator1, inv.inovator2, inv.inovator3].filter(Boolean).join(', ')}
-                            </p>
-                          </div>
-                          <Lightbulb size={15} className="text-slate-400 shrink-0" />
-                        </button>
-                      ))}
+                      {searchResults.innovations.map((inv) => {
+                        const leadPhoto = getPublicInnovatorPhoto(
+                          inv,
+                          0,
+                          inv.inovator1PhotoUrl,
+                          inv.inovator1
+                        );
+                        return (
+                          <button
+                            key={inv.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchOpen(false);
+                              setActivePublicInnovation(inv);
+                            }}
+                            className="w-full p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3 text-left transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 flex items-center justify-center shrink-0">
+                                <StoredImage
+                                  src={leadPhoto}
+                                  alt={`Foto ${inv.inovator1}`}
+                                  className="w-full h-full object-cover"
+                                  fallback={
+                                    <span className="text-[11px] font-extrabold text-pln-blue dark:text-cyan-400">
+                                      {getInitials(inv.inovator1)}
+                                    </span>
+                                  }
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {inv.judulInovasi}
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  {inv.kategoriInovasi} · {[inv.inovator1, inv.inovator2, inv.inovator3].filter(Boolean).join(', ')}
+                                </p>
+                              </div>
+                            </div>
+                            <Lightbulb size={15} className="text-slate-400 shrink-0" />
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1862,21 +2031,73 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 </button>
               </div>
 
-              <div className="space-y-2 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-4">
-                <p className="text-xs font-semibold text-slate-400">Daftar Inovator</p>
-                <ol className="space-y-1 text-sm font-bold text-slate-900 dark:text-white">
+              <div className="space-y-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl p-4">
+                <p className="text-xs font-semibold text-slate-400">Daftar &amp; Foto Inovator</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {[
-                    activePublicInnovation.inovator1,
-                    activePublicInnovation.inovator2,
-                    activePublicInnovation.inovator3,
+                    {
+                      idx: 1,
+                      name: activePublicInnovation.inovator1,
+                      photoUrl: getPublicInnovatorPhoto(
+                        activePublicInnovation,
+                        0,
+                        activePublicInnovation.inovator1PhotoUrl,
+                        activePublicInnovation.inovator1
+                      ),
+                      role: 'Ketua Tim',
+                    },
+                    {
+                      idx: 2,
+                      name: activePublicInnovation.inovator2,
+                      photoUrl: getPublicInnovatorPhoto(
+                        activePublicInnovation,
+                        1,
+                        activePublicInnovation.inovator2PhotoUrl,
+                        activePublicInnovation.inovator2
+                      ),
+                      role: 'Anggota',
+                    },
+                    {
+                      idx: 3,
+                      name: activePublicInnovation.inovator3,
+                      photoUrl: getPublicInnovatorPhoto(
+                        activePublicInnovation,
+                        2,
+                        activePublicInnovation.inovator3PhotoUrl,
+                        activePublicInnovation.inovator3
+                      ),
+                      role: 'Anggota',
+                    },
                   ]
-                    .filter((name) => Boolean(name && name.trim()))
-                    .map((name, idx) => (
-                      <li key={idx}>
-                        {idx + 1}. {name}
-                      </li>
+                    .filter((inv) => Boolean(inv.name && inv.name.trim()))
+                    .map((inv) => (
+                      <div
+                        key={inv.idx}
+                        className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80"
+                      >
+                        <div className="w-11 h-11 rounded-xl overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 flex items-center justify-center shrink-0">
+                          <StoredImage
+                            src={inv.photoUrl}
+                            alt={`Foto ${inv.name}`}
+                            className="w-full h-full object-cover"
+                            fallback={
+                              <span className="text-xs font-extrabold text-pln-blue dark:text-cyan-400">
+                                {getInitials(inv.name)}
+                              </span>
+                            }
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {inv.name}
+                          </p>
+                          <p className="text-[10px] font-semibold text-slate-400">
+                            Inovator {inv.idx} · {inv.role}
+                          </p>
+                        </div>
+                      </div>
                     ))}
-                </ol>
+                </div>
               </div>
 
               {activePublicInnovation.ringkasan && (

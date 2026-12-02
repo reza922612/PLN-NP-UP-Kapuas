@@ -448,6 +448,9 @@
         "inovator2": { "type": "string", "maxLength": 256 },
         "inovator3": { "type": "string", "maxLength": 256 },
         "inovatorEmployeeIds": { "type": "array" },
+        "inovator1PhotoUrl": { "type": "string", "maxLength": 1024 },
+        "inovator2PhotoUrl": { "type": "string", "maxLength": 1024 },
+        "inovator3PhotoUrl": { "type": "string", "maxLength": 1024 },
         "judulInovasi": { "type": "string", "maxLength": 300 },
         "kategoriInovasi": {
           "type": "string",
@@ -602,6 +605,8 @@
         "jumlahPenumpang": { "type": "number" },
         "tujuan": { "type": "string", "maxLength": 300 },
         "tanggalDipergunakan": { "type": "string", "format": "date", "maxLength": 32 },
+        "tanggalMulai": { "type": "string", "format": "date", "maxLength": 32 },
+        "tanggalAkhir": { "type": "string", "format": "date", "maxLength": 32 },
         "bidang": { "type": "string", "maxLength": 128 },
         "keperluan": { "type": "string", "maxLength": 500 },
         "jamMulai": { "type": "string", "maxLength": 16 },
@@ -640,7 +645,7 @@
       },
       "required": [
         "loanNumber", "nama", "jumlahPenumpang", "tujuan", "tanggalDipergunakan", "bidang",
-        "keperluan", "jamMulai", "jamSelesai", "durasiJam", "pemohonNama",
+        "keperluan", "durasiJam", "pemohonNama",
         "atasanLangsungNama", "asmanBisnisSupportNama", "status", "createdByUid", "createdByEmail",
         "createdAt", "updatedAt"
       ]

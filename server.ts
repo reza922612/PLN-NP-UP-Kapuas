@@ -261,6 +261,8 @@ function buildVehicleLoanMessageText(body: Record<string, unknown>, senderLocal:
   const tujuan = clampField(body?.tujuan, 300);
   const keperluan = clampField(body?.keperluan, 500);
   const tanggalDipergunakan = clampField(body?.tanggalDipergunakan, 32);
+  const tanggalMulai = clampField(body?.tanggalMulai, 32);
+  const tanggalAkhir = clampField(body?.tanggalAkhir, 32);
   const jamMulai = clampField(body?.jamMulai, 16);
   const jamSelesai = clampField(body?.jamSelesai, 16);
   const status = clampField(body?.status, 64);
@@ -273,6 +275,13 @@ function buildVehicleLoanMessageText(body: Record<string, unknown>, senderLocal:
   if (!loanNumber || !pemohonNama || !tujuan || !status) {
     return null;
   }
+
+  const jadwalText =
+    tanggalMulai && tanggalAkhir
+      ? `${tanggalMulai} s.d. ${tanggalAkhir}`
+      : jamMulai && jamSelesai
+      ? `${tanggalDipergunakan || "-"} (${jamMulai} – ${jamSelesai})`
+      : tanggalDipergunakan || "-";
 
   const headlines: Record<string, string> = {
     "Menunggu Persetujuan":
@@ -298,7 +307,7 @@ function buildVehicleLoanMessageText(body: Record<string, unknown>, senderLocal:
     `Bidang: ${bidang || "-"}`,
     `Tujuan: ${tujuan}`,
     `Keperluan: ${keperluan || "-"}`,
-    `Jadwal: ${tanggalDipergunakan || "-"} (${jamMulai || "-"} – ${jamSelesai || "-"})`,
+    `Jadwal: ${jadwalText}`,
   ];
 
   if (kendaraanNoPol) {

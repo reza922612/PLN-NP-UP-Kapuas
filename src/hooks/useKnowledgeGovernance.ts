@@ -61,6 +61,9 @@ export interface InnovationInput {
   inovator2: string;
   inovator3: string;
   inovatorEmployeeIds?: string[];
+  inovator1PhotoUrl?: string | null;
+  inovator2PhotoUrl?: string | null;
+  inovator3PhotoUrl?: string | null;
   judulInovasi: string;
   kategoriInovasi: InnovationCategory;
   tanggalPelaksanaan?: string | null;
@@ -384,6 +387,9 @@ export const useKnowledgeGovernance = (enabled: boolean) => {
       inovator2: clampStr(input.inovator2, 256),
       inovator3: clampStr(input.inovator3, 256),
       inovatorEmployeeIds: (input.inovatorEmployeeIds || []).filter(Boolean).slice(0, 3),
+      inovator1PhotoUrl: clampNullable(input.inovator1PhotoUrl, 1024),
+      inovator2PhotoUrl: clampNullable(input.inovator2PhotoUrl, 1024),
+      inovator3PhotoUrl: clampNullable(input.inovator3PhotoUrl, 1024),
       judulInovasi: clampStr(input.judulInovasi, 300),
       kategoriInovasi: input.kategoriInovasi,
       tanggalPelaksanaan: clampNullable(input.tanggalPelaksanaan, 32),

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   BookOpen,
+  Camera,
   CheckCircle2,
   ClipboardList,
   Edit,
@@ -45,7 +46,7 @@ import {
 } from '../../lib/fileStorage';
 import { cn, formatDate } from '../../lib/utils';
 import { PageHeader, SectionCard } from '../common/DashboardUI';
-import { StoredFileLink } from '../common/StoredFileUI';
+import { StoredFileLink, StoredImage } from '../common/StoredFileUI';
 
 interface KnowledgeGovernanceViewProps {
   section: KnowledgeSectionType;
@@ -178,6 +179,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
 
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadingPhotoSlot, setUploadingPhotoSlot] = useState<1 | 2 | 3 | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -214,10 +216,13 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
   const [innovationForm, setInnovationForm] = useState({
     inovator1: '',
     inovator1EmpId: '',
+    inovator1PhotoUrl: '',
     inovator2: '',
     inovator2EmpId: '',
+    inovator2PhotoUrl: '',
     inovator3: '',
     inovator3EmpId: '',
+    inovator3PhotoUrl: '',
     judulInovasi: '',
     kategoriInovasi: INNOVATION_CATEGORIES[0] as InnovationCategory,
     tanggalPelaksanaan: '',
@@ -248,6 +253,46 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     });
     return map;
   }, [employees]);
+
+  const employeeByNameMap = useMemo(() => {
+    const map = new Map<string, Employee>();
+    employees.forEach((emp) => {
+      const key = (emp.fullName || '').trim().toLowerCase();
+      if (key && !map.has(key)) map.set(key, emp);
+    });
+    return map;
+  }, [employees]);
+
+  const resolveInnovatorPhoto = (
+    explicitUrl: string | null | undefined,
+    empIds: string[] | undefined,
+    slotIndex: number,
+    name: string | undefined
+  ): string | null => {
+    if (explicitUrl) return explicitUrl;
+    const byIndexId = empIds?.[slotIndex];
+    if (byIndexId && employeeMap.get(byIndexId)?.photoUrl) {
+      return employeeMap.get(byIndexId)!.photoUrl || null;
+    }
+    const trimmedName = (name || '').trim().toLowerCase();
+    if (!trimmedName) return null;
+    if (empIds) {
+      for (const id of empIds) {
+        const emp = employeeMap.get(id);
+        if (emp && emp.fullName.trim().toLowerCase() === trimmedName && emp.photoUrl) {
+          return emp.photoUrl;
+        }
+      }
+    }
+    return employeeByNameMap.get(trimmedName)?.photoUrl || null;
+  };
+
+  const getInitials = (name: string) => {
+    const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'IN';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  };
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -290,10 +335,13 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     setInnovationForm({
       inovator1: '',
       inovator1EmpId: '',
+      inovator1PhotoUrl: '',
       inovator2: '',
       inovator2EmpId: '',
+      inovator2PhotoUrl: '',
       inovator3: '',
       inovator3EmpId: '',
+      inovator3PhotoUrl: '',
       judulInovasi: '',
       kategoriInovasi: INNOVATION_CATEGORIES[0],
       tanggalPelaksanaan: today,
@@ -358,10 +406,16 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
       setInnovationForm({
         inovator1: ino.inovator1 || '',
         inovator1EmpId: empIds[0] || '',
+        inovator1PhotoUrl:
+          resolveInnovatorPhoto(ino.inovator1PhotoUrl, empIds, 0, ino.inovator1) || '',
         inovator2: ino.inovator2 || '',
         inovator2EmpId: empIds[1] || '',
+        inovator2PhotoUrl:
+          resolveInnovatorPhoto(ino.inovator2PhotoUrl, empIds, 1, ino.inovator2) || '',
         inovator3: ino.inovator3 || '',
         inovator3EmpId: empIds[2] || '',
+        inovator3PhotoUrl:
+          resolveInnovatorPhoto(ino.inovator3PhotoUrl, empIds, 2, ino.inovator3) || '',
         judulInovasi: ino.judulInovasi || '',
         kategoriInovasi: ino.kategoriInovasi || INNOVATION_CATEGORIES[0],
         tanggalPelaksanaan: ino.tanggalPelaksanaan || '',
@@ -460,9 +514,47 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     }
   };
 
+  const handleUploadInnovatorPhoto = async (slot: 1 | 2 | 3, file: File) => {
+    setFormError(null);
+    if (!file.type.startsWith('image/')) {
+      setFormError('Foto inovator harus berupa berkas gambar (JPG, PNG, WEBP).');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      setFormError(
+        `Ukuran foto (${formatFileSize(file.size)}) melebihi batas maksimal ${MAX_UPLOAD_SIZE_MB} MB.`
+      );
+      return;
+    }
+    setUploadingPhotoSlot(slot);
+    try {
+      const uploadedUrl = await uploadFileSmart({
+        file,
+        fileName: file.name,
+        storagePath: `knowledge/innovations/photos/inovator_${slot}`,
+        category: 'inovasi_doc',
+        label: `Foto Inovator ${slot}`,
+      });
+      const photoKey =
+        slot === 1
+          ? 'inovator1PhotoUrl'
+          : slot === 2
+          ? 'inovator2PhotoUrl'
+          : 'inovator3PhotoUrl';
+      setInnovationForm((prev) => ({
+        ...prev,
+        [photoKey]: uploadedUrl,
+      }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : `Gagal mengunggah Foto Inovator ${slot}.`);
+    } finally {
+      setUploadingPhotoSlot(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (uploadingFile) return;
+    if (uploadingFile || uploadingPhotoSlot !== null) return;
     setFormError(null);
     setSaving(true);
 
@@ -516,6 +608,18 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
             inovator2: innovationForm.inovator2,
             inovator3: innovationForm.inovator3,
             inovatorEmployeeIds: empIds,
+            inovator1PhotoUrl:
+              innovationForm.inovator1PhotoUrl ||
+              employeeMap.get(innovationForm.inovator1EmpId)?.photoUrl ||
+              null,
+            inovator2PhotoUrl:
+              innovationForm.inovator2PhotoUrl ||
+              employeeMap.get(innovationForm.inovator2EmpId)?.photoUrl ||
+              null,
+            inovator3PhotoUrl:
+              innovationForm.inovator3PhotoUrl ||
+              employeeMap.get(innovationForm.inovator3EmpId)?.photoUrl ||
+              null,
             judulInovasi: innovationForm.judulInovasi,
             kategoriInovasi: innovationForm.kategoriInovasi,
             tanggalPelaksanaan: innovationForm.tanggalPelaksanaan || null,
@@ -1086,15 +1190,45 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
 
             {section === 'inovasi' &&
               filteredInnovations.map((item) => {
-                const innovators = [item.inovator1, item.inovator2, item.inovator3]
-                  .map((n) => n?.trim())
-                  .filter(Boolean);
+                const innovatorEntries = [
+                  {
+                    idx: 1,
+                    name: item.inovator1?.trim() || '',
+                    photoUrl: resolveInnovatorPhoto(
+                      item.inovator1PhotoUrl,
+                      item.inovatorEmployeeIds,
+                      0,
+                      item.inovator1
+                    ),
+                  },
+                  {
+                    idx: 2,
+                    name: item.inovator2?.trim() || '',
+                    photoUrl: resolveInnovatorPhoto(
+                      item.inovator2PhotoUrl,
+                      item.inovatorEmployeeIds,
+                      1,
+                      item.inovator2
+                    ),
+                  },
+                  {
+                    idx: 3,
+                    name: item.inovator3?.trim() || '',
+                    photoUrl: resolveInnovatorPhoto(
+                      item.inovator3PhotoUrl,
+                      item.inovatorEmployeeIds,
+                      2,
+                      item.inovator3
+                    ),
+                  },
+                ].filter((entry) => Boolean(entry.name));
+
                 return (
                   <div
                     key={item.id}
                     className="py-4 first:pt-0 last:pb-0 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                   >
-                    <div className="space-y-1.5 min-w-0">
+                    <div className="space-y-2.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                         <span className="font-bold text-[#0072BC] dark:text-[#72C8F1]">
                           {item.kategoriInovasi}
@@ -1111,9 +1245,38 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                       <h4 className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 leading-snug">
                         {item.judulInovasi}
                       </h4>
-                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Tim Inovator: {innovators.join(' · ')}
-                      </p>
+
+                      {/* Tim Inovator with Photos */}
+                      <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                        {innovatorEntries.map((inv) => (
+                          <div
+                            key={inv.idx}
+                            className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70"
+                          >
+                            <div className="w-7 h-7 rounded-full overflow-hidden bg-[#0072BC]/15 dark:bg-[#0072BC]/30 border border-[#0072BC]/30 flex items-center justify-center shrink-0">
+                              <StoredImage
+                                src={inv.photoUrl}
+                                alt={`Foto ${inv.name}`}
+                                className="w-full h-full object-cover"
+                                fallback={
+                                  <span className="text-[10px] font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                    {getInitials(inv.name)}
+                                  </span>
+                                }
+                              />
+                            </div>
+                            <div className="min-w-0 leading-tight">
+                              <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate max-w-[180px]">
+                                {inv.name}
+                              </p>
+                              <p className="text-[10px] font-semibold text-slate-400">
+                                {inv.idx === 1 ? 'Ketua Tim' : `Inovator ${inv.idx}`}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
                       {item.ringkasan && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
                           {item.ringkasan}
@@ -1611,87 +1774,168 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
 
                     <div className="space-y-3 pt-1">
                       <p className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider">
-                        Tim Inovator (3 Nama Inovator)
+                        Tim Inovator &amp; Foto (3 Nama Inovator)
                       </p>
                       <div className="grid grid-cols-1 gap-3">
                         {[
                           {
-                            idx: 1,
+                            idx: 1 as const,
                             label: 'Nama Inovator 1 (Ketua Tim)',
                             required: true,
                             val: innovationForm.inovator1,
                             empId: innovationForm.inovator1EmpId,
+                            photoUrl: innovationForm.inovator1PhotoUrl,
                             nameKey: 'inovator1' as const,
                             empKey: 'inovator1EmpId' as const,
+                            photoKey: 'inovator1PhotoUrl' as const,
                           },
                           {
-                            idx: 2,
+                            idx: 2 as const,
                             label: 'Nama Inovator 2 (Anggota)',
                             required: false,
                             val: innovationForm.inovator2,
                             empId: innovationForm.inovator2EmpId,
+                            photoUrl: innovationForm.inovator2PhotoUrl,
                             nameKey: 'inovator2' as const,
                             empKey: 'inovator2EmpId' as const,
+                            photoKey: 'inovator2PhotoUrl' as const,
                           },
                           {
-                            idx: 3,
+                            idx: 3 as const,
                             label: 'Nama Inovator 3 (Anggota)',
                             required: false,
                             val: innovationForm.inovator3,
                             empId: innovationForm.inovator3EmpId,
+                            photoUrl: innovationForm.inovator3PhotoUrl,
                             nameKey: 'inovator3' as const,
                             empKey: 'inovator3EmpId' as const,
+                            photoKey: 'inovator3PhotoUrl' as const,
                           },
-                        ].map((slot) => (
-                          <div
-                            key={slot.idx}
-                            className="p-3 bg-[#F4F8FB] dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/80 space-y-2"
-                          >
-                            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-                              {slot.label}
-                            </label>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {sortedEmployees.length > 0 && (
-                                <select
-                                  value={slot.empId}
-                                  onChange={(e) => {
-                                    const emp = employeeMap.get(e.target.value);
-                                    setInnovationForm((p) => ({
-                                      ...p,
-                                      [slot.empKey]: e.target.value,
-                                      ...(emp ? { [slot.nameKey]: emp.fullName } : {}),
-                                    }));
-                                  }}
-                                  className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-200 outline-none"
-                                >
-                                  <option value="">-- Pilih Pegawai --</option>
-                                  {sortedEmployees.map((emp) => (
-                                    <option key={emp.id} value={emp.id}>
-                                      {emp.fullName} ({emp.nip})
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              <input
-                                type="text"
-                                required={slot.required}
-                                value={slot.val}
-                                onChange={(e) =>
-                                  setInnovationForm((p) => ({
-                                    ...p,
-                                    [slot.nameKey]: e.target.value,
-                                    [slot.empKey]: '',
-                                  }))
-                                }
-                                placeholder={`Masukkan nama inovator ${slot.idx}`}
-                                className={cn(
-                                  'px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]',
-                                  sortedEmployees.length === 0 && 'sm:col-span-2'
+                        ].map((slot) => {
+                          const linkedEmp = slot.empId ? employeeMap.get(slot.empId) : undefined;
+                          const isUploadingThisPhoto = uploadingPhotoSlot === slot.idx;
+                          return (
+                            <div
+                              key={slot.idx}
+                              className="p-3.5 bg-[#F4F8FB] dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/80 space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                                  {slot.label}
+                                </label>
+                                {linkedEmp?.photoUrl && slot.photoUrl === linkedEmp.photoUrl && (
+                                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                    Foto dari Data Pegawai
+                                  </span>
                                 )}
-                              />
+                              </div>
+
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                                {/* Avatar Preview + Upload Photo */}
+                                <div className="flex items-center gap-2.5 shrink-0">
+                                  <div className="w-12 h-12 rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                                    <StoredImage
+                                      src={slot.photoUrl || null}
+                                      alt={`Foto Inovator ${slot.idx}`}
+                                      className="w-full h-full object-cover"
+                                      fallback={
+                                        <span className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                          {slot.val ? getInitials(slot.val) : `I${slot.idx}`}
+                                        </span>
+                                      }
+                                    />
+                                  </div>
+                                  <div className="flex flex-col gap-1">
+                                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#EAF6FC] dark:hover:bg-slate-800 cursor-pointer transition-colors">
+                                      {isUploadingThisPhoto ? (
+                                        <>
+                                          <Loader2 size={12} className="animate-spin" />
+                                          Mengunggah...
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Camera size={12} />
+                                          {slot.photoUrl ? 'Ganti Foto' : 'Upload Foto'}
+                                        </>
+                                      )}
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        disabled={isUploadingThisPhoto}
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (f) handleUploadInnovatorPhoto(slot.idx, f);
+                                          e.target.value = '';
+                                        }}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                    {slot.photoUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setInnovationForm((p) => ({
+                                            ...p,
+                                            [slot.photoKey]: '',
+                                          }))
+                                        }
+                                        className="text-[10px] font-bold text-red-500 hover:underline text-left px-1"
+                                      >
+                                        Hapus Foto
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1">
+                                  {sortedEmployees.length > 0 && (
+                                    <select
+                                      value={slot.empId}
+                                      onChange={(e) => {
+                                        const emp = employeeMap.get(e.target.value);
+                                        setInnovationForm((p) => ({
+                                          ...p,
+                                          [slot.empKey]: e.target.value,
+                                          ...(emp
+                                            ? {
+                                                [slot.nameKey]: emp.fullName,
+                                                [slot.photoKey]: emp.photoUrl || '',
+                                              }
+                                            : {}),
+                                        }));
+                                      }}
+                                      className="px-3 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-200 outline-none"
+                                    >
+                                      <option value="">-- Pilih Pegawai --</option>
+                                      {sortedEmployees.map((emp) => (
+                                        <option key={emp.id} value={emp.id}>
+                                          {emp.fullName} ({emp.nip})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  )}
+                                  <input
+                                    type="text"
+                                    required={slot.required}
+                                    value={slot.val}
+                                    onChange={(e) =>
+                                      setInnovationForm((p) => ({
+                                        ...p,
+                                        [slot.nameKey]: e.target.value,
+                                        [slot.empKey]: '',
+                                      }))
+                                    }
+                                    placeholder={`Masukkan nama inovator ${slot.idx}`}
+                                    className={cn(
+                                      'px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]',
+                                      sortedEmployees.length === 0 && 'sm:col-span-2'
+                                    )}
+                                  />
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -1861,7 +2105,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={saving || uploadingFile}
+                    disabled={saving || uploadingFile || uploadingPhotoSlot !== null}
                     className="inline-flex items-center gap-2 px-5 py-2.5 pln-cta-gradient text-white rounded-xl text-xs font-extrabold uppercase tracking-wider shadow-sm hover:brightness-105 disabled:opacity-50"
                   >
                     {saving && <Loader2 size={14} className="animate-spin" />}
@@ -2040,14 +2284,74 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                       </p>
                     </div>
                     <div className="sm:col-span-2">
-                      <p className="text-[10px] font-bold uppercase text-slate-400 mb-1">
-                        Nama Inovator
+                      <p className="text-[10px] font-bold uppercase text-slate-400 mb-2">
+                        Tim &amp; Foto Inovator
                       </p>
-                      <ul className="space-y-1 text-xs font-bold text-[#173B65] dark:text-slate-100">
-                        <li>1. {detailItem.inovator1 || '-'}</li>
-                        {detailItem.inovator2 && <li>2. {detailItem.inovator2}</li>}
-                        {detailItem.inovator3 && <li>3. {detailItem.inovator3}</li>}
-                      </ul>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {[
+                          {
+                            idx: 1,
+                            name: detailItem.inovator1,
+                            photoUrl: resolveInnovatorPhoto(
+                              detailItem.inovator1PhotoUrl,
+                              detailItem.inovatorEmployeeIds,
+                              0,
+                              detailItem.inovator1
+                            ),
+                            role: 'Ketua Tim',
+                          },
+                          {
+                            idx: 2,
+                            name: detailItem.inovator2,
+                            photoUrl: resolveInnovatorPhoto(
+                              detailItem.inovator2PhotoUrl,
+                              detailItem.inovatorEmployeeIds,
+                              1,
+                              detailItem.inovator2
+                            ),
+                            role: 'Anggota',
+                          },
+                          {
+                            idx: 3,
+                            name: detailItem.inovator3,
+                            photoUrl: resolveInnovatorPhoto(
+                              detailItem.inovator3PhotoUrl,
+                              detailItem.inovatorEmployeeIds,
+                              2,
+                              detailItem.inovator3
+                            ),
+                            role: 'Anggota',
+                          },
+                        ]
+                          .filter((inv) => Boolean(inv.name && inv.name.trim()))
+                          .map((inv) => (
+                            <div
+                              key={inv.idx}
+                              className="flex items-center gap-2.5 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700/80"
+                            >
+                              <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#EAF6FC] dark:bg-[#0072BC]/20 border border-[#0072BC]/25 flex items-center justify-center shrink-0">
+                                <StoredImage
+                                  src={inv.photoUrl}
+                                  alt={`Foto ${inv.name}`}
+                                  className="w-full h-full object-cover"
+                                  fallback={
+                                    <span className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                      {getInitials(inv.name)}
+                                    </span>
+                                  }
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
+                                  {inv.name}
+                                </p>
+                                <p className="text-[10px] font-semibold text-slate-400">
+                                  Inovator {inv.idx} · {inv.role}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
                     </div>
                   </>
                 )}

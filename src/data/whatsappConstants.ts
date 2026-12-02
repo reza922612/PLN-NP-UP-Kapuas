@@ -165,8 +165,10 @@ export function buildVehicleLoanWhatsAppMessage(loan: {
   tujuan: string;
   keperluan: string;
   tanggalDipergunakan: string;
-  jamMulai: string;
-  jamSelesai: string;
+  tanggalMulai?: string | null;
+  tanggalAkhir?: string | null;
+  jamMulai?: string | null;
+  jamSelesai?: string | null;
   bidang: string;
   status: VehicleLoanRequest['status'];
   rejectionReason?: string | null;
@@ -187,6 +189,13 @@ export function buildVehicleLoanWhatsAppMessage(loan: {
       'Mohon maaf, pengajuan Peminjaman Kendaraan Dinas Anda DITOLAK.',
   };
 
+  const jadwalText =
+    loan.tanggalMulai && loan.tanggalAkhir
+      ? `${loan.tanggalMulai} s.d. ${loan.tanggalAkhir}`
+      : loan.jamMulai && loan.jamSelesai
+      ? `${loan.tanggalDipergunakan} (${loan.jamMulai} – ${loan.jamSelesai})`
+      : loan.tanggalDipergunakan;
+
   const lines = [
     `Yth. Bapak/Ibu ${loan.pemohonNama || loan.nama},`,
     '',
@@ -199,7 +208,7 @@ export function buildVehicleLoanWhatsAppMessage(loan: {
     `Bidang: ${loan.bidang}`,
     `Tujuan: ${loan.tujuan}`,
     `Keperluan: ${loan.keperluan}`,
-    `Jadwal: ${loan.tanggalDipergunakan} (${loan.jamMulai} – ${loan.jamSelesai})`,
+    `Jadwal: ${jadwalText}`,
   ];
 
   if (loan.perintahJalan) {
@@ -341,8 +350,10 @@ export type SimapWhatsAppPayload =
       tujuan: string;
       keperluan: string;
       tanggalDipergunakan: string;
-      jamMulai: string;
-      jamSelesai: string;
+      tanggalMulai?: string | null;
+      tanggalAkhir?: string | null;
+      jamMulai?: string | null;
+      jamSelesai?: string | null;
       bidang: string;
       status: VehicleLoanRequest['status'];
       rejectionReason?: string | null;

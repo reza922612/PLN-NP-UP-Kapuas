@@ -361,6 +361,9 @@ export interface InnovationRecord {
   inovator2: string;
   inovator3: string;
   inovatorEmployeeIds?: string[];
+  inovator1PhotoUrl?: string | null;
+  inovator2PhotoUrl?: string | null;
+  inovator3PhotoUrl?: string | null;
   judulInovasi: string;
   kategoriInovasi: InnovationCategory;
   tanggalPelaksanaan?: string | null;
@@ -531,10 +534,12 @@ export interface VehicleLoanRequest {
   jumlahPenumpang: number;
   tujuan: string;
   tanggalDipergunakan: string;
+  tanggalMulai?: string | null;
+  tanggalAkhir?: string | null;
   bidang: string;
   keperluan: string;
-  jamMulai: string;
-  jamSelesai: string;
+  jamMulai?: string | null;
+  jamSelesai?: string | null;
   durasiJam: string;
   pemohonEmployeeId?: string | null;
   pemohonNama: string;

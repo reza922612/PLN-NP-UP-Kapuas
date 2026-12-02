@@ -629,6 +629,7 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'inovator1', 'inovator2', 'inovator3', 'inovatorEmployeeIds',
+               'inovator1PhotoUrl', 'inovator2PhotoUrl', 'inovator3PhotoUrl',
                'judulInovasi', 'kategoriInovasi', 'tanggalPelaksanaan', 'ringkasan',
                'evidenceUrl', 'evidenceFileName', 'createdByUid', 'createdAt', 'updatedAt'
              ]) &&
@@ -640,6 +641,9 @@ service cloud.firestore {
                data.inovatorEmployeeIds.size() <= 3 &&
                (data.inovatorEmployeeIds.size() == 0 || (data.inovatorEmployeeIds[0] is string && data.inovatorEmployeeIds[0].size() <= 128))
              )) &&
+             (!('inovator1PhotoUrl' in data) || data.inovator1PhotoUrl == null || (data.inovator1PhotoUrl is string && data.inovator1PhotoUrl.size() <= 1024)) &&
+             (!('inovator2PhotoUrl' in data) || data.inovator2PhotoUrl == null || (data.inovator2PhotoUrl is string && data.inovator2PhotoUrl.size() <= 1024)) &&
+             (!('inovator3PhotoUrl' in data) || data.inovator3PhotoUrl == null || (data.inovator3PhotoUrl is string && data.inovator3PhotoUrl.size() <= 1024)) &&
              data.judulInovasi is string && data.judulInovasi.size() > 0 && data.judulInovasi.size() <= 300 &&
              data.kategoriInovasi in [
                'Aplikasi',
@@ -673,6 +677,7 @@ service cloud.firestore {
                     incoming().updatedAt == request.time &&
                     incoming().diff(existing()).affectedKeys().hasOnly([
                       'inovator1', 'inovator2', 'inovator3', 'inovatorEmployeeIds',
+                      'inovator1PhotoUrl', 'inovator2PhotoUrl', 'inovator3PhotoUrl',
                       'judulInovasi', 'kategoriInovasi', 'tanggalPelaksanaan', 'ringkasan',
                       'evidenceUrl', 'evidenceFileName', 'updatedAt'
                     ]);
@@ -1005,12 +1010,13 @@ service cloud.firestore {
     function isValidVehicleLoanRequest(data) {
       return data.keys().hasAll([
                'loanNumber', 'nama', 'jumlahPenumpang', 'tujuan', 'tanggalDipergunakan',
-               'bidang', 'keperluan', 'jamMulai', 'jamSelesai', 'durasiJam',
+               'bidang', 'keperluan', 'durasiJam',
                'pemohonNama', 'atasanLangsungNama', 'asmanBisnisSupportNama',
                'status', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
                'loanNumber', 'nama', 'jumlahPenumpang', 'tujuan', 'tanggalDipergunakan',
+               'tanggalMulai', 'tanggalAkhir',
                'bidang', 'keperluan', 'jamMulai', 'jamSelesai', 'durasiJam',
                'pemohonEmployeeId', 'pemohonNama', 'pemohonNip', 'pemohonJabatan',
                'atasanLangsungEmployeeId', 'atasanLangsungNama', 'atasanLangsungJabatan',
@@ -1029,8 +1035,16 @@ service cloud.firestore {
              data.tanggalDipergunakan is string && data.tanggalDipergunakan.size() > 0 && data.tanggalDipergunakan.size() <= 32 &&
              isValidSppdBidang(data.bidang) &&
              data.keperluan is string && data.keperluan.size() > 0 && data.keperluan.size() <= 500 &&
-             data.jamMulai is string && data.jamMulai.size() > 0 && data.jamMulai.size() <= 16 &&
-             data.jamSelesai is string && data.jamSelesai.size() > 0 && data.jamSelesai.size() <= 16 &&
+             (
+               ('tanggalMulai' in data && data.tanggalMulai is string && data.tanggalMulai.size() > 0 && data.tanggalMulai.size() <= 32 &&
+                'tanggalAkhir' in data && data.tanggalAkhir is string && data.tanggalAkhir.size() > 0 && data.tanggalAkhir.size() <= 32) ||
+               ('jamMulai' in data && data.jamMulai is string && data.jamMulai.size() > 0 && data.jamMulai.size() <= 16 &&
+                'jamSelesai' in data && data.jamSelesai is string && data.jamSelesai.size() > 0 && data.jamSelesai.size() <= 16)
+             ) &&
+             (!('tanggalMulai' in data) || data.tanggalMulai == null || (data.tanggalMulai is string && data.tanggalMulai.size() <= 32)) &&
+             (!('tanggalAkhir' in data) || data.tanggalAkhir == null || (data.tanggalAkhir is string && data.tanggalAkhir.size() <= 32)) &&
+             (!('jamMulai' in data) || data.jamMulai == null || (data.jamMulai is string && data.jamMulai.size() <= 16)) &&
+             (!('jamSelesai' in data) || data.jamSelesai == null || (data.jamSelesai is string && data.jamSelesai.size() <= 16)) &&
              data.durasiJam is string && data.durasiJam.size() > 0 && data.durasiJam.size() <= 64 &&
              (!('pemohonEmployeeId' in data) || data.pemohonEmployeeId == null || (data.pemohonEmployeeId is string && data.pemohonEmployeeId.size() <= 128)) &&
              data.pemohonNama is string && data.pemohonNama.size() > 0 && data.pemohonNama.size() <= 256 &&
@@ -1090,15 +1104,16 @@ service cloud.firestore {
                       ) ||
                       (
                         (isAdmin() || existing().createdByUid == request.auth.uid) &&
-                        isValidVehicleLoanRequest(incoming()) &&
-                        incoming().createdByUid == existing().createdByUid &&
-                        incoming().loanNumber == existing().loanNumber &&
-                        incoming().createdAt == existing().createdAt &&
-                        incoming().status == existing().status &&
                         incoming().diff(existing()).affectedKeys().hasOnly([
                           'nomorWhatsapp', 'whatsappStatus', 'whatsappProvider',
                           'whatsappMessageId', 'whatsappError', 'whatsappSentAt', 'updatedAt'
-                        ])
+                        ]) &&
+                        (!('nomorWhatsapp' in incoming()) || incoming().nomorWhatsapp == null || incoming().nomorWhatsapp == '' || (incoming().nomorWhatsapp is string && incoming().nomorWhatsapp.matches('^\\+62[0-9]{8,14}$'))) &&
+                        (!('whatsappStatus' in incoming()) || incoming().whatsappStatus == null || incoming().whatsappStatus in ['Menunggu Pengiriman', 'Terkirim', 'Gagal']) &&
+                        (!('whatsappProvider' in incoming()) || incoming().whatsappProvider == null || (incoming().whatsappProvider is string && incoming().whatsappProvider.size() <= 64)) &&
+                        (!('whatsappMessageId' in incoming()) || incoming().whatsappMessageId == null || (incoming().whatsappMessageId is string && incoming().whatsappMessageId.size() <= 200)) &&
+                        (!('whatsappError' in incoming()) || incoming().whatsappError == null || (incoming().whatsappError is string && incoming().whatsappError.size() <= 512)) &&
+                        (!('whatsappSentAt' in incoming()) || incoming().whatsappSentAt == null || (incoming().whatsappSentAt is string && incoming().whatsappSentAt.size() <= 64))
                       ) ||
                       (
                         isAdmin() &&
