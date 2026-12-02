@@ -100,9 +100,10 @@ export interface Certification {
   id?: string;
   employeeId?: string;
   namaSertifikasi: string;
+  unit?: string;
   tanggalPelaksanaan: string;
   masaBerlaku: string;
-  certificateUrl?: string;
+  certificateUrl?: string | null;
 }
 
 export interface Machine {

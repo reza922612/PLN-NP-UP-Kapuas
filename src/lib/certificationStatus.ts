@@ -66,11 +66,11 @@ export function extractEvaluatedCertifications(
         namaSertifikasi: cert.namaSertifikasi,
         tanggalPelaksanaan: cert.tanggalPelaksanaan,
         masaBerlaku: cert.masaBerlaku,
-        certificateUrl: cert.certificateUrl,
+        certificateUrl: cert.certificateUrl || undefined,
         employeeId: emp.id,
         employeeName: emp.fullName,
         employeeNip: emp.nip,
-        unit: emp.unitPelaksana,
+        unit: cert.unit || emp.unitPelaksana,
         statusType,
         daysLeft,
       });

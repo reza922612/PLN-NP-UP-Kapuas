@@ -62,7 +62,10 @@ const trainingSchema = z.object({
 });
 
 const certificationSchema = z.object({
+  id: z.string().optional(),
+  employeeId: z.string().optional(),
   namaSertifikasi: z.string().min(1, 'Nama sertifikasi wajib diisi'),
+  unit: z.string().optional(),
   tanggalPelaksanaan: z.string().min(1, 'Tanggal wajib diisi'),
   masaBerlaku: z.string().min(1, 'Masa berlaku wajib diisi'),
   certificateUrl: optionalFile50MbSchema,
