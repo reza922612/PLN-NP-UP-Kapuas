@@ -929,8 +929,8 @@ service cloud.firestore {
     }
 
     match /vehicles/{vehicleId} {
-      allow get: if isValidId(vehicleId) && isRegisteredUser();
-      allow list: if isRegisteredUser();
+      allow get: if isValidId(vehicleId) && isSignedIn();
+      allow list: if isSignedIn();
       allow create: if isValidId(vehicleId) && isAdmin() &&
                     isValidVehicleUnit(incoming()) &&
                     incoming().createdAt == request.time &&
@@ -961,8 +961,8 @@ service cloud.firestore {
     }
 
     match /vehicle_drivers/{driverId} {
-      allow get: if isValidId(driverId) && isRegisteredUser();
-      allow list: if isRegisteredUser();
+      allow get: if isValidId(driverId) && isSignedIn();
+      allow list: if isSignedIn();
       allow create: if isValidId(driverId) && isAdmin() &&
                     isValidVehicleDriver(incoming()) &&
                     incoming().createdAt == request.time &&
@@ -1079,16 +1079,16 @@ service cloud.firestore {
     }
 
     match /vehicle_loans/{loanId} {
-      allow get: if isValidId(loanId) && isRegisteredUser();
-      allow list: if isRegisteredUser();
-      allow create: if isValidId(loanId) && isRegisteredUser() &&
+      allow get: if isValidId(loanId) && (isRegisteredUser() || (isSignedIn() && existing().createdByUid == request.auth.uid));
+      allow list: if isRegisteredUser() || (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isValidId(loanId) && isSignedIn() &&
                     isValidVehicleLoanRequest(incoming()) &&
                     incoming().createdByUid == request.auth.uid &&
                     incoming().status == 'Menunggu Persetujuan' &&
                     (!('perintahJalan' in incoming()) || incoming().perintahJalan == null) &&
                     incoming().createdAt == request.time &&
                     incoming().updatedAt == request.time;
-      allow update: if isValidId(loanId) && isRegisteredUser() &&
+      allow update: if isValidId(loanId) && isSignedIn() &&
                     incoming().updatedAt == request.time && (
                       (
                         isAdmin() &&

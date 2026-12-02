@@ -57,30 +57,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const isDesignatedAdminEmail = DESIGNATED_ADMIN_EMAILS.includes(normalizedEmail);
 
         const docRef = doc(db, 'users', currentUser.uid);
-        let docSnap;
+        let docSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
+        let docFetchFailed = false;
         try {
           docSnap = await getDoc(docRef);
         } catch (err) {
+          docFetchFailed = true;
           console.error('Error fetching user profile:', err);
         }
 
-        // Search for employee record by email
-        let employeeId: string | undefined;
-        try {
-          const empQuery = query(
-            collection(db, 'employees'),
-            where('emailKorporat', '==', currentUser.email)
-          );
-          const empSnap = await getDocs(empQuery);
-          if (!empSnap.empty) {
-            employeeId = empSnap.docs[0].id;
+        const lookupEmployeeId = async (): Promise<string | undefined> => {
+          try {
+            const empQuery = query(
+              collection(db, 'employees'),
+              where('emailKorporat', '==', currentUser.email)
+            );
+            const empSnap = await getDocs(empQuery);
+            if (!empSnap.empty) {
+              return empSnap.docs[0].id;
+            }
+          } catch (err) {
+            console.error('Error searching for employee:', err);
           }
-        } catch (err) {
-          console.error('Error searching for employee:', err);
-        }
+          return undefined;
+        };
 
         if (docSnap && docSnap.exists()) {
           const profileData = docSnap.data() as UserProfile;
+          const employeeId = await lookupEmployeeId();
           const updatedData: Partial<UserProfile> = {};
 
           // Auto-upgrade designated super_admin / admin emails if still viewer/employee
@@ -99,50 +103,92 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
 
-          // Link employeeId if found and not already linked
-          if (employeeId && (profileData.employeeId !== employeeId || profileData.role === 'viewer')) {
-            updatedData.employeeId = employeeId;
-            if (profileData.role === 'viewer' && !isSuperAdminEmail && !isDesignatedAdminEmail) {
-              updatedData.role = 'employee';
-            }
-          }
-
+          // Persist allowed role upgrades (super_admin / designated admin) to Firestore
           if (Object.keys(updatedData).length > 0) {
             const updatedProfile = { ...profileData, ...updatedData };
             try {
-              await setDoc(docRef, updatedProfile, { merge: true });
+              await setDoc(
+                docRef,
+                {
+                  ...updatedData,
+                  updatedAt: serverTimestamp(),
+                },
+                { merge: true }
+              );
             } catch (err) {
               console.error('Failed to merge profile updates:', err);
             }
             setProfile(updatedProfile as UserProfile);
+          } else if (
+            employeeId &&
+            (profileData.employeeId !== employeeId || profileData.role === 'viewer')
+          ) {
+            // Keep linked employee view in React state when email matches employee directory
+            const linkedProfile: UserProfile = {
+              ...profileData,
+              employeeId,
+              ...(profileData.role === 'viewer' && !isSuperAdminEmail && !isDesignatedAdminEmail
+                ? { role: 'employee' }
+                : {}),
+            };
+            setProfile(linkedProfile);
           } else {
             setProfile(profileData);
           }
         } else {
-          // If profile doesn't exist, create a default profile
+          // If profile doesn't exist yet, create the Firestore user doc first so isRegisteredUser() rules pass
           const savedLocalTheme =
             typeof window !== 'undefined'
               ? (localStorage.getItem('simap_theme_preference') as ThemeMode | null)
               : null;
 
+          const baseRole = isSuperAdminEmail
+            ? 'super_admin'
+            : isDesignatedAdminEmail
+            ? 'admin'
+            : 'viewer';
+
           const initialProfile: UserProfile = {
             uid: currentUser.uid,
             email: currentUser.email || '',
-            displayName: currentUser.displayName || currentUser.email?.split('@')[0] || 'User',
-            role: isSuperAdminEmail ? 'super_admin' : isDesignatedAdminEmail ? 'admin' : 'viewer',
+            displayName: (currentUser.displayName || currentUser.email?.split('@')[0] || 'User').slice(0, 256),
+            role: baseRole,
             ...(isDesignatedAdminEmail ? { atkRole: 'admin_up' } : {}),
             unitId: 'UP Kapuas',
-            ...(employeeId ? { employeeId } : {}),
             ...(savedLocalTheme === 'light' || savedLocalTheme === 'dark'
               ? { themePreference: savedLocalTheme }
               : {}),
             createdAt: new Date(),
           };
-          try {
-            await setDoc(docRef, initialProfile);
-            setProfile(initialProfile);
-          } catch (error) {
-            console.error('Failed to create user profile:', error);
+
+          if (!docFetchFailed) {
+            try {
+              await setDoc(docRef, {
+                uid: initialProfile.uid,
+                email: initialProfile.email,
+                displayName: initialProfile.displayName,
+                role: initialProfile.role,
+                ...(initialProfile.atkRole ? { atkRole: initialProfile.atkRole } : {}),
+                unitId: initialProfile.unitId,
+                ...(initialProfile.themePreference
+                  ? { themePreference: initialProfile.themePreference }
+                  : {}),
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            } catch (error) {
+              console.error('Failed to create user profile:', error);
+            }
+          }
+
+          const employeeId = await lookupEmployeeId();
+          if (employeeId) {
+            setProfile({
+              ...initialProfile,
+              employeeId,
+              ...(!isSuperAdminEmail && !isDesignatedAdminEmail ? { role: 'employee' } : {}),
+            });
+          } else {
             setProfile(initialProfile);
           }
         }

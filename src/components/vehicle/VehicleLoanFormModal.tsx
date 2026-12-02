@@ -190,7 +190,12 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
       setJumlahPenumpang(initialLoan.jumlahPenumpang || 1);
       setTujuan(initialLoan.tujuan || '');
       setTanggalDipergunakan(initialLoan.tanggalDipergunakan || startFallback);
-      setBidang(initialLoan.bidang || SPPD_BIDANG_OPTIONS[0]);
+      const validBidang = (SPPD_BIDANG_OPTIONS as readonly string[]).includes(
+        initialLoan.bidang
+      )
+        ? initialLoan.bidang
+        : SPPD_BIDANG_OPTIONS[0];
+      setBidang(validBidang);
       setKeperluan(initialLoan.keperluan || '');
       setTanggalMulai(startFallback);
       setTanggalAkhir(endFallback);
@@ -342,13 +347,15 @@ const VehicleLoanFormModal: React.FC<VehicleLoanFormModalProps> = ({
         const parsed = JSON.parse(rawMsg);
         if (parsed && typeof parsed === 'object' && parsed.error) {
           const emailInfo = parsed.authInfo?.email ? ` (Akun: ${parsed.authInfo.email})` : '';
+          const roleMatch = String(parsed.error).match(/\(role:\s*([^)]+)\)/i);
+          const roleInfo = roleMatch ? ` [Role: ${roleMatch[1]}]` : '';
           const pathInfo = parsed.path ? ` [Path: ${parsed.operationType || 'write'} ${parsed.path}]` : '';
           if (String(parsed.error).toLowerCase().includes('permission')) {
             setError(
-              `Akses penyimpanan pengajuan kendaraan ditolak oleh aturan keamanan Firestore${emailInfo}${pathInfo}. Pastikan akun Anda terdaftar aktif lalu muat ulang halaman.`
+              `Akses penyimpanan pengajuan kendaraan ditolak oleh aturan keamanan Firestore${emailInfo}${roleInfo}${pathInfo}. Pastikan akun Anda terdaftar aktif lalu muat ulang halaman.`
             );
           } else {
-            setError(`${parsed.error}${emailInfo}${pathInfo}`);
+            setError(`${parsed.error}${emailInfo}${roleInfo}${pathInfo}`);
           }
           return;
         }

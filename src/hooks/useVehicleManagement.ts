@@ -412,10 +412,16 @@ export const useVehicleManagement = (enabled: boolean = true) => {
       throw new Error('Format Nomor WhatsApp tidak valid. Gunakan format +628xxxxxxxxxx.');
     }
 
-    const durasiJam = clampStr(
-      calculateDateDurationLabel(input.tanggalMulai, input.tanggalAkhir),
-      64
+    const normalizedTanggalMulai = clampStr(input.tanggalMulai || input.tanggalDipergunakan, 32);
+    const normalizedTanggalAkhir = clampStr(
+      input.tanggalAkhir || normalizedTanggalMulai,
+      32
     );
+    const durasiJam =
+      clampStr(
+        calculateDateDurationLabel(normalizedTanggalMulai, normalizedTanggalAkhir),
+        64
+      ) || '1 Hari';
     const loanNumber = clampStr(
       input.existingLoanNumber ||
         `PKD-${new Date().getFullYear()}-${String(Math.floor(1000 + Math.random() * 9000))}`,
@@ -434,9 +440,9 @@ export const useVehicleManagement = (enabled: boolean = true) => {
       nama: clampStr(input.nama, 256),
       jumlahPenumpang: Math.min(100, Math.max(1, safeNonNegativeInt(input.jumlahPenumpang, 1))),
       tujuan: clampStr(input.tujuan, 300),
-      tanggalDipergunakan: clampStr(input.tanggalDipergunakan || input.tanggalMulai, 32),
-      tanggalMulai: clampStr(input.tanggalMulai, 32),
-      tanggalAkhir: clampStr(input.tanggalAkhir, 32),
+      tanggalDipergunakan: clampStr(input.tanggalDipergunakan || normalizedTanggalMulai, 32),
+      tanggalMulai: normalizedTanggalMulai,
+      tanggalAkhir: normalizedTanggalAkhir,
       bidang: clampStr(input.bidang, 128),
       keperluan: clampStr(input.keperluan, 500),
       jamMulai: null,
@@ -458,6 +464,48 @@ export const useVehicleManagement = (enabled: boolean = true) => {
       updatedAt: serverTimestamp(),
     };
 
+    const buildCreatePayload = () => ({
+      ...basePayload,
+      whatsappStatus: formattedWa ? ('Menunggu Pengiriman' as const) : null,
+      whatsappProvider: null,
+      whatsappMessageId: null,
+      whatsappError: null,
+      whatsappSentAt: null,
+      perintahJalan: null,
+      isTrackingActive: false,
+      currentLat: null,
+      currentLng: null,
+      currentSpeedKmh: null,
+      lastLocationLabel: null,
+      trackingUpdatedAt: null,
+      trackingHistory: [],
+      createdByUid: user.uid,
+      createdByEmail: clampStr(user.email || 'user@plnnusantarapower.co.id', 256),
+      createdAt: serverTimestamp(),
+    });
+
+    const finalizeCreatedLoan = async (createdId: string) => {
+      await logActivity({
+        action: 'CREATE',
+        entityType: 'vehicle',
+        entityId: createdId,
+        entityName: `${loanNumber} · ${basePayload.tujuan}`,
+        description: `Pengajuan peminjaman kendaraan baru oleh ${basePayload.pemohonNama} tujuan ${basePayload.tujuan}`,
+      });
+      if (formattedWa) {
+        await sendVehicleLoanWhatsApp({
+          id: createdId,
+          ...basePayload,
+          nomorWhatsapp: formattedWa,
+          createdByUid: user.uid,
+          createdByEmail: clampStr(user.email || 'user@plnnusantarapower.co.id', 256),
+          createdAt: null,
+          updatedAt: null,
+        });
+      }
+      return createdId;
+    };
+
     try {
       if (input.existingId) {
         await updateDoc(doc(db, 'vehicle_loans', input.existingId), basePayload);
@@ -470,51 +518,36 @@ export const useVehicleManagement = (enabled: boolean = true) => {
         });
         return input.existingId;
       } else {
-        const ref = await addDoc(collection(db, 'vehicle_loans'), {
-          ...basePayload,
-          whatsappStatus: formattedWa ? 'Menunggu Pengiriman' : null,
-          whatsappProvider: null,
-          whatsappMessageId: null,
-          whatsappError: null,
-          whatsappSentAt: null,
-          perintahJalan: null,
-          isTrackingActive: false,
-          currentLat: null,
-          currentLng: null,
-          currentSpeedKmh: null,
-          lastLocationLabel: null,
-          trackingUpdatedAt: null,
-          trackingHistory: [],
-          createdByUid: user.uid,
-          createdByEmail: clampStr(user.email || 'user@plnnusantarapower.co.id', 256),
-          createdAt: serverTimestamp(),
-        });
-        await logActivity({
-          action: 'CREATE',
-          entityType: 'vehicle',
-          entityId: ref.id,
-          entityName: `${loanNumber} · ${basePayload.tujuan}`,
-          description: `Pengajuan peminjaman kendaraan baru oleh ${basePayload.pemohonNama} tujuan ${basePayload.tujuan}`,
-        });
-        if (formattedWa) {
-          await sendVehicleLoanWhatsApp({
-            id: ref.id,
-            ...basePayload,
-            nomorWhatsapp: formattedWa,
-            createdByUid: user.uid,
-            createdByEmail: clampStr(user.email || 'user@plnnusantarapower.co.id', 256),
-            createdAt: null,
-            updatedAt: null,
-          });
-        }
-        return ref.id;
+        const ref = await addDoc(collection(db, 'vehicle_loans'), buildCreatePayload());
+        return await finalizeCreatedLoan(ref.id);
       }
     } catch (error) {
-      handleFirestoreError(
-        error,
-        input.existingId ? OperationType.UPDATE : OperationType.CREATE,
-        input.existingId ? `vehicle_loans/${input.existingId}` : 'vehicle_loans'
-      );
+      let liveRole = profile?.role || 'unknown';
+      const errMsg = error instanceof Error ? error.message : String(error);
+      if (errMsg.toLowerCase().includes('permission')) {
+        try {
+          const userSnap = await getDoc(doc(db, 'users', user.uid));
+          if (userSnap.exists()) {
+            liveRole = String(userSnap.data()?.role || liveRole);
+          } else {
+            liveRole = 'not_found';
+          }
+        } catch {
+          // Ignore diagnostic lookup error
+        }
+
+        handleFirestoreError(
+          new Error(`${errMsg} (role: ${liveRole})`),
+          input.existingId ? OperationType.UPDATE : OperationType.CREATE,
+          input.existingId ? `vehicle_loans/${input.existingId}` : 'vehicle_loans'
+        );
+      } else {
+        handleFirestoreError(
+          error,
+          input.existingId ? OperationType.UPDATE : OperationType.CREATE,
+          input.existingId ? `vehicle_loans/${input.existingId}` : 'vehicle_loans'
+        );
+      }
       throw error;
     }
   };
