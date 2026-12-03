@@ -10,6 +10,7 @@ export interface ServiceUnitProfile {
   focusAreas: string[];
   mapShareUrl?: string;
   mapSearchQueries?: string[];
+  fallbackCoordinates?: { lat: number; lng: number };
 }
 
 export interface KnowledgeArticle {
@@ -80,6 +81,13 @@ export const SERVICE_UNIT_PROFILES: ServiceUnitProfile[] = [
       'Kepatuhan keselamatan kerja & sertifikasi K3 ketenagalistrikan',
       'Digitalisasi dossier teknis dan jadwal pemeliharaan unit',
     ],
+    mapShareUrl: 'https://maps.app.goo.gl/EP1u4Gditu5ro66s7',
+    mapSearchQueries: [
+      'PLN Nusantara Power ULPLTD/G Siantan',
+      'ULPLTG/D Siantan Pontianak Utara Kalimantan Barat',
+      'PLTD Siantan Pontianak Kalimantan Barat',
+    ],
+    fallbackCoordinates: { lat: -0.0023767, lng: 109.3273836 },
   },
   {
     id: 'ketapang',
@@ -96,6 +104,13 @@ export const SERVICE_UNIT_PROFILES: ServiceUnitProfile[] = [
       'Pemetaan rasio beban puncak terhadap kapasitas DMN unit',
       'Pencatatan riwayat pelatihan dan kompetensi SDM lapangan',
     ],
+    mapShareUrl: 'https://maps.app.goo.gl/cuiakmuTUGJCH5ax5',
+    mapSearchQueries: [
+      'PLN Nusantara Power ULPLTD Sukaharja',
+      'ULPLTD Ketapang Sukaharja Kalimantan Barat',
+      'PLTD Sukaharja Ketapang Kalimantan Barat',
+    ],
+    fallbackCoordinates: { lat: -1.8016636, lng: 109.9767081 },
   },
   {
     id: 'sanggau-sintang',
@@ -112,6 +127,13 @@ export const SERVICE_UNIT_PROFILES: ServiceUnitProfile[] = [
       'Pelacakan dokumen dan identitas digital pegawai lintas unit',
       'Evaluasi kinerja keandalan pembangkit wilayah timur',
     ],
+    mapShareUrl: 'https://maps.app.goo.gl/w1FkWSmJ6rDGLo7P9',
+    mapSearchQueries: [
+      'PT PLN NP PLTD Sawai Lama',
+      'PLTD Sawai Lama Kalimantan Barat',
+      'ULPLTD Sanggau Sintang Kalimantan Barat',
+    ],
+    fallbackCoordinates: { lat: 0.884677, lng: 112.9264031 },
   },
 ];
 

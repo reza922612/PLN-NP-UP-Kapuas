@@ -28,6 +28,7 @@ export interface UnitLocationMapProps {
   mapShareUrl: string;
   searchQueries: string[];
   addressHint?: string;
+  fallbackCoordinates?: google.maps.LatLngLiteral;
 }
 
 const isQuotaError = (err: unknown): boolean => {
@@ -49,6 +50,7 @@ const UnitLocationMapInner: React.FC<MapInnerProps> = ({
   mapShareUrl,
   searchQueries,
   addressHint,
+  fallbackCoordinates,
 }) => {
   const apiStatus = useApiLoadingStatus();
   const placesLib = useMapsLibrary('places');
@@ -117,16 +119,40 @@ const UnitLocationMapInner: React.FC<MapInnerProps> = ({
             window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
           }
           if (!cancelled) {
-            setFailed(true);
-            setResolving(false);
+            if (fallbackCoordinates) {
+              setPlaceInfo({
+                id: unitName,
+                displayName: unitName,
+                formattedAddress: addressHint || region,
+                location: fallbackCoordinates,
+                googleMapsURI: mapShareUrl,
+              });
+              setInfoOpen(true);
+              setResolving(false);
+            } else {
+              setFailed(true);
+              setResolving(false);
+            }
           }
           return;
         }
       }
 
       if (!cancelled) {
-        setFailed(true);
-        setResolving(false);
+        if (fallbackCoordinates) {
+          setPlaceInfo({
+            id: unitName,
+            displayName: unitName,
+            formattedAddress: addressHint || region,
+            location: fallbackCoordinates,
+            googleMapsURI: mapShareUrl,
+          });
+          setInfoOpen(true);
+          setResolving(false);
+        } else {
+          setFailed(true);
+          setResolving(false);
+        }
       }
     };
 
@@ -134,7 +160,16 @@ const UnitLocationMapInner: React.FC<MapInnerProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [placesLib, unitName, region, addressHint, searchQueries.join('|')]);
+  }, [
+    placesLib,
+    unitName,
+    region,
+    addressHint,
+    mapShareUrl,
+    fallbackCoordinates?.lat,
+    fallbackCoordinates?.lng,
+    searchQueries.join('|'),
+  ]);
 
   if (resolving && !placeInfo && !failed) {
     return (

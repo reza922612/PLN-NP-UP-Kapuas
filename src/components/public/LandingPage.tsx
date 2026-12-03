@@ -1117,6 +1117,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                         mapShareUrl={selectedUnit.mapShareUrl}
                         searchQueries={selectedUnit.mapSearchQueries}
                         addressHint={matchedSelectedUnitSummary?.address}
+                        fallbackCoordinates={selectedUnit.fallbackCoordinates}
                       />
                     </div>
                   )}
