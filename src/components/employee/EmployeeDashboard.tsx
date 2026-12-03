@@ -22,6 +22,7 @@ import { cn } from '../../lib/utils';
 import { signOut } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import PlnNpLogo from '../common/PlnNpLogo';
+import SimapLogo from '../common/SimapLogo';
 import ThemeToggle from '../common/ThemeToggle';
 import BiometricSettingsCard from '../common/BiometricSettingsCard';
 import SppdManagement from '../sppd/SppdManagement';
@@ -108,9 +109,10 @@ const EmployeeDashboard: React.FC = () => {
       {/* Header */}
       <header className="fixed top-0 inset-x-0 bg-white/95 dark:bg-[#0B172A]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 z-30">
         <div className="max-w-7xl mx-auto px-6 h-18 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <PlnNpLogo className="h-8 w-auto hidden sm:block" />
-            <PlnNpLogo variant="icon" className="h-8 w-8 sm:hidden" />
+          <div className="flex items-center gap-3 sm:gap-4">
+            <PlnNpLogo variant="icon" className="hidden md:block h-7 w-7 shrink-0" />
+            <SimapLogo className="h-10 sm:h-11 hidden sm:inline-flex" />
+            <SimapLogo variant="icon" className="h-8 w-8 sm:hidden" />
             <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
             <div>
               <h1 className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 leading-none uppercase tracking-tight">

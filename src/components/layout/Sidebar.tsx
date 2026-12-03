@@ -27,7 +27,7 @@ import {
   Package,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import PlnNpLogo from '../common/PlnNpLogo';
+import SimapLogo from '../common/SimapLogo';
 
 interface SidebarProps {
   activeTab: string;
@@ -129,14 +129,14 @@ const Sidebar: React.FC<SidebarProps> = ({
 
         <div
           className={cn(
-            'bg-white dark:bg-[#0E1A2E] dark:border dark:border-white/10 rounded-xl shadow-md mb-3 transition-all duration-300 flex items-center justify-center',
-            collapsed ? 'p-2 w-11 h-11 mx-auto' : 'px-3.5 py-2.5 mr-6 lg:mr-0'
+            'bg-white rounded-xl shadow-md border border-white/20 mb-3 transition-all duration-300 flex items-center justify-center',
+            collapsed ? 'p-1.5 w-11 h-11 mx-auto' : 'px-3 py-1.5 mr-6 lg:mr-0'
           )}
         >
           {collapsed ? (
-            <PlnNpLogo variant="icon" className="h-7 w-7" />
+            <SimapLogo variant="icon" surface="plain" className="h-7 w-7" />
           ) : (
-            <PlnNpLogo className="h-7 w-full max-w-[172px]" />
+            <SimapLogo surface="plain" className="h-12 w-full" />
           )}
         </div>
 

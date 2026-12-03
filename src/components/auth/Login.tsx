@@ -28,6 +28,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { signOut } from 'firebase/auth';
 import PlnNpLogo from '../common/PlnNpLogo';
+import SimapLogo from '../common/SimapLogo';
 import ThemeToggle from '../common/ThemeToggle';
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -291,8 +292,10 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
 
         {/* Top Corporate Identity */}
         <div className="relative z-10 flex items-center justify-between gap-4">
-          <div className="bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-2xl shadow-lg border border-white/40 inline-flex items-center">
-            <PlnNpLogo theme="light" className="h-8 w-auto" />
+          <div className="bg-white px-4 py-2 rounded-2xl shadow-lg border border-white/40 inline-flex items-center gap-3">
+            <PlnNpLogo variant="icon" className="h-7 w-7 shrink-0" />
+            <span className="h-6 w-px bg-slate-200" aria-hidden="true" />
+            <SimapLogo surface="plain" className="h-11" />
           </div>
           <span className="text-xs font-semibold tracking-wider uppercase text-cyan-100/90">
             UP Kapuas · Kalimantan Barat
@@ -402,9 +405,13 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
           className="w-full max-w-md bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-[0_24px_60px_-15px_rgba(0,93,170,0.14)] dark:shadow-slate-950/70 p-7 sm:p-10"
         >
           {/* Mobile / Card Brand Header */}
-          <div className="flex items-center justify-between gap-4 mb-7">
-            <PlnNpLogo className="h-9 sm:h-10 w-auto" />
-            <span className="h-1.5 w-10 rounded-full bg-gradient-to-r from-[#005DAA] via-[#00AEEF] to-[#F7E82E]" />
+          <div className="flex items-center justify-between gap-4 mb-6">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <PlnNpLogo variant="icon" className="h-7 w-7 shrink-0" />
+              <span className="h-6 w-px bg-slate-200 dark:bg-slate-700 shrink-0" aria-hidden="true" />
+              <SimapLogo className="h-12 sm:h-14" />
+            </div>
+            <span className="h-1.5 w-10 shrink-0 rounded-full bg-gradient-to-r from-[#005DAA] via-[#00AEEF] to-[#F7E82E]" />
           </div>
 
           {/* Headings */}

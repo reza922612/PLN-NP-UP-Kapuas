@@ -34,6 +34,7 @@ import AtkManagement from './components/atk/AtkManagement';
 import LandingPage from './components/public/LandingPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
+import SimapLogo from './components/common/SimapLogo';
 import ThemeToggle from './components/common/ThemeToggle';
 import { useActivityLogs } from './hooks/useActivityLogs';
 import { syncPublicStats } from './lib/publicStats';
@@ -416,6 +417,7 @@ const MainApp: React.FC = () => {
               >
                 <Menu size={20} />
               </button>
+              <SimapLogo variant="icon" className="h-7 w-7 shrink-0" />
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400">
                   <span>SIMAP UP Kapuas</span>

@@ -17,6 +17,7 @@ import { motion } from 'framer-motion';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { PublicEmployeeVerification } from '../../types';
 import PlnNpLogo from '../common/PlnNpLogo';
+import SimapLogo from '../common/SimapLogo';
 import ThemeToggle from '../common/ThemeToggle';
 import { StoredImage } from '../common/StoredFileUI';
 import { cn } from '../../lib/utils';
@@ -80,8 +81,11 @@ const PublicEmployeeVerify: React.FC<PublicEmployeeVerifyProps> = ({ employeeId,
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col justify-between p-4 sm:p-8 transition-colors duration-200">
-      <header className="max-w-xl w-full mx-auto flex items-center justify-between py-2">
-        <PlnNpLogo className="h-9 w-auto" />
+      <header className="max-w-xl w-full mx-auto flex items-center justify-between py-2 gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <PlnNpLogo variant="icon" className="hidden sm:block h-7 w-7 shrink-0" />
+          <SimapLogo className="h-10 sm:h-11" />
+        </div>
         <div className="flex items-center gap-2">
           <ThemeToggle />
           <button
