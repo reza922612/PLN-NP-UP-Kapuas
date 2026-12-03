@@ -1,5 +1,5 @@
 import jsPDF from 'jspdf';
-import { Employee } from '../types';
+import { Employee, OrgStructureNodeItem } from '../types';
 import { isStoredFileUrl, resolveStoredFile } from './fileStorage';
 import {
   ExpectedStructuralSlot,
@@ -7,12 +7,19 @@ import {
   getRoleTierRank,
   resolveEmployeeBidang,
 } from '../data/orgUnits';
+import {
+  buildUpKapuasHierarchyModel,
+  chunkColumnsIntoBalancedRows,
+  UpKapuasBidangColumn,
+} from '../data/upKapuasLayout';
 
 export interface ExportOrgTreeNode {
   key: string;
   employee: Employee;
+  nodeItem?: OrgStructureNodeItem;
   isVirtual?: boolean;
   isVacantNode?: boolean;
+  externalSupervisorLabel?: string;
   children: ExportOrgTreeNode[];
 }
 
@@ -26,6 +33,19 @@ export interface ExportTierHierarchy {
 export interface ExportBidangGroup {
   bidang: string;
   employees: Employee[];
+}
+
+export type PaperSizeOption = 'auto' | 'a4' | 'a3' | 'a2' | 'custom';
+export type OrientationOption = 'auto' | 'landscape' | 'portrait';
+export type PdfPageMode = 'single' | 'multi';
+
+export interface ExportPresetOptions {
+  paperSize?: PaperSizeOption;
+  orientation?: OrientationOption;
+  pdfPageMode?: PdfPageMode;
+  customWidthMm?: number;
+  customHeightMm?: number;
+  columnsPerPage?: number;
 }
 
 export interface ExportOrgChartOptions {
@@ -44,6 +64,29 @@ export interface ExportOrgChartOptions {
   resolveSupervisorName: (emp: Employee) => string | undefined;
   totalPersonnel: number;
   linkedCount: number;
+  preset?: ExportPresetOptions;
+}
+
+export interface RenderedOrgPage {
+  pageNumber: number;
+  totalPages: number;
+  label: string;
+  canvas: HTMLCanvasElement;
+  dataUrl: string;
+  logicalW: number;
+  logicalH: number;
+  pageWmm: number;
+  pageHmm: number;
+  pixelW: number;
+  pixelH: number;
+  effectiveDpi: number;
+}
+
+export interface RenderOrgChartResult {
+  pages: RenderedOrgPage[];
+  resolvedOrientation: 'landscape' | 'portrait';
+  resolvedPaperLabel: string;
+  isUpKapuasColumnLayout: boolean;
 }
 
 type CardTier = 'top' | 'mid' | 'lead' | 'staff';
@@ -57,6 +100,18 @@ const GRID_ROW_GAP = 16;
 const PAGE_PAD_X = 48;
 const HEADER_H = 108;
 const FOOTER_H = 44;
+
+// UP Kapuas 3-level Column Layout constants
+const UPK_MANAGER_W = 296;
+const UPK_MANAGER_H = 92;
+const UPK_COL_W = 264;
+const UPK_STAFF_INDENT = 20;
+const UPK_STAFF_W = UPK_COL_W - UPK_STAFF_INDENT;
+const UPK_STAFF_H = 82;
+const UPK_STAFF_GAP = 12;
+const UPK_COL_GAP = 22;
+const UPK_MANAGER_STEM_H = 50;
+const UPK_ROW_GAP = 42;
 
 const loadImageSafe = (src: string, timeoutMs = 4000, useCors = true): Promise<HTMLImageElement | null> =>
   new Promise((resolve) => {
@@ -178,12 +233,15 @@ interface CardDrawConfig {
   x: number;
   y: number;
   cardWidth?: number;
+  cardHeight?: number;
   tier: CardTier;
   isVirtual?: boolean;
   isVacant?: boolean;
   subordinateCount?: number;
   isCollapsed?: boolean;
   supervisorName?: string;
+  compactStaff?: boolean;
+  bidangOverride?: string;
 }
 
 const drawEmployeeCard = (
@@ -196,29 +254,32 @@ const drawEmployeeCard = (
     x,
     y,
     cardWidth,
+    cardHeight,
     tier,
     isVirtual,
     isVacant: explicitVacant,
     subordinateCount = 0,
     isCollapsed = false,
     supervisorName,
+    compactStaff = false,
+    bidangOverride,
   } = cfg;
   const isVacant = Boolean(explicitVacant || employee.id?.startsWith('vacant_'));
   const w = cardWidth ?? CARD_W;
+  const h = cardHeight ?? CARD_H;
 
   ctx.save();
 
   // Soft elevation shadow
-  ctx.shadowColor = tier === 'top' ? 'rgba(23, 59, 101, 0.14)' : 'rgba(15, 23, 42, 0.08)';
-  ctx.shadowBlur = tier === 'top' ? 14 : 9;
+  ctx.shadowColor = tier === 'top' ? 'rgba(23, 59, 101, 0.16)' : 'rgba(15, 23, 42, 0.08)';
+  ctx.shadowBlur = tier === 'top' ? 14 : 8;
   ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = 3;
+  ctx.shadowOffsetY = 2.5;
 
-  drawRoundedRect(ctx, x, y, w, CARD_H, 12);
+  drawRoundedRect(ctx, x, y, w, h, 11);
   ctx.fillStyle = isVacant ? '#FFFBEB' : isVirtual ? '#F8FAFC' : '#FFFFFF';
   ctx.fill();
 
-  // Reset shadow before borders & text
   ctx.shadowColor = 'transparent';
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
@@ -226,8 +287,8 @@ const drawEmployeeCard = (
   if (isVirtual || isVacant) {
     ctx.setLineDash([4, 3]);
   }
-  ctx.strokeStyle = isVacant ? '#F59E0B' : '#DCE6F2';
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = isVacant ? '#F59E0B' : tier === 'top' ? '#B9D7EE' : '#DCE6F2';
+  ctx.lineWidth = tier === 'top' ? 1.25 : 1;
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -240,124 +301,259 @@ const drawEmployeeCard = (
       : tier === 'lead'
       ? '#72C8F1'
       : '#CBD5E1';
-  const accentH = tier === 'staff' ? 2.5 : 4;
+  const accentH = tier === 'top' ? 5 : tier === 'staff' ? 2.5 : 3.5;
 
   ctx.save();
-  drawRoundedRect(ctx, x, y, w, CARD_H, 12);
+  drawRoundedRect(ctx, x, y, w, h, 11);
   ctx.clip();
   ctx.fillStyle = accentColor;
   ctx.fillRect(x, y, w, accentH);
+  if (tier === 'top') {
+    ctx.fillStyle = '#173B65';
+    ctx.fillRect(x, y + accentH, w, 2);
+  }
   ctx.restore();
 
-  // Avatar box
-  const avX = x + 13;
-  const avY = y + 15;
-  const avSize = 40;
-  drawRoundedRect(ctx, avX, avY, avSize, avSize, 10);
-  ctx.fillStyle = tier === 'top' ? '#FEF3C7' : '#EAF6FC';
+  // Left Photo / Avatar Box
+  const avSize = compactStaff ? 36 : tier === 'top' ? 44 : 40;
+  const avX = x + 12;
+  const avY = y + (compactStaff ? 13 : 15);
+  drawRoundedRect(ctx, avX, avY, avSize, avSize, 9);
+  ctx.fillStyle = isVacant ? '#FEF3C7' : tier === 'top' ? '#FEF3C7' : '#EAF6FC';
   ctx.fill();
 
-  const photo = employee.photoUrl ? photoMap.get(employee.photoUrl) : undefined;
+  const photo = !isVacant && employee.photoUrl ? photoMap.get(employee.photoUrl) : undefined;
   if (photo) {
     ctx.save();
-    drawRoundedRect(ctx, avX, avY, avSize, avSize, 10);
+    drawRoundedRect(ctx, avX, avY, avSize, avSize, 9);
     ctx.clip();
     drawCoverImage(ctx, photo, avX, avY, avSize, avSize);
     ctx.restore();
   } else {
-    ctx.fillStyle = tier === 'top' ? '#D97706' : '#0072BC';
-    ctx.font = '800 15px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = isVacant ? '#B45309' : tier === 'top' ? '#D97706' : '#0072BC';
+    ctx.font = `800 ${compactStaff ? 13 : 15}px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const initial = employee.fullName?.trim()?.[0]?.toUpperCase() || 'P';
+    const initial = isVacant ? '?' : employee.fullName?.trim()?.[0]?.toUpperCase() || 'P';
     ctx.fillText(initial, avX + avSize / 2, avY + avSize / 2 + 0.5);
   }
 
-  // Trophy / Star badge on top executive card
+  // Executive dot indicator
   if (tier === 'top') {
     ctx.fillStyle = '#F59E0B';
     ctx.beginPath();
-    ctx.arc(x + w - 15, y + 17, 4, 0, Math.PI * 2);
+    ctx.arc(x + w - 15, y + 18, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Text block
+  // Right Info Block
   const textX = avX + avSize + 10;
-  const textMaxW = w - (textX - x) - (tier === 'top' ? 24 : 12);
+  const textMaxW = w - (textX - x) - (tier === 'top' ? 24 : 11);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
 
+  const topTextY = y + (compactStaff ? 12 : 14);
+
   // Full name
   ctx.fillStyle = '#173B65';
-  ctx.font = '800 11.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-  ctx.fillText(truncateText(ctx, employee.fullName, textMaxW), textX, y + 15);
+  ctx.font = `800 ${tier === 'top' ? 12 : compactStaff ? 11 : 11.5}px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`;
+  ctx.fillText(truncateText(ctx, employee.fullName, textMaxW), textX, topTextY);
 
   // Position title
-  ctx.fillStyle = tier === 'top' ? '#D97706' : '#0072BC';
-  ctx.font = '700 10px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = isVacant ? '#B45309' : tier === 'top' ? '#D97706' : '#0072BC';
+  ctx.font = `700 ${compactStaff ? 9.5 : 10}px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`;
   ctx.fillText(
     truncateText(ctx, employee.jabatanLengkap || 'Staf Pelaksana', textMaxW),
     textX,
-    y + 31
+    topTextY + (compactStaff ? 15 : 16)
   );
 
   // Bidang · Unit
-  const bidangLabel = resolveEmployeeBidang(employee);
+  const bidangLabel = bidangOverride || resolveEmployeeBidang(employee);
   const subInfo =
     bidangLabel && bidangLabel !== employee.unitPelaksana
       ? `${bidangLabel} · ${employee.unitPelaksana || ''}`
       : employee.unitPelaksana || '-';
   ctx.fillStyle = '#64748B';
-  ctx.font = '500 9.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-  ctx.fillText(truncateText(ctx, subInfo, textMaxW), textX, y + 45);
+  ctx.font = `500 ${compactStaff ? 9 : 9.5}px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif`;
+  ctx.fillText(truncateText(ctx, subInfo, textMaxW), textX, topTextY + (compactStaff ? 28 : 30));
 
-  // Bottom strip: subordinate count or supervisor label
-  const footerLineY = y + CARD_H - 22;
+  // Bottom metadata footer inside card
+  const footerLineY = y + h - 20;
   ctx.strokeStyle = '#F1F5F9';
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(x + 12, footerLineY);
-  ctx.lineTo(x + w - 12, footerLineY);
+  ctx.moveTo(x + 11, footerLineY);
+  ctx.lineTo(x + w - 11, footerLineY);
   ctx.stroke();
 
   if (subordinateCount > 0) {
     ctx.fillStyle = '#475569';
-    ctx.font = '700 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-    ctx.fillText(`${subordinateCount} Bawahan Langsung`, x + 13, footerLineY + 6);
+    ctx.font = '700 8.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    ctx.fillText(`${subordinateCount} Bawahan`, x + 12, footerLineY + 5.5);
 
     const statusTag = isCollapsed ? 'Dirangkum' : 'Aktif';
-    ctx.font = '700 8.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-    const tagW = ctx.measureText(statusTag).width + 12;
-    const tagX = x + w - 12 - tagW;
-    drawRoundedRect(ctx, tagX, footerLineY + 3.5, tagW, 14, 4);
+    ctx.font = '700 8px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    const tagW = ctx.measureText(statusTag).width + 10;
+    const tagX = x + w - 11 - tagW;
+    drawRoundedRect(ctx, tagX, footerLineY + 3, tagW, 13, 4);
     ctx.fillStyle = isCollapsed ? '#FEF3C7' : '#EAF6FC';
     ctx.fill();
     ctx.fillStyle = isCollapsed ? '#B45309' : '#0072BC';
     ctx.textAlign = 'center';
-    ctx.fillText(statusTag, tagX + tagW / 2, footerLineY + 6);
+    ctx.fillText(statusTag, tagX + tagW / 2, footerLineY + 5.5);
   } else if (supervisorName) {
     ctx.fillStyle = '#0072BC';
-    ctx.font = '600 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    ctx.font = '600 8.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
     ctx.fillText(
-      truncateText(ctx, `Atasan: ${supervisorName}`, w - 26),
-      x + 13,
-      footerLineY + 6
+      truncateText(ctx, `Atasan: ${supervisorName}`, w - 24),
+      x + 12,
+      footerLineY + 5.5
     );
   } else {
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '600 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    ctx.font = '600 8.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
     ctx.fillText(
-      truncateText(ctx, employee.nip && employee.nip !== '-' ? `NIP ${employee.nip}` : employee.unitPelaksana, w - 26),
-      x + 13,
-      footerLineY + 6
+      truncateText(
+        ctx,
+        employee.nip && employee.nip !== '-' ? `NIP ${employee.nip}` : employee.unitPelaksana,
+        w - 24
+      ),
+      x + 12,
+      footerLineY + 5.5
     );
   }
 
   ctx.restore();
 };
 
-// ---------------- Landscape Tree Layout Engine ----------------
+// ---------------- UP Kapuas 3-Level Column Export Layout ----------------
+
+interface UpKapuasPageSlice {
+  label: string;
+  managerNode: ExportOrgTreeNode | null;
+  extraRootLeaders: ExportOrgTreeNode[];
+  columnRows: Array<{
+    columns: Array<{
+      column: UpKapuasBidangColumn<ExportOrgTreeNode>;
+      staffSlice: UpKapuasBidangColumn<ExportOrgTreeNode>['staffEntries'];
+      isContinuation: boolean;
+    }>;
+  }>;
+  unlinkedSlice: Employee[];
+  vacantSlice: ExpectedStructuralSlot[];
+}
+
+const measureUpKapuasColumnHeight = (staffCount: number): number => {
+  if (staffCount === 0) return CARD_H;
+  return CARD_H + 14 + staffCount * UPK_STAFF_H + Math.max(0, staffCount - 1) * UPK_STAFF_GAP;
+};
+
+const drawUpKapuasColumn = (
+  ctx: CanvasRenderingContext2D,
+  colX: number,
+  colTopY: number,
+  colData: {
+    column: UpKapuasBidangColumn<ExportOrgTreeNode>;
+    staffSlice: UpKapuasBidangColumn<ExportOrgTreeNode>['staffEntries'];
+    isContinuation: boolean;
+  },
+  photoMap: Map<string, HTMLImageElement>,
+  collapsedNodes: Set<string>
+) => {
+  const { column, staffSlice, isContinuation } = colData;
+  const headNode = column.headNode;
+  const headRank = headNode.nodeItem?.tierRank ?? getRoleTierRank(headNode.employee.jabatanLengkap);
+  const headTier: CardTier = headRank === 0 ? 'top' : headRank === 2 ? 'lead' : 'mid';
+  const headCollapsed = collapsedNodes.has(headNode.key);
+
+  const headDisplayEmp = isContinuation
+    ? { ...headNode.employee, fullName: `${headNode.employee.fullName} (Lanjutan)` }
+    : headNode.employee;
+
+  // Level 2: Pejabat Bidang Card
+  drawEmployeeCard(
+    ctx,
+    {
+      employee: headDisplayEmp,
+      x: colX,
+      y: colTopY,
+      cardWidth: UPK_COL_W,
+      cardHeight: CARD_H,
+      tier: headTier,
+      isVirtual: headNode.isVirtual,
+      isVacant: headNode.isVacantNode,
+      subordinateCount: column.staffEntries.length,
+      isCollapsed: headCollapsed,
+      bidangOverride: column.bidangLabel,
+    },
+    photoMap
+  );
+
+  // Level 3: Vertical Staff Stack with Left Spine & Horizontal Elbows
+  if (staffSlice.length > 0 && !headCollapsed) {
+    const spineX = colX + 10;
+    const staffStartX = colX + UPK_STAFF_INDENT;
+    const firstStaffY = colTopY + CARD_H + 14;
+    const lastStaffMidY =
+      firstStaffY +
+      (staffSlice.length - 1) * (UPK_STAFF_H + UPK_STAFF_GAP) +
+      UPK_STAFF_H / 2;
+
+    ctx.strokeStyle = '#72C8F1';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+
+    // Vertical spine dropping from bottom-left of Pejabat Bidang card
+    ctx.beginPath();
+    ctx.moveTo(spineX, colTopY + CARD_H);
+    ctx.lineTo(spineX, lastStaffMidY);
+    ctx.stroke();
+
+    staffSlice.forEach((entry, idx) => {
+      const sy = firstStaffY + idx * (UPK_STAFF_H + UPK_STAFF_GAP);
+      const midY = sy + UPK_STAFF_H / 2;
+
+      // Horizontal elbow connector from spine to staff card left border
+      ctx.strokeStyle = '#72C8F1';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(spineX, midY);
+      ctx.lineTo(staffStartX, midY);
+      ctx.stroke();
+
+      const staffRank =
+        entry.node.nodeItem?.tierRank ?? getRoleTierRank(entry.node.employee.jabatanLengkap);
+      const staffTier: CardTier =
+        staffRank === 1 ? 'mid' : staffRank === 2 ? 'lead' : 'staff';
+
+      drawEmployeeCard(
+        ctx,
+        {
+          employee: entry.node.employee,
+          x: staffStartX,
+          y: sy,
+          cardWidth: UPK_STAFF_W,
+          cardHeight: UPK_STAFF_H,
+          tier: staffTier,
+          isVirtual: entry.node.isVirtual,
+          isVacant: entry.node.isVacantNode,
+          compactStaff: true,
+          supervisorName:
+            entry.depthInColumn > 0 ? entry.parentDisplayName : undefined,
+          bidangOverride:
+            entry.node.nodeItem?.bidang ||
+            resolveEmployeeBidang(entry.node.employee) ||
+            column.bidangLabel,
+        },
+        photoMap
+      );
+    });
+  }
+};
+
+// ---------------- Landscape Tree Layout Engine (Other 4 Units) ----------------
 
 const LANDSCAPE_V_GAP = 54;
 const LANDSCAPE_ROOT_GAP = 48;
@@ -372,7 +568,7 @@ interface LandscapeTreeLayout {
 }
 
 const computeTierForDepth = (node: ExportOrgTreeNode, depth: number): CardTier => {
-  const rank = getRoleTierRank(node.employee.jabatanLengkap);
+  const rank = node.nodeItem?.tierRank ?? getRoleTierRank(node.employee.jabatanLengkap);
   if (depth === 0 && (rank === 0 || node.children.length > 0)) return 'top';
   if (rank === 1) return 'mid';
   if (rank === 2) return 'lead';
@@ -452,13 +648,11 @@ const drawLandscapeTree = (
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Vertical stem down from parent bottom center to horizontal bus
     ctx.beginPath();
     ctx.moveTo(parentCenterX, parentBottomY);
     ctx.lineTo(parentCenterX, busY);
     ctx.stroke();
 
-    // Horizontal crossbar across first and last child centers
     if (childPlacements.length > 1) {
       ctx.beginPath();
       ctx.moveTo(childPlacements[0].centerX, busY);
@@ -466,7 +660,6 @@ const drawLandscapeTree = (
       ctx.stroke();
     }
 
-    // Vertical drop lines from horizontal bus into each child card top center
     childPlacements.forEach((item) => {
       ctx.beginPath();
       ctx.moveTo(item.centerX, busY);
@@ -475,7 +668,6 @@ const drawLandscapeTree = (
     });
   }
 
-  // Draw current node card
   drawEmployeeCard(
     ctx,
     {
@@ -488,11 +680,11 @@ const drawLandscapeTree = (
       isVacant: layout.node.isVacantNode,
       subordinateCount: layout.node.children.length,
       isCollapsed: layout.isCollapsed,
+      bidangOverride: layout.node.nodeItem?.bidang,
     },
     photoMap
   );
 
-  // Recurse horizontally across children
   const nextY = parentBottomY + LANDSCAPE_V_GAP;
   childPlacements.forEach((item) => {
     drawLandscapeTree(ctx, item.child, item.leftX, nextY, photoMap);
@@ -506,13 +698,12 @@ const drawCorporateHeader = (
   canvasW: number,
   logoImg: HTMLImageElement | null,
   opts: ExportOrgChartOptions,
-  printedAt: string
+  printedAt: string,
+  pageInfo?: { pageNumber: number; totalPages: number; label: string }
 ) => {
-  // Clean white header band
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvasW, HEADER_H);
 
-  // Dual corporate bottom bar (#0072BC + #F9D423)
   ctx.fillStyle = '#0072BC';
   ctx.fillRect(0, HEADER_H - 6, canvasW, 4);
   ctx.fillStyle = '#F9D423';
@@ -525,7 +716,6 @@ const drawCorporateHeader = (
     ctx.drawImage(logoImg, PAGE_PAD_X, (HEADER_H - 6 - logoH) / 2, logoW, logoH);
     titleStartX = PAGE_PAD_X + logoW + 22;
 
-    // Vertical separator
     ctx.strokeStyle = '#E2E8F0';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -548,7 +738,11 @@ const drawCorporateHeader = (
 
   ctx.fillStyle = '#173B65';
   ctx.font = '900 18.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-  ctx.fillText(truncateText(ctx, unitHeading, Math.max(360, canvasW - titleStartX - 230)), titleStartX, 38);
+  ctx.fillText(
+    truncateText(ctx, unitHeading, Math.max(320, canvasW - titleStartX - 240)),
+    titleStartX,
+    38
+  );
 
   const unitLabel =
     opts.selectedUnit === 'ALL' || opts.selectedUnit === 'OVERVIEW'
@@ -565,22 +759,27 @@ const drawCorporateHeader = (
   const jabatanNote =
     opts.selectedJabatan && opts.selectedJabatan !== 'ALL' ? `  •  ${opts.selectedJabatan}` : '';
   const searchNote = opts.searchTerm.trim() ? `  •  Cari: "${opts.searchTerm.trim()}"` : '';
+  const pageNote =
+    pageInfo && pageInfo.totalPages > 1 ? `  •  ${pageInfo.label}` : '';
+
   ctx.fillStyle = '#64748B';
   ctx.font = '600 11px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
   ctx.fillText(
     truncateText(
       ctx,
-      `${unitLabel}  •  ${modeLabel}  •  ${opts.totalPersonnel} Personel (${opts.linkedCount} Tersinkron Atasan)${bidangNote}${jabatanNote}${searchNote}`,
-      Math.max(360, canvasW - titleStartX - 230)
+      `${unitLabel}  •  ${modeLabel}  •  ${opts.totalPersonnel} Personel (${opts.linkedCount} Tersinkron Atasan)${bidangNote}${jabatanNote}${searchNote}${pageNote}`,
+      Math.max(320, canvasW - titleStartX - 240)
     ),
     titleStartX,
     66
   );
 
-  // Right metadata badge
-  if (canvasW >= 820) {
-    const badgeText = `Dicetak: ${printedAt}`;
-    ctx.font = '700 10.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+  if (canvasW >= 780) {
+    const badgeText =
+      pageInfo && pageInfo.totalPages > 1
+        ? `Hal ${pageInfo.pageNumber}/${pageInfo.totalPages} · ${printedAt}`
+        : `Dicetak: ${printedAt}`;
+    ctx.font = '700 10px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
     const badgeW = ctx.measureText(badgeText).width + 24;
     const badgeX = canvasW - PAGE_PAD_X - badgeW;
     const badgeY = 36;
@@ -601,7 +800,8 @@ const drawCorporateHeader = (
 const drawCorporateFooter = (
   ctx: CanvasRenderingContext2D,
   canvasW: number,
-  canvasH: number
+  canvasH: number,
+  pageInfo?: { pageNumber: number; totalPages: number }
 ) => {
   const y = canvasH - FOOTER_H;
   ctx.fillStyle = '#FFFFFF';
@@ -624,14 +824,108 @@ const drawCorporateFooter = (
     y + FOOTER_H / 2
   );
 
-  if (canvasW >= 700) {
+  if (canvasW >= 680) {
     ctx.textAlign = 'right';
     ctx.fillStyle = '#94A3B8';
-    ctx.fillText('Dokumen Bagan Organisasi Resmi', canvasW - PAGE_PAD_X, y + FOOTER_H / 2);
+    const rightText =
+      pageInfo && pageInfo.totalPages > 1
+        ? `Dokumen Bagan Organisasi Resmi · Halaman ${pageInfo.pageNumber} dari ${pageInfo.totalPages}`
+        : 'Dokumen Bagan Organisasi Resmi';
+    ctx.fillText(rightText, canvasW - PAGE_PAD_X, y + FOOTER_H / 2);
   }
 };
 
-// ---------------- Main Export Function ----------------
+// ---------------- Paper Resolution & Scale Helpers ----------------
+
+const PAPER_DIMS_MM: Record<'a4' | 'a3' | 'a2', { short: number; long: number; label: string }> = {
+  a4: { short: 210, long: 297, label: 'A4' },
+  a3: { short: 297, long: 420, label: 'A3' },
+  a2: { short: 420, long: 594, label: 'A2' },
+};
+
+const resolvePaperDimensionsMm = (
+  logicalW: number,
+  logicalH: number,
+  preset: ExportPresetOptions,
+  forceLandscapeDefault: boolean
+): { pageWmm: number; pageHmm: number; orientation: 'landscape' | 'portrait'; paperLabel: string } => {
+  const requestedOrientation = preset.orientation || 'auto';
+  const orientation: 'landscape' | 'portrait' =
+    requestedOrientation === 'auto'
+      ? forceLandscapeDefault || logicalW >= logicalH * 0.92
+        ? 'landscape'
+        : 'portrait'
+      : requestedOrientation;
+
+  const sizeOpt = preset.paperSize || 'auto';
+
+  if (sizeOpt === 'custom') {
+    const rawW = Math.max(120, Math.min(1600, Number(preset.customWidthMm) || 420));
+    const rawH = Math.max(120, Math.min(1600, Number(preset.customHeightMm) || 297));
+    const pageWmm = orientation === 'landscape' ? Math.max(rawW, rawH) : Math.min(rawW, rawH);
+    const pageHmm = orientation === 'landscape' ? Math.min(rawW, rawH) : Math.max(rawW, rawH);
+    return {
+      pageWmm,
+      pageHmm,
+      orientation,
+      paperLabel: `Custom (${pageWmm}×${pageHmm} mm)`,
+    };
+  }
+
+  if (sizeOpt === 'a4' || sizeOpt === 'a3' || sizeOpt === 'a2') {
+    const spec = PAPER_DIMS_MM[sizeOpt];
+    const pageWmm = orientation === 'landscape' ? spec.long : spec.short;
+    const pageHmm = orientation === 'landscape' ? spec.short : spec.long;
+    return {
+      pageWmm,
+      pageHmm,
+      orientation,
+      paperLabel: `${spec.label} ${orientation === 'landscape' ? 'Landscape' : 'Portrait'}`,
+    };
+  }
+
+  // 'auto': Choose optimal paper size automatically based on logical chart dimensions
+  const ratio = logicalW / Math.max(1, logicalH);
+  if (orientation === 'landscape') {
+    const baseW = logicalW > 1800 ? 594 : 420; // A2 for very wide, A3 for normal
+    const computedH = Math.max(210, Math.round(baseW / Math.max(0.65, Math.min(2.6, ratio))));
+    return {
+      pageWmm: baseW,
+      pageHmm: computedH,
+      orientation: 'landscape',
+      paperLabel: `Auto (${baseW}×${computedH} mm)`,
+    };
+  }
+
+  const baseW = logicalW > 1400 ? 420 : 297;
+  const computedH = Math.max(297, Math.round(baseW / Math.max(0.45, Math.min(1.4, ratio))));
+  return {
+    pageWmm: baseW,
+    pageHmm: computedH,
+    orientation: 'portrait',
+    paperLabel: `Auto (${baseW}×${computedH} mm)`,
+  };
+};
+
+const computeSafeCanvasScale = (
+  logicalW: number,
+  logicalH: number,
+  format: 'png' | 'pdf' | 'print'
+): number => {
+  // Aim for crisp 300 DPI print equivalent (~3.0x CSS px) for PNG and sharp PDF/Print, safely inside browser canvas limits
+  const desiredScale = format === 'png' ? 3.125 : format === 'print' ? 2.6 : 2.5;
+  return Math.max(
+    1,
+    Math.min(
+      desiredScale,
+      8800 / Math.max(1, logicalW),
+      8800 / Math.max(1, logicalH),
+      Math.sqrt(56_000_000 / Math.max(1, logicalW * logicalH))
+    )
+  );
+};
+
+// ---------------- Main Preview & Render Pipeline ----------------
 
 const collectAllEmployeesFromTree = (nodes: ExportOrgTreeNode[]): Employee[] => {
   const result: Employee[] = [];
@@ -643,7 +937,143 @@ const collectAllEmployeesFromTree = (nodes: ExportOrgTreeNode[]): Employee[] => 
   return result;
 };
 
-export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void> => {
+const drawUnlinkedAndVacantBlocks = (
+  ctx: CanvasRenderingContext2D,
+  logicalW: number,
+  logicalBodyW: number,
+  startY: number,
+  unlinkedList: Employee[],
+  vacantList: ExpectedStructuralSlot[],
+  opts: ExportOrgChartOptions,
+  photoMap: Map<string, HTMLImageElement>
+): number => {
+  let curY = startY;
+
+  if (unlinkedList.length > 0) {
+    const unlinkedCols = Math.min(4, Math.max(1, unlinkedList.length));
+    const unlinkedRows = Math.ceil(unlinkedList.length / unlinkedCols);
+    const unlinkedGridW = unlinkedCols * CARD_W + Math.max(0, unlinkedCols - 1) * H_GAP;
+    const boxH = 64 + unlinkedRows * CARD_H + Math.max(0, unlinkedRows - 1) * GRID_ROW_GAP + 28;
+    const boxW = Math.max(unlinkedGridW + 48, Math.min(logicalBodyW, 1080));
+    const boxX = (logicalW - boxW) / 2;
+
+    drawRoundedRect(ctx, boxX, curY, boxW, boxH, 14);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#DCE6F2';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#173B65';
+    ctx.font = '800 13px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(
+      `Personel Penempatan Bidang / Belum Terhubung Atasan (${unlinkedList.length})`,
+      boxX + 24,
+      curY + 20
+    );
+
+    const gridLeft = boxX + (boxW - unlinkedGridW) / 2;
+    const gridTop = curY + 54;
+    unlinkedList.forEach((emp, idx) => {
+      const col = idx % unlinkedCols;
+      const row = Math.floor(idx / unlinkedCols);
+      const cx = gridLeft + col * (CARD_W + H_GAP);
+      const cy = gridTop + row * (CARD_H + GRID_ROW_GAP);
+      drawEmployeeCard(
+        ctx,
+        {
+          employee: emp,
+          x: cx,
+          y: cy,
+          tier: 'staff',
+          supervisorName: opts.resolveSupervisorName(emp),
+        },
+        photoMap
+      );
+    });
+    curY += boxH + 24;
+  }
+
+  if (vacantList.length > 0) {
+    const vacantCols = Math.min(4, Math.max(1, vacantList.length));
+    const vacantRows = Math.ceil(vacantList.length / vacantCols);
+    const vacantGridW = vacantCols * CARD_W + Math.max(0, vacantCols - 1) * H_GAP;
+    const VACANT_CARD_H = 66;
+    const boxH = 58 + vacantRows * VACANT_CARD_H + Math.max(0, vacantRows - 1) * 14 + 24;
+    const boxW = Math.max(vacantGridW + 48, Math.min(logicalBodyW, 1080));
+    const boxX = (logicalW - boxW) / 2;
+
+    drawRoundedRect(ctx, boxX, curY, boxW, boxH, 14);
+    ctx.fillStyle = '#FFFBEB';
+    ctx.fill();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = '#F59E0B';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#B45309';
+    ctx.font = '800 12.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(
+      `Penanda Jabatan Struktural Belum Terisi (${vacantList.length})`,
+      boxX + 24,
+      curY + 18
+    );
+
+    const gridLeft = boxX + (boxW - vacantGridW) / 2;
+    const gridTop = curY + 48;
+    vacantList.forEach((slot, idx) => {
+      const col = idx % vacantCols;
+      const row = Math.floor(idx / vacantCols);
+      const cx = gridLeft + col * (CARD_W + H_GAP);
+      const cy = gridTop + row * (VACANT_CARD_H + 14);
+
+      drawRoundedRect(ctx, cx, cy, CARD_W, VACANT_CARD_H, 10);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = '#FCD34D';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#B45309';
+      ctx.font = '800 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+      ctx.fillText('JABATAN KOSONG / BELUM TERISI', cx + 12, cy + 11);
+
+      ctx.fillStyle = '#173B65';
+      ctx.font = '800 11px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+      ctx.fillText(truncateText(ctx, slot.title, CARD_W - 24), cx + 12, cy + 26);
+
+      ctx.fillStyle = '#64748B';
+      ctx.font = '500 9.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+      ctx.fillText(truncateText(ctx, slot.bidang, CARD_W - 24), cx + 12, cy + 43);
+    });
+    curY += boxH;
+  }
+
+  return curY;
+};
+
+export const renderOrgChartPages = async (
+  opts: ExportOrgChartOptions
+): Promise<RenderOrgChartResult> => {
+  const preset: ExportPresetOptions = {
+    paperSize: 'auto',
+    orientation: 'auto',
+    pdfPageMode: 'single',
+    ...(opts.preset || {}),
+  };
+
+  const isUpKapuasColumnLayout =
+    opts.viewMode === 'tree' && opts.selectedUnit === 'UP Kapuas';
+
   const allEmployees: Employee[] =
     opts.viewMode === 'tree'
       ? [...collectAllEmployeesFromTree(opts.structuredRoots), ...opts.unlinkedEmployees]
@@ -666,7 +1096,360 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     timeStyle: 'short',
   });
 
-  // 1. Measure logical dimensions depending on viewMode
+  const renderedPages: RenderedOrgPage[] = [];
+  let resolvedOrientation: 'landscape' | 'portrait' = 'landscape';
+  let resolvedPaperLabel = 'Auto';
+
+  if (isUpKapuasColumnLayout) {
+    const model = buildUpKapuasHierarchyModel(opts.structuredRoots, opts.collapsedNodes);
+    const isMultiPage =
+      (opts.format === 'pdf' || opts.format === 'print') && preset.pdfPageMode === 'multi';
+    const vacantSlots = opts.vacantSlots || [];
+
+    const pageSlices: UpKapuasPageSlice[] = [];
+
+    if (!isMultiPage) {
+      const balancedRows = chunkColumnsIntoBalancedRows(model.bidangColumns, 6);
+      pageSlices.push({
+        label: 'Bagan Lengkap UP Kapuas',
+        managerNode: model.managerNode,
+        extraRootLeaders: model.extraRootLeaders,
+        columnRows: balancedRows.map((rowCols) => ({
+          columns: rowCols.map((c) => ({
+            column: c,
+            staffSlice: c.staffEntries,
+            isContinuation: false,
+          })),
+        })),
+        unlinkedSlice: opts.unlinkedEmployees,
+        vacantSlice: vacantSlots,
+      });
+    } else {
+      // Multi-page: split bidangColumns cleanly into groups so cards remain large & never clipped
+      const colsPerPage =
+        preset.columnsPerPage ||
+        (preset.orientation === 'portrait' || preset.paperSize === 'a4' ? 2 : 3);
+      const maxStaffRowsPerPage = preset.orientation === 'portrait' ? 9 : 6;
+
+      if (model.bidangColumns.length === 0 && (model.managerNode || model.extraRootLeaders.length > 0)) {
+        pageSlices.push({
+          label: 'Pimpinan Unit UP Kapuas',
+          managerNode: model.managerNode,
+          extraRootLeaders: model.extraRootLeaders,
+          columnRows: [],
+          unlinkedSlice: [],
+          vacantSlice: [],
+        });
+      } else {
+        for (let i = 0; i < model.bidangColumns.length; i += colsPerPage) {
+          const groupCols = model.bidangColumns.slice(i, i + colsPerPage);
+          const maxStaffInGroup = Math.max(
+            0,
+            ...groupCols.map((c) => c.staffEntries.length)
+          );
+          const subPageCount = Math.max(1, Math.ceil(maxStaffInGroup / maxStaffRowsPerPage));
+          const groupTitle = groupCols.map((c) => c.bidangLabel).join(', ');
+
+          for (let sp = 0; sp < subPageCount; sp++) {
+            const startIdx = sp * maxStaffRowsPerPage;
+            const endIdx = startIdx + maxStaffRowsPerPage;
+            pageSlices.push({
+              label:
+                subPageCount > 1
+                  ? `Kelompok Bidang (${groupTitle}) — Bagian ${sp + 1}/${subPageCount}`
+                  : `Kelompok Bidang: ${groupTitle}`,
+              managerNode: model.managerNode,
+              extraRootLeaders: i === 0 && sp === 0 ? model.extraRootLeaders : [],
+              columnRows: [
+                {
+                  columns: groupCols.map((c) => ({
+                    column: c,
+                    staffSlice: c.staffEntries.slice(startIdx, endIdx),
+                    isContinuation: sp > 0 && c.staffEntries.slice(startIdx, endIdx).length > 0,
+                  })),
+                },
+              ],
+              unlinkedSlice: [],
+              vacantSlice: [],
+            });
+          }
+        }
+      }
+
+      // Dedicated trailing page(s) for unlinked employees / vacant slots in multi-page mode
+      if (opts.unlinkedEmployees.length > 0 || vacantSlots.length > 0) {
+        const chunkSize = 12;
+        const totalUnlinkedChunks = Math.max(1, Math.ceil(opts.unlinkedEmployees.length / chunkSize));
+        for (let u = 0; u < totalUnlinkedChunks; u++) {
+          const uSlice = opts.unlinkedEmployees.slice(u * chunkSize, (u + 1) * chunkSize);
+          pageSlices.push({
+            label:
+              totalUnlinkedChunks > 1
+                ? `Personel Bidang & Jabatan Kosong (${u + 1}/${totalUnlinkedChunks})`
+                : 'Personel Bidang & Jabatan Kosong',
+            managerNode: null,
+            extraRootLeaders: [],
+            columnRows: [],
+            unlinkedSlice: uSlice,
+            vacantSlice: u === totalUnlinkedChunks - 1 ? vacantSlots : [],
+          });
+        }
+      }
+    }
+
+    const totalPages = pageSlices.length;
+
+    pageSlices.forEach((slice, sliceIdx) => {
+      const pageNumber = sliceIdx + 1;
+      const maxColsInSlice = slice.columnRows.reduce(
+        (mx, r) => Math.max(mx, r.columns.length),
+        0
+      );
+      const maxRowWidth = slice.columnRows.reduce((mx, r) => {
+        const w =
+          r.columns.length * UPK_COL_W + Math.max(0, r.columns.length - 1) * UPK_COL_GAP;
+        return Math.max(mx, w);
+      }, 0);
+
+      const unlinkedCols = Math.min(4, Math.max(1, slice.unlinkedSlice.length));
+      const unlinkedRows = Math.ceil(slice.unlinkedSlice.length / unlinkedCols);
+      const unlinkedGridW = unlinkedCols * CARD_W + Math.max(0, unlinkedCols - 1) * H_GAP;
+      const unlinkedH =
+        slice.unlinkedSlice.length > 0
+          ? 64 + unlinkedRows * CARD_H + Math.max(0, unlinkedRows - 1) * GRID_ROW_GAP + 28
+          : 0;
+
+      const vacantCols = Math.min(4, Math.max(1, slice.vacantSlice.length));
+      const vacantRows = Math.ceil(slice.vacantSlice.length / vacantCols);
+      const vacantGridW = vacantCols * CARD_W + Math.max(0, vacantCols - 1) * H_GAP;
+      const vacantH =
+        slice.vacantSlice.length > 0
+          ? 58 + vacantRows * 66 + Math.max(0, vacantRows - 1) * 14 + 24
+          : 0;
+
+      const rowHeights = slice.columnRows.map((r) =>
+        r.columns.reduce(
+          (mx, colItem) => Math.max(mx, measureUpKapuasColumnHeight(colItem.staffSlice.length)),
+          CARD_H
+        )
+      );
+
+      const columnsTotalH =
+        rowHeights.reduce((sum, h) => sum + h, 0) +
+        Math.max(0, rowHeights.length - 1) * UPK_ROW_GAP;
+
+      const hasManager = Boolean(slice.managerNode);
+      const hasExtraLeaders = slice.extraRootLeaders.length > 0;
+      const managerBlockH = hasManager
+        ? UPK_MANAGER_H + (slice.columnRows.length > 0 ? UPK_MANAGER_STEM_H : 0)
+        : 0;
+      const extraLeadersH = hasExtraLeaders ? CARD_H + 30 : 0;
+
+      const treeBlockH = managerBlockH + extraLeadersH + columnsTotalH;
+      const logicalBodyW = Math.max(
+        1040,
+        maxRowWidth,
+        slice.unlinkedSlice.length > 0 ? unlinkedGridW + 48 : 0,
+        slice.vacantSlice.length > 0 ? vacantGridW + 48 : 0
+      );
+      const logicalBodyH =
+        treeBlockH +
+        (treeBlockH > 0 && unlinkedH > 0 ? 32 : 0) +
+        unlinkedH +
+        (vacantH > 0 && (treeBlockH > 0 || unlinkedH > 0) ? 24 : 0) +
+        vacantH;
+
+      const logicalW = logicalBodyW + PAGE_PAD_X * 2;
+      const logicalH = HEADER_H + 34 + Math.max(240, logicalBodyH) + 34 + FOOTER_H;
+
+      const scale = computeSafeCanvasScale(logicalW, logicalH, opts.format);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(logicalW * scale);
+      canvas.height = Math.round(logicalH * scale);
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Peramban gagal menginisialisasi kanvas gambar.');
+
+      ctx.scale(scale, scale);
+
+      // Clean crisp white background (optimal for PNG 300 DPI, PDF & Print)
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, logicalW, logicalH);
+
+      drawCorporateHeader(ctx, logicalW, logoImg, opts, printedAt, {
+        pageNumber,
+        totalPages,
+        label: slice.label,
+      });
+
+      let curY = HEADER_H + 34;
+
+      // Extra non-primary leaders if any
+      if (hasExtraLeaders) {
+        const totalExtraW =
+          slice.extraRootLeaders.length * CARD_W +
+          Math.max(0, slice.extraRootLeaders.length - 1) * H_GAP;
+        let exX = (logicalW - totalExtraW) / 2;
+        slice.extraRootLeaders.forEach((leader) => {
+          drawEmployeeCard(
+            ctx,
+            {
+              employee: leader.employee,
+              x: exX,
+              y: curY,
+              tier: 'top',
+              isVirtual: leader.isVirtual,
+              isVacant: leader.isVacantNode,
+              bidangOverride: leader.nodeItem?.bidang,
+            },
+            photoMap
+          );
+          exX += CARD_W + H_GAP;
+        });
+        curY += CARD_H + 30;
+      }
+
+      // Level 1: Manager UP Kapuas (Centered Top)
+      const managerCenterX = logicalW / 2;
+      let managerBottomY = curY;
+      if (slice.managerNode) {
+        drawEmployeeCard(
+          ctx,
+          {
+            employee: slice.managerNode.employee,
+            x: managerCenterX - UPK_MANAGER_W / 2,
+            y: curY,
+            cardWidth: UPK_MANAGER_W,
+            cardHeight: UPK_MANAGER_H,
+            tier: 'top',
+            isVirtual: slice.managerNode.isVirtual,
+            isVacant: slice.managerNode.isVacantNode,
+            subordinateCount: slice.managerNode.children.length,
+            isCollapsed: opts.collapsedNodes.has(slice.managerNode.key),
+            bidangOverride: slice.managerNode.nodeItem?.bidang || 'Manajemen UP Kapuas',
+          },
+          photoMap
+        );
+        managerBottomY = curY + UPK_MANAGER_H;
+        curY = managerBottomY + (slice.columnRows.length > 0 ? UPK_MANAGER_STEM_H : 0);
+      }
+
+      // Level 2 & 3: Horizontal Pejabat Bidang Columns + Vertical Staff Stacks
+      slice.columnRows.forEach((rowObj, rowIdx) => {
+        const cols = rowObj.columns;
+        const rowW = cols.length * UPK_COL_W + Math.max(0, cols.length - 1) * UPK_COL_GAP;
+        const rowStartX = (logicalW - rowW) / 2;
+        const rowTopY = curY;
+
+        const colCenters = cols.map((_, cIdx) => rowStartX + cIdx * (UPK_COL_W + UPK_COL_GAP) + UPK_COL_W / 2);
+
+        // Connector from Manager UP Kapuas down to horizontal bus across first row of Pejabat Bidang
+        if (slice.managerNode && rowIdx === 0 && colCenters.length > 0) {
+          const busY = managerBottomY + UPK_MANAGER_STEM_H / 2;
+          ctx.strokeStyle = '#72C8F1';
+          ctx.lineWidth = 1.8;
+          ctx.lineCap = 'round';
+
+          ctx.beginPath();
+          ctx.moveTo(managerCenterX, managerBottomY);
+          ctx.lineTo(managerCenterX, busY);
+          ctx.stroke();
+
+          if (colCenters.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(Math.min(managerCenterX, colCenters[0]), busY);
+            ctx.lineTo(Math.max(managerCenterX, colCenters[colCenters.length - 1]), busY);
+            ctx.stroke();
+          }
+
+          colCenters.forEach((cx) => {
+            ctx.beginPath();
+            ctx.moveTo(cx, busY);
+            ctx.lineTo(cx, rowTopY);
+            ctx.stroke();
+          });
+        } else if (rowIdx > 0 && colCenters.length > 0) {
+          // Subtle continuation bus for balanced second row when >6 bidang columns
+          const busY = rowTopY - UPK_ROW_GAP / 2;
+          ctx.strokeStyle = '#BAE6FD';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
+          if (colCenters.length > 1) {
+            ctx.beginPath();
+            ctx.moveTo(colCenters[0], busY);
+            ctx.lineTo(colCenters[colCenters.length - 1], busY);
+            ctx.stroke();
+          }
+          colCenters.forEach((cx) => {
+            ctx.beginPath();
+            ctx.moveTo(cx, busY);
+            ctx.lineTo(cx, rowTopY);
+            ctx.stroke();
+          });
+          ctx.setLineDash([]);
+        }
+
+        cols.forEach((colItem, cIdx) => {
+          const colX = rowStartX + cIdx * (UPK_COL_W + UPK_COL_GAP);
+          drawUpKapuasColumn(ctx, colX, rowTopY, colItem, photoMap, opts.collapsedNodes);
+        });
+
+        curY += rowHeights[rowIdx] + (rowIdx < slice.columnRows.length - 1 ? UPK_ROW_GAP : 0);
+      });
+
+      if (slice.unlinkedSlice.length > 0 || slice.vacantSlice.length > 0) {
+        if (treeBlockH > 0) curY += 32;
+        drawUnlinkedAndVacantBlocks(
+          ctx,
+          logicalW,
+          logicalBodyW,
+          curY,
+          slice.unlinkedSlice,
+          slice.vacantSlice,
+          opts,
+          photoMap
+        );
+      }
+
+      drawCorporateFooter(ctx, logicalW, logicalH, { pageNumber, totalPages });
+
+      const paperInfo = resolvePaperDimensionsMm(
+        logicalW,
+        logicalH,
+        preset,
+        maxColsInSlice >= 2
+      );
+      resolvedOrientation = paperInfo.orientation;
+      resolvedPaperLabel = paperInfo.paperLabel;
+
+      const approxInchesW = paperInfo.pageWmm / 25.4;
+      const effectiveDpi = Math.round(canvas.width / Math.max(1, approxInchesW));
+
+      renderedPages.push({
+        pageNumber,
+        totalPages,
+        label: slice.label,
+        canvas,
+        dataUrl: canvas.toDataURL('image/png'),
+        logicalW,
+        logicalH,
+        pageWmm: paperInfo.pageWmm,
+        pageHmm: paperInfo.pageHmm,
+        pixelW: canvas.width,
+        pixelH: canvas.height,
+        effectiveDpi,
+      });
+    });
+
+    return {
+      pages: renderedPages,
+      resolvedOrientation,
+      resolvedPaperLabel,
+      isUpKapuasColumnLayout: true,
+    };
+  }
+
+  // ---------------- Standard Layout for Other 4 Units / Bidang / Tiers Views ----------------
   let logicalBodyW = 1080;
   let logicalBodyH = 400;
 
@@ -674,7 +1457,8 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   let totalRootsWidth = 0;
   let treeAreaH = 0;
 
-  // Unlinked grid layout metrics (Tree mode — up to 4 columns for Landscape proportions)
+  const vacantSlots = opts.vacantSlots || [];
+
   const unlinkedCols = Math.min(4, Math.max(1, opts.unlinkedEmployees.length));
   const unlinkedRows = Math.ceil(opts.unlinkedEmployees.length / unlinkedCols);
   const unlinkedGridW = unlinkedCols * CARD_W + Math.max(0, unlinkedCols - 1) * H_GAP;
@@ -683,8 +1467,6 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
       ? 64 + unlinkedRows * CARD_H + Math.max(0, unlinkedRows - 1) * GRID_ROW_GAP + 28
       : 0;
 
-  // Vacant slots layout metrics (Tree mode — up to 4 columns)
-  const vacantSlots = opts.vacantSlots || [];
   const vacantCols = Math.min(4, Math.max(1, vacantSlots.length));
   const vacantRows = Math.ceil(vacantSlots.length / vacantCols);
   const vacantGridW = vacantCols * CARD_W + Math.max(0, vacantCols - 1) * H_GAP;
@@ -694,7 +1476,6 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
       ? 58 + vacantRows * VACANT_CARD_H + Math.max(0, vacantRows - 1) * 14 + 24
       : 0;
 
-  // Tiers / Bidang mode layout metrics
   interface TierSection {
     label: string;
     tier: CardTier;
@@ -810,16 +1591,7 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   const logicalW = logicalBodyW + PAGE_PAD_X * 2;
   const logicalH = HEADER_H + 36 + Math.max(220, logicalBodyH) + 36 + FOOTER_H;
 
-  // Choose high-DPI scale safely within browser canvas pixel budgets
-  const scale = Math.max(
-    1,
-    Math.min(
-      2.25,
-      7600 / logicalW,
-      7600 / logicalH,
-      Math.sqrt(36_000_000 / Math.max(1, logicalW * logicalH))
-    )
-  );
+  const scale = computeSafeCanvasScale(logicalW, logicalH, opts.format);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(logicalW * scale);
@@ -832,21 +1604,12 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
 
   ctx.scale(scale, scale);
 
-  // Subtle corporate background
-  ctx.fillStyle = '#F8FBFD';
+  // Clean crisp white background
+  ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, logicalW, logicalH);
-
-  // Faint dot grid texture
-  ctx.fillStyle = '#E2EDF6';
-  for (let gx = 24; gx < logicalW; gx += 32) {
-    for (let gy = HEADER_H + 20; gy < logicalH - FOOTER_H; gy += 32) {
-      ctx.fillRect(gx, gy, 1.5, 1.5);
-    }
-  }
 
   drawCorporateHeader(ctx, logicalW, logoImg, opts, printedAt);
 
-  // 2. Render Body
   let curY = HEADER_H + 36;
 
   if (opts.viewMode === 'tree') {
@@ -857,116 +1620,22 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     });
     curY += treeAreaH;
 
-    if (opts.unlinkedEmployees.length > 0) {
-      if (measuredRoots.length > 0) {
-        curY += 32;
-      }
-      const boxW = Math.max(unlinkedGridW + 48, Math.min(logicalBodyW, 1080));
-      const boxX = (logicalW - boxW) / 2;
-      const boxH = unlinkedSectionH;
-
-      drawRoundedRect(ctx, boxX, curY, boxW, boxH, 14);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
-      ctx.strokeStyle = '#DCE6F2';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = '#173B65';
-      ctx.font = '800 13px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(
-        `Personel Penempatan Bidang / Belum Terhubung Atasan (${opts.unlinkedEmployees.length})`,
-        boxX + 24,
-        curY + 20
+    if (opts.unlinkedEmployees.length > 0 || vacantSlots.length > 0) {
+      if (measuredRoots.length > 0) curY += 32;
+      drawUnlinkedAndVacantBlocks(
+        ctx,
+        logicalW,
+        logicalBodyW,
+        curY,
+        opts.unlinkedEmployees,
+        vacantSlots,
+        opts,
+        photoMap
       );
-
-      const gridLeft = boxX + (boxW - unlinkedGridW) / 2;
-      const gridTop = curY + 54;
-      opts.unlinkedEmployees.forEach((emp, idx) => {
-        const col = idx % unlinkedCols;
-        const row = Math.floor(idx / unlinkedCols);
-        const cx = gridLeft + col * (CARD_W + H_GAP);
-        const cy = gridTop + row * (CARD_H + GRID_ROW_GAP);
-        drawEmployeeCard(
-          ctx,
-          {
-            employee: emp,
-            x: cx,
-            y: cy,
-            tier: 'staff',
-            supervisorName: opts.resolveSupervisorName(emp),
-          },
-          photoMap
-        );
-      });
-      curY += boxH;
-    }
-
-    if (vacantSlots.length > 0) {
-      if (measuredRoots.length > 0 || opts.unlinkedEmployees.length > 0) {
-        curY += 24;
-      }
-      const boxW = Math.max(vacantGridW + 48, Math.min(logicalBodyW, 1080));
-      const boxX = (logicalW - boxW) / 2;
-      const boxH = vacantSectionH;
-
-      drawRoundedRect(ctx, boxX, curY, boxW, boxH, 14);
-      ctx.fillStyle = '#FFFBEB';
-      ctx.fill();
-      ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.fillStyle = '#B45309';
-      ctx.font = '800 12.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(
-        `Penanda Jabatan Struktural Belum Terisi (${vacantSlots.length})`,
-        boxX + 24,
-        curY + 18
-      );
-
-      const gridLeft = boxX + (boxW - vacantGridW) / 2;
-      const gridTop = curY + 48;
-      vacantSlots.forEach((slot, idx) => {
-        const col = idx % vacantCols;
-        const row = Math.floor(idx / vacantCols);
-        const cx = gridLeft + col * (CARD_W + H_GAP);
-        const cy = gridTop + row * (VACANT_CARD_H + 14);
-
-        drawRoundedRect(ctx, cx, cy, CARD_W, VACANT_CARD_H, 10);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fill();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#FCD34D';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = '#B45309';
-        ctx.font = '800 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-        ctx.fillText('JABATAN KOSONG / BELUM TERISI', cx + 12, cy + 11);
-
-        ctx.fillStyle = '#173B65';
-        ctx.font = '800 11px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-        ctx.fillText(truncateText(ctx, slot.title, CARD_W - 24), cx + 12, cy + 26);
-
-        ctx.fillStyle = '#64748B';
-        ctx.font = '500 9.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-        ctx.fillText(truncateText(ctx, slot.bidang, CARD_W - 24), cx + 12, cy + 43);
-      });
     }
   } else {
     tierSections.forEach((sec, secIdx) => {
       if (secIdx > 0) {
-        // Vertical stem connecting previous tier section
         ctx.strokeStyle = '#72C8F1';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -975,12 +1644,11 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
         ctx.stroke();
       }
 
-      // Section label pill
       ctx.font = '800 11px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
       const labelW = ctx.measureText(sec.label.toUpperCase()).width + 28;
       const labelX = (logicalW - labelW) / 2;
-      drawRoundedRect(ctx, labelX, curY, labelW, 24, 999);
-      ctx.fillStyle = '#FFFFFF';
+      drawRoundedRect(ctx, labelX, curY, labelW, 24, 6);
+      ctx.fillStyle = '#F8FBFD';
       ctx.fill();
       ctx.strokeStyle = '#DCE6F2';
       ctx.lineWidth = 1;
@@ -1019,7 +1687,49 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
 
   drawCorporateFooter(ctx, logicalW, logicalH);
 
-  // 3. Trigger File Download or Print
+  const paperInfo = resolvePaperDimensionsMm(
+    logicalW,
+    logicalH,
+    preset,
+    opts.viewMode === 'tree'
+  );
+
+  const approxInchesW = paperInfo.pageWmm / 25.4;
+  const effectiveDpi = Math.round(canvas.width / Math.max(1, approxInchesW));
+
+  return {
+    pages: [
+      {
+        pageNumber: 1,
+        totalPages: 1,
+        label: 'Bagan Lengkap',
+        canvas,
+        dataUrl: canvas.toDataURL('image/png'),
+        logicalW,
+        logicalH,
+        pageWmm: paperInfo.pageWmm,
+        pageHmm: paperInfo.pageHmm,
+        pixelW: canvas.width,
+        pixelH: canvas.height,
+        effectiveDpi,
+      },
+    ],
+    resolvedOrientation: paperInfo.orientation,
+    resolvedPaperLabel: paperInfo.paperLabel,
+    isUpKapuasColumnLayout: false,
+  };
+};
+
+// ---------------- Export Trigger Function (PNG / PDF / Print) ----------------
+
+export const exportOrgChart = async (
+  opts: ExportOrgChartOptions,
+  preRendered?: RenderOrgChartResult
+): Promise<void> => {
+  const rendered = preRendered || (await renderOrgChartPages(opts));
+  const pages = rendered.pages;
+  if (pages.length === 0) return;
+
   const dateSlug = new Date().toISOString().slice(0, 10);
   const printUnitLabel = (
     opts.selectedUnit === 'ALL' || opts.selectedUnit === 'OVERVIEW'
@@ -1032,8 +1742,14 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   const baseName = `Struktur-Organisasi-${unitSlug || 'UP-Kapuas'}-${dateSlug}`;
 
   if (opts.format === 'print') {
-    const imgDataUrl = canvas.toDataURL('image/png');
-    const isPortrait = opts.viewMode !== 'tree' && logicalH > logicalW;
+    const first = pages[0];
+    const cssPageSize =
+      opts.preset?.paperSize === 'a4' ||
+      opts.preset?.paperSize === 'a3' ||
+      opts.preset?.paperSize === 'a2'
+        ? `${opts.preset.paperSize.toUpperCase()} ${rendered.resolvedOrientation}`
+        : `${first.pageWmm}mm ${first.pageHmm}mm`;
+
     await new Promise<void>((resolve) => {
       const iframe = document.createElement('iframe');
       iframe.style.position = 'fixed';
@@ -1052,6 +1768,13 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
         return;
       }
 
+      const pagesHtml = pages
+        .map(
+          (p) =>
+            `<div class="print-page"><img src="${p.dataUrl}" alt="Struktur Organisasi ${printUnitLabel} - Halaman ${p.pageNumber}" /></div>`
+        )
+        .join('');
+
       doc.open();
       doc.write(`<!DOCTYPE html>
 <html>
@@ -1059,13 +1782,32 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     <meta charset="utf-8" />
     <title>Cetak Struktur Organisasi - ${printUnitLabel}</title>
     <style>
-      @page { size: ${isPortrait ? 'A4 portrait' : 'A4 landscape'}; margin: 8mm; }
-      html, body { margin: 0; padding: 0; background: #fff; text-align: center; }
-      img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+      @page { size: ${cssPageSize}; margin: 8mm; }
+      html, body { margin: 0; padding: 0; background: #ffffff; }
+      .print-page {
+        width: 100%;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        page-break-after: always;
+        break-after: page;
+      }
+      .print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+      img {
+        max-width: 100%;
+        max-height: calc(100vh - 4mm);
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        display: block;
+      }
     </style>
   </head>
   <body>
-    <img src="${imgDataUrl}" alt="Struktur Organisasi ${printUnitLabel}" />
+    ${pagesHtml}
   </body>
 </html>`);
       doc.close();
@@ -1095,8 +1837,9 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   }
 
   if (opts.format === 'png') {
+    const targetPage = pages[0];
     const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob((b) => {
+      targetPage.canvas.toBlob((b) => {
         if (b) resolve(b);
         else reject(new Error('Gagal membuat file gambar PNG.'));
       }, 'image/png');
@@ -1105,7 +1848,7 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     const blobUrl = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = blobUrl;
-    anchor.download = `${baseName}.png`;
+    anchor.download = `${baseName}-300DPI.png`;
     document.body.appendChild(anchor);
     anchor.click();
     document.body.removeChild(anchor);
@@ -1113,25 +1856,12 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     return;
   }
 
-  // PDF Export: Landscape A3-proportioned wide sheet for horizontal Bagan Atasan & wide charts
-  const isLandscape = opts.viewMode === 'tree' ? true : logicalW >= logicalH;
-  const maxLongEdgeMm = 420; // A3 long edge
-  const minShortEdgeMm = 210;
-  let pageW: number;
-  let pageH: number;
-
-  if (isLandscape) {
-    pageW = maxLongEdgeMm;
-    pageH = Math.max(minShortEdgeMm, Math.round((logicalH / logicalW) * pageW));
-  } else {
-    pageW = minShortEdgeMm; // A4 Portrait width (210mm) preserves readable card scale on tall trees
-    pageH = Math.max(297, Math.round((logicalH / logicalW) * pageW));
-  }
-
+  // PDF Export (Single Page or Multi-Page with clean margin & aspect fit)
+  const first = pages[0];
   const doc = new jsPDF({
-    orientation: isLandscape ? 'landscape' : 'portrait',
+    orientation: first.pageWmm >= first.pageHmm ? 'landscape' : 'portrait',
     unit: 'mm',
-    format: [pageW, pageH],
+    format: [first.pageWmm, first.pageHmm],
     compress: true,
   });
 
@@ -1141,16 +1871,23 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     creator: 'SIMAP UP Kapuas',
   });
 
-  const marginMm = 8;
-  const availW = pageW - marginMm * 2;
-  const availH = pageH - marginMm * 2;
-  const fitScale = Math.min(availW / logicalW, availH / logicalH);
-  const drawW = logicalW * fitScale;
-  const drawH = logicalH * fitScale;
-  const drawX = (pageW - drawW) / 2;
-  const drawY = !isLandscape && drawH < availH * 0.85 ? marginMm : (pageH - drawH) / 2;
+  pages.forEach((p, idx) => {
+    const orient = p.pageWmm >= p.pageHmm ? 'landscape' : 'portrait';
+    if (idx > 0) {
+      doc.addPage([p.pageWmm, p.pageHmm], orient);
+    }
 
-  const imgDataUrl = canvas.toDataURL('image/png');
-  doc.addImage(imgDataUrl, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');
+    const marginMm = 8;
+    const availW = p.pageWmm - marginMm * 2;
+    const availH = p.pageHmm - marginMm * 2;
+    const fitScale = Math.min(availW / p.logicalW, availH / p.logicalH);
+    const drawW = p.logicalW * fitScale;
+    const drawH = p.logicalH * fitScale;
+    const drawX = (p.pageWmm - drawW) / 2;
+    const drawY = drawH < availH * 0.9 ? marginMm : (p.pageHmm - drawH) / 2;
+
+    doc.addImage(p.dataUrl, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');
+  });
+
   doc.save(`${baseName}.pdf`);
 };
