@@ -11,8 +11,9 @@ import {
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import { ExternalLink, Loader2, MapPin, Navigation } from 'lucide-react';
+import { getGoogleMapsApiKey } from '../../lib/googleMapsKey';
 
-const API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
+const API_KEY = getGoogleMapsApiKey();
 
 interface ResolvedPlaceInfo {
   id: string;
@@ -309,7 +310,15 @@ const UnitLocationMapInner: React.FC<MapInnerProps> = ({
 };
 
 const UnitLocationMap: React.FC<UnitLocationMapProps> = (props) => {
-  if (!API_KEY) {
+  const [authFailed, setAuthFailed] = useState(false);
+
+  useEffect(() => {
+    const onAuthFailure = () => setAuthFailed(true);
+    window.addEventListener('gmp-auth-failure', onAuthFailure);
+    return () => window.removeEventListener('gmp-auth-failure', onAuthFailure);
+  }, []);
+
+  if (!API_KEY || authFailed) {
     return (
       <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950/60 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">

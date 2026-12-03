@@ -100,7 +100,7 @@ const MainApp: React.FC = () => {
     deleteEmployee,
     importEmployeesFromCsv,
   } = useEmployees(isDashboardUser);
-  const { units } = useUnits();
+  const { units } = useUnits(isDashboardUser);
   const { logs: recentLogs } = useActivityLogs(isDashboardUser, 6);
   const expiringCerts30Days = useMemo(
     () =>

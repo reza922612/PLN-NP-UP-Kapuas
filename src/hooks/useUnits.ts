@@ -12,14 +12,14 @@ import {
   Timestamp,
   serverTimestamp
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { logActivity } from '../lib/activityLogger';
 import { syncPublicStats } from '../lib/publicStats';
 import { Unit } from '../types';
 
-export const useUnits = () => {
+export const useUnits = (shouldFetch: boolean = true) => {
   const [units, setUnits] = useState<Unit[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(shouldFetch);
   const [unitStats, setUnitStats] = useState({
     totalUnits: 0,
     totalMachines: 0,
@@ -29,10 +29,22 @@ export const useUnits = () => {
   });
 
   useEffect(() => {
-    // Note: If namaUnitLayananPusatListrik is empty in old docs, this might be tricky,
-    // but assuming new data structure is used.
+    if (!shouldFetch || !auth.currentUser) {
+      setUnits([]);
+      setUnitStats({
+        totalUnits: 0,
+        totalMachines: 0,
+        totalCapacity: 0,
+        systemBreakdown: {},
+        typeBreakdown: {},
+      });
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
     const q = query(collection(db, 'units'));
-    
+
     const unsubscribeSnap = onSnapshot(q, (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Unit[];
       setUnits(docs);
@@ -66,12 +78,16 @@ export const useUnits = () => {
       setUnitStats(stats);
       setLoading(false);
     }, (error) => {
-      console.error("Firestore Error in useUnits:", error);
+      if (error.message.includes('permissions')) {
+        console.warn('Waiting for unit read permissions...');
+      } else {
+        console.error('Firestore Error in useUnits:', error);
+      }
       setLoading(false);
     });
 
     return () => unsubscribeSnap();
-  }, []);
+  }, [shouldFetch]);
 
   const createUnit = async (unitData: Omit<Unit, 'id' | 'createdAt'>) => {
     try {

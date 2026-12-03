@@ -40,8 +40,9 @@ import {
   CardGridSkeleton,
   ConfirmDialog,
 } from '../common/DashboardUI';
+import { getGoogleMapsApiKey } from '../../lib/googleMapsKey';
 
-const API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
+const API_KEY = getGoogleMapsApiKey();
 
 const machineSchema = z.object({
   namaMesin: z.string().min(1, 'Nama mesin wajib diisi'),
@@ -74,6 +75,13 @@ const UnitManagement: React.FC = () => {
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [expandedUnit, setExpandedUnit] = useState<string | null>(null);
   const [showMapKeyHelp, setShowMapKeyHelp] = useState(false);
+  const [mapAuthFailed, setMapAuthFailed] = useState(false);
+
+  React.useEffect(() => {
+    const onAuthFailure = () => setMapAuthFailed(true);
+    window.addEventListener('gmp-auth-failure', onAuthFailure);
+    return () => window.removeEventListener('gmp-auth-failure', onAuthFailure);
+  }, []);
   const [deleting, setDeleting] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'excel' | 'pdf' | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
@@ -1074,15 +1082,17 @@ const UnitManagement: React.FC = () => {
         bodyClassName="p-0"
       >
         <div className="h-[420px] relative">
-          {!API_KEY ? (
+          {!API_KEY || mapAuthFailed ? (
             <div className="absolute inset-0 bg-[#F4F8FB] dark:bg-[#091426] flex flex-col items-center justify-center p-6 text-center">
               <div className="corporate-card p-6 max-w-md space-y-3">
                 <AlertCircle size={32} className="text-amber-500 mx-auto" />
                 <h4 className="text-sm font-extrabold text-[#173B65] dark:text-slate-100">
-                  Google Maps API Key Belum Dikonfigurasi
+                  {mapAuthFailed
+                    ? 'Google Maps API Key Tidak Valid atau Terbatas'
+                    : 'Google Maps API Key Belum Dikonfigurasi'}
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Tambahkan <code className="font-mono text-[#0072BC]">GOOGLE_MAPS_PLATFORM_KEY</code> pada environment aplikasi untuk menampilkan peta interaktif.
+                  Pastikan <code className="font-mono text-[#0072BC]">VITE_GOOGLE_MAPS_API_KEY</code> aktif dan memiliki izin Maps JavaScript API untuk menampilkan peta interaktif.
                 </p>
                 <button
                   type="button"
@@ -1094,13 +1104,19 @@ const UnitManagement: React.FC = () => {
                 {showMapKeyHelp && (
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 bg-[#F4F8FB] dark:bg-slate-800/70 p-3 rounded-xl text-left leading-relaxed">
                     1. Aktifkan Maps JavaScript API di Google Cloud Console. 2. Set variabel environment{' '}
-                    <span className="font-mono">GOOGLE_MAPS_PLATFORM_KEY</span>. 3. Restart server pengembangan.
+                    <span className="font-mono">VITE_GOOGLE_MAPS_API_KEY</span>. 3. Restart server pengembangan.
                   </p>
                 )}
               </div>
             </div>
           ) : (
-            <APIProvider apiKey={API_KEY} version="weekly">
+            <APIProvider
+              apiKey={API_KEY}
+              libraries={['marker']}
+              language="id"
+              region="ID"
+              version="weekly"
+            >
               <Map
                 defaultCenter={{ lat: -1.7161, lng: 109.5891 }}
                 defaultZoom={8}

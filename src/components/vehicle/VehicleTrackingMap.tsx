@@ -27,8 +27,9 @@ import { formatDistanceToNow } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 import { VehicleLoanRequest } from '../../types';
 import { cn } from '../../lib/utils';
+import { getGoogleMapsApiKey } from '../../lib/googleMapsKey';
 
-const API_KEY = process.env.GOOGLE_MAPS_PLATFORM_KEY || '';
+const API_KEY = getGoogleMapsApiKey();
 
 // Default center: Pontianak / Kubu Raya (UP Kapuas area)
 const DEFAULT_CENTER = { lat: -0.0263, lng: 109.3425 };
@@ -289,6 +290,13 @@ const VehicleTrackingMap: React.FC<VehicleTrackingMapProps> = ({
   const [checkpointNote, setCheckpointNote] = useState('');
   const [manualLat, setManualLat] = useState('');
   const [manualLng, setManualLng] = useState('');
+  const [mapAuthFailed, setMapAuthFailed] = useState(false);
+
+  useEffect(() => {
+    const onAuthFailure = () => setMapAuthFailed(true);
+    window.addEventListener('gmp-auth-failure', onAuthFailure);
+    return () => window.removeEventListener('gmp-auth-failure', onAuthFailure);
+  }, []);
 
   const watchIdRef = useRef<number | null>(null);
   const lastSentAtRef = useRef<number>(0);
@@ -689,11 +697,13 @@ const VehicleTrackingMap: React.FC<VehicleTrackingMapProps> = ({
 
         {/* Right: Interactive Google Map + Route Breadcrumbs */}
         <div className="xl:col-span-2 space-y-4">
-          {!API_KEY ? (
+          {!API_KEY || mapAuthFailed ? (
             <div className="h-[380px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1A2E] p-6 flex flex-col items-center justify-center text-center gap-3">
               <MapPin size={28} className="text-[#0072BC] dark:text-[#72C8F1]" />
               <p className="text-sm font-extrabold text-[#173B65] dark:text-white">
-                Peta Google Maps Menunggu Konfigurasi Kunci API
+                {mapAuthFailed
+                  ? 'Peta Google Maps Tidak Dapat Dimuat (Kunci API Terbatas/Tidak Valid)'
+                  : 'Peta Google Maps Menunggu Konfigurasi Kunci API'}
               </p>
               <p className="text-xs text-slate-500 max-w-md">
                 Koordinat GPS kendaraan tetap tercatat dan dapat dipantau pada panel kiri serta dibuka di Google Maps.
