@@ -154,7 +154,9 @@ export type ActivityEntityType =
   | 'vehicle'
   | 'letter_number'
   | 'atk'
-  | 'org_structure';
+  | 'org_structure'
+  | 'ftk_ideal'
+  | 'workforce_planning';
 
 export interface ActivityLog {
   id?: string;
@@ -1022,6 +1024,132 @@ export interface OrgStructureRevision {
   };
   createdAt: any;
 }
+
+export type FtkFulfillmentStatus =
+  | 'Kekurangan Pegawai'
+  | 'Formasi Terpenuhi'
+  | 'Kelebihan Pegawai';
+
+export type FtkWorkforceFulfillmentType =
+  | 'Mutasi Internal'
+  | 'Mutasi Eksternal'
+  | 'Rekrutmen Pegawai'
+  | 'Penggantian Pegawai'
+  | 'Tenaga Alih Daya (TAD)'
+  | 'Workforce Collaboration'
+  | 'Pengembangan atau Redistribusi Pegawai'
+  | 'Rencana Pemenuhan Lainnya';
+
+export type FtkPlanProposalStatus =
+  | 'Draft'
+  | 'Diajukan'
+  | 'Disetujui'
+  | 'Direalisasikan'
+  | 'Ditunda';
+
+export interface FtkFormationRecord {
+  id?: string;
+  formationId: string;
+  dedupeKey: string;
+  nomorUrut: number;
+  unitKerja: SppdUnitWork;
+  bidang: string;
+  subBidang: string;
+  namaJabatan: string;
+  jenjangJabatan: string;
+  positionGrade: string;
+  ftkIdeal: number;
+  useManualEksisting: boolean;
+  manualEksisting: number;
+  manualAdjustmentNote?: string | null;
+  keterangan?: string | null;
+  isActive: boolean;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface FtkWorkforceScenario {
+  id?: string;
+  scenarioId: string;
+  name: string;
+  description?: string | null;
+  targetYearStart: number;
+  targetYearEnd: number;
+  isBaseline: boolean;
+  isActive: boolean;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface FtkWorkforcePlanItem {
+  id?: string;
+  planId: string;
+  scenarioId: string;
+  formationId?: string | null;
+  unitKerja: SppdUnitWork;
+  bidang: string;
+  namaJabatan: string;
+  rencanaPemenuhan: number;
+  jenisPemenuhan: FtkWorkforceFulfillmentType;
+  targetTahun: number;
+  targetPeriode: string;
+  statusUsulan: FtkPlanProposalStatus;
+  kandidatNama?: string | null;
+  kandidatEmployeeId?: string | null;
+  catatan?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface FtkMasterConfig {
+  id?: string;
+  settingId: string;
+  bidangOptions: string[];
+  jenjangOptions: string[];
+  gradeOptions: string[];
+  jabatanTemplates: string[];
+  targetYearOptions: number[];
+  updatedByUid: string;
+  updatedByName: string;
+  updatedAt: any;
+}
+
+export type FtkAuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'IMPORT' | 'SETTINGS';
+export type FtkAuditEntityType =
+  | 'formation'
+  | 'workforce_plan'
+  | 'scenario'
+  | 'settings'
+  | 'bulk_import';
+
+export interface FtkAuditLogEntry {
+  id?: string;
+  auditId: string;
+  action: FtkAuditAction;
+  entityType: FtkAuditEntityType;
+  entityId: string;
+  entityLabel: string;
+  changeSummary: string;
+  beforeDataJson?: string | null;
+  afterDataJson?: string | null;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  createdAt: any;
+}
+
 
 
 

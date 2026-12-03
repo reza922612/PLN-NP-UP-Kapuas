@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -1054,6 +1054,151 @@
         "revisionId", "unitCode", "unitId", "version", "actionType", "changeSummary",
         "actorUid", "actorName", "actorEmail", "snapshot", "createdAt"
       ]
+    },
+    "FtkFormation": {
+      "title": "FtkFormation",
+      "description": "Master Formasi Tenaga Kerja Ideal per unit, bidang, subbidang, jabatan, dan position grade",
+      "type": "object",
+      "properties": {
+        "formationId": { "type": "string", "maxLength": 128 },
+        "dedupeKey": { "type": "string", "maxLength": 256 },
+        "nomorUrut": { "type": "number" },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "subBidang": { "type": "string", "maxLength": 256 },
+        "namaJabatan": { "type": "string", "maxLength": 256 },
+        "jenjangJabatan": { "type": "string", "maxLength": 128 },
+        "positionGrade": { "type": "string", "maxLength": 64 },
+        "ftkIdeal": { "type": "number" },
+        "useManualEksisting": { "type": "boolean" },
+        "manualEksisting": { "type": "number" },
+        "manualAdjustmentNote": { "type": "string", "maxLength": 500 },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "formationId", "dedupeKey", "nomorUrut", "unitKerja", "bidang", "subBidang",
+        "namaJabatan", "jenjangJabatan", "positionGrade", "ftkIdeal",
+        "useManualEksisting", "manualEksisting", "isActive",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "FtkScenario": {
+      "title": "FtkScenario",
+      "description": "Workforce planning scenario for multi-year fulfillment modeling",
+      "type": "object",
+      "properties": {
+        "scenarioId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 600 },
+        "targetYearStart": { "type": "number" },
+        "targetYearEnd": { "type": "number" },
+        "isBaseline": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "scenarioId", "name", "targetYearStart", "targetYearEnd", "isBaseline", "isActive",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "FtkWorkforcePlan": {
+      "title": "FtkWorkforcePlan",
+      "description": "Workforce fulfillment plan entry linked to scenario and optional formation",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "maxLength": 128 },
+        "scenarioId": { "type": "string", "maxLength": 128 },
+        "formationId": { "type": "string", "maxLength": 128 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "namaJabatan": { "type": "string", "maxLength": 256 },
+        "rencanaPemenuhan": { "type": "number" },
+        "jenisPemenuhan": {
+          "type": "string",
+          "enum": [
+            "Mutasi Internal",
+            "Mutasi Eksternal",
+            "Rekrutmen Pegawai",
+            "Penggantian Pegawai",
+            "Tenaga Alih Daya (TAD)",
+            "Workforce Collaboration",
+            "Pengembangan atau Redistribusi Pegawai",
+            "Rencana Pemenuhan Lainnya"
+          ]
+        },
+        "targetTahun": { "type": "number" },
+        "targetPeriode": { "type": "string", "maxLength": 64 },
+        "statusUsulan": { "type": "string", "enum": ["Draft", "Diajukan", "Disetujui", "Direalisasikan", "Ditunda"] },
+        "kandidatNama": { "type": "string", "maxLength": 256 },
+        "kandidatEmployeeId": { "type": "string", "maxLength": 128 },
+        "catatan": { "type": "string", "maxLength": 1000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "planId", "scenarioId", "unitKerja", "bidang", "namaJabatan", "rencanaPemenuhan",
+        "jenisPemenuhan", "targetTahun", "targetPeriode", "statusUsulan",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "FtkMasterConfig": {
+      "title": "FtkMasterConfig",
+      "description": "Admin-managed reference lists for FTK Bidang, Jenjang Jabatan, Position Grade, and Target Years",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "maxLength": 128 },
+        "bidangOptions": { "type": "array" },
+        "jenjangOptions": { "type": "array" },
+        "gradeOptions": { "type": "array" },
+        "jabatanTemplates": { "type": "array" },
+        "targetYearOptions": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "settingId", "bidangOptions", "jenjangOptions", "gradeOptions",
+        "jabatanTemplates", "targetYearOptions", "updatedByUid", "updatedByName", "updatedAt"
+      ]
+    },
+    "FtkAuditLog": {
+      "title": "FtkAuditLog",
+      "description": "Immutable audit trail recording before and after snapshots for FTK Ideal & Workforce Planning changes",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "IMPORT", "SETTINGS"] },
+        "entityType": { "type": "string", "enum": ["formation", "workforce_plan", "scenario", "settings", "bulk_import"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 256 },
+        "changeSummary": { "type": "string", "maxLength": 512 },
+        "beforeDataJson": { "type": "string", "maxLength": 16000 },
+        "afterDataJson": { "type": "string", "maxLength": 16000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
+        "actorUid", "actorName", "actorEmail", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1216,6 +1361,26 @@
     "org_structure_revisions/{revisionId}": {
       "schema": "OrgStructureRevision",
       "description": "Immutable audit trail and rollback snapshots for organization chart changes"
+    },
+    "ftk_formations/{formationId}": {
+      "schema": "FtkFormation",
+      "description": "Master Formasi Tenaga Kerja Ideal per unit, bidang, subbidang, jabatan, dan position grade"
+    },
+    "ftk_scenarios/{scenarioId}": {
+      "schema": "FtkScenario",
+      "description": "Workforce planning simulation scenarios"
+    },
+    "ftk_workforce_plans/{planId}": {
+      "schema": "FtkWorkforcePlan",
+      "description": "Workforce fulfillment plan entries for 2026-2027+"
+    },
+    "ftk_settings/{settingId}": {
+      "schema": "FtkMasterConfig",
+      "description": "Admin-managed master reference configuration for FTK Ideal"
+    },
+    "ftk_audit_logs/{auditId}": {
+      "schema": "FtkAuditLog",
+      "description": "Immutable audit trail for FTK Ideal and Workforce Planning"
     }
   }
 }

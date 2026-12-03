@@ -31,6 +31,7 @@ import VehicleLoanManagement from './components/vehicle/VehicleLoanManagement';
 import LetterNumberManagement from './components/letter/LetterNumberManagement';
 import MutationManagement from './components/employee/MutationManagement';
 import AtkManagement from './components/atk/AtkManagement';
+import FtkIdealModule from './components/ftk/FtkIdealModule';
 import LandingPage from './components/public/LandingPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
@@ -54,6 +55,7 @@ const TAB_TITLES: Record<string, string> = {
   atk: 'Pengelolaan Alat Tulis Kantor (ATK)',
   certifications: 'Data Sertifikasi',
   'org-structure': 'Struktur Organisasi',
+  'ftk-ideal': 'FTK Ideal Pegawai & Workforce Planning',
   'knowledge-sharing': 'Knowledge Sharing Forum',
   cop: 'Community Of Practice',
   inovasi: 'Inovasi Pegawai',
@@ -316,6 +318,8 @@ const MainApp: React.FC = () => {
         return <BroadcastManagement />;
       case 'org-structure':
         return <OrgStructure onSelectEmployee={(emp) => setSelectedEmployee(emp)} />;
+      case 'ftk-ideal':
+        return <FtkIdealModule employees={employees} />;
       case 'activity-log':
         return <ActivityLog />;
       case 'settings':

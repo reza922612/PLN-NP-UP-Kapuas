@@ -260,7 +260,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
              data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -2062,6 +2062,261 @@ service cloud.firestore {
                     isValidOrgStructureRevision(incoming(), revisionId) &&
                     incoming().actorUid == request.auth.uid &&
                     incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 26. FTK Ideal Pegawai & Workforce Planning Module
+    function isValidFtkUnit(unitKerja) {
+      return unitKerja in [
+        'UP Kapuas',
+        'ULPLTD Sei Raya',
+        'ULPLTG/D Siantan',
+        'ULPLTD Ketapang',
+        'ULPLTD Sanggau dan Sintang'
+      ];
+    }
+
+    function isValidFtkFormation(data, formationId) {
+      return data.keys().hasAll([
+               'formationId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
+               'namaJabatan', 'jenjangJabatan', 'positionGrade', 'ftkIdeal',
+               'useManualEksisting', 'manualEksisting', 'isActive',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'formationId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
+               'namaJabatan', 'jenjangJabatan', 'positionGrade', 'ftkIdeal',
+               'useManualEksisting', 'manualEksisting', 'manualAdjustmentNote', 'keterangan',
+               'isActive', 'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.formationId == formationId &&
+             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 256 &&
+             data.nomorUrut is number && data.nomorUrut >= 0 && data.nomorUrut <= 100000 &&
+             isValidFtkUnit(data.unitKerja) &&
+             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
+             data.subBidang is string && data.subBidang.size() <= 256 &&
+             data.namaJabatan is string && data.namaJabatan.size() > 0 && data.namaJabatan.size() <= 256 &&
+             data.jenjangJabatan is string && data.jenjangJabatan.size() > 0 && data.jenjangJabatan.size() <= 128 &&
+             data.positionGrade is string && data.positionGrade.size() <= 64 &&
+             data.ftkIdeal is number && data.ftkIdeal >= 0 && data.ftkIdeal <= 10000 &&
+             data.useManualEksisting is bool &&
+             data.manualEksisting is number && data.manualEksisting >= 0 && data.manualEksisting <= 10000 &&
+             (!('manualAdjustmentNote' in data) || data.manualAdjustmentNote == null || (data.manualAdjustmentNote is string && data.manualAdjustmentNote.size() <= 500)) &&
+             (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 1000)) &&
+             data.isActive is bool &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /ftk_formations/{formationId} {
+      allow get: if isValidId(formationId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(formationId) && isAdmin() &&
+                    isValidFtkFormation(incoming(), formationId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(formationId) && isAdmin() &&
+                    isValidFtkFormation(incoming(), formationId) &&
+                    incoming().formationId == existing().formationId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByName == existing().createdByName &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(formationId) && isAdmin();
+    }
+
+    function isValidFtkScenario(data, scenarioId) {
+      return data.keys().hasAll([
+               'scenarioId', 'name', 'targetYearStart', 'targetYearEnd',
+               'isBaseline', 'isActive', 'createdByUid', 'createdByName',
+               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'scenarioId', 'name', 'description', 'targetYearStart', 'targetYearEnd',
+               'isBaseline', 'isActive', 'createdByUid', 'createdByName',
+               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.scenarioId == scenarioId &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 200 &&
+             (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 600)) &&
+             data.targetYearStart is int && data.targetYearStart >= 2024 && data.targetYearStart <= 2050 &&
+             data.targetYearEnd is int && data.targetYearEnd >= data.targetYearStart && data.targetYearEnd <= 2050 &&
+             data.isBaseline is bool &&
+             data.isActive is bool &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /ftk_scenarios/{scenarioId} {
+      allow get: if isValidId(scenarioId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(scenarioId) && isAdmin() &&
+                    isValidFtkScenario(incoming(), scenarioId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(scenarioId) && isAdmin() &&
+                    isValidFtkScenario(incoming(), scenarioId) &&
+                    incoming().scenarioId == existing().scenarioId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByName == existing().createdByName &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(scenarioId) && isAdmin();
+    }
+
+    function isValidFtkWorkforcePlan(data, planId) {
+      return data.keys().hasAll([
+               'planId', 'scenarioId', 'unitKerja', 'bidang', 'namaJabatan',
+               'rencanaPemenuhan', 'jenisPemenuhan', 'targetTahun', 'targetPeriode',
+               'statusUsulan', 'createdByUid', 'createdByName',
+               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'planId', 'scenarioId', 'formationId', 'unitKerja', 'bidang', 'namaJabatan',
+               'rencanaPemenuhan', 'jenisPemenuhan', 'targetTahun', 'targetPeriode',
+               'statusUsulan', 'kandidatNama', 'kandidatEmployeeId', 'catatan',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.planId == planId &&
+             isValidId(data.scenarioId) &&
+             (!('formationId' in data) || data.formationId == null || isValidId(data.formationId)) &&
+             isValidFtkUnit(data.unitKerja) &&
+             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
+             data.namaJabatan is string && data.namaJabatan.size() > 0 && data.namaJabatan.size() <= 256 &&
+             data.rencanaPemenuhan is number && data.rencanaPemenuhan >= 0 && data.rencanaPemenuhan <= 10000 &&
+             data.jenisPemenuhan in [
+               'Mutasi Internal',
+               'Mutasi Eksternal',
+               'Rekrutmen Pegawai',
+               'Penggantian Pegawai',
+               'Tenaga Alih Daya (TAD)',
+               'Workforce Collaboration',
+               'Pengembangan atau Redistribusi Pegawai',
+               'Rencana Pemenuhan Lainnya'
+             ] &&
+             data.targetTahun is int && data.targetTahun >= 2024 && data.targetTahun <= 2050 &&
+             data.targetPeriode is string && data.targetPeriode.size() > 0 && data.targetPeriode.size() <= 64 &&
+             data.statusUsulan in ['Draft', 'Diajukan', 'Disetujui', 'Direalisasikan', 'Ditunda'] &&
+             (!('kandidatNama' in data) || data.kandidatNama == null || (data.kandidatNama is string && data.kandidatNama.size() <= 256)) &&
+             (!('kandidatEmployeeId' in data) || data.kandidatEmployeeId == null || (data.kandidatEmployeeId is string && data.kandidatEmployeeId.size() <= 128)) &&
+             (!('catatan' in data) || data.catatan == null || (data.catatan is string && data.catatan.size() <= 1000)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /ftk_workforce_plans/{planId} {
+      allow get: if isValidId(planId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(planId) && isAdmin() &&
+                    isValidFtkWorkforcePlan(incoming(), planId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(planId) && isAdmin() &&
+                    isValidFtkWorkforcePlan(incoming(), planId) &&
+                    incoming().planId == existing().planId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByName == existing().createdByName &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    function isValidFtkStringArray(arr, maxLen) {
+      return arr is list &&
+             arr.size() <= maxLen &&
+             (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 256));
+    }
+
+    function isValidFtkYearArray(arr) {
+      return arr is list &&
+             arr.size() <= 20 &&
+             (arr.size() == 0 || (arr[0] is int && arr[0] >= 2024 && arr[0] <= 2050));
+    }
+
+    function isValidFtkSettings(data, settingId) {
+      return data.keys().hasAll([
+               'settingId', 'bidangOptions', 'jenjangOptions', 'gradeOptions',
+               'jabatanTemplates', 'targetYearOptions', 'updatedByUid', 'updatedByName', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'settingId', 'bidangOptions', 'jenjangOptions', 'gradeOptions',
+               'jabatanTemplates', 'targetYearOptions', 'updatedByUid', 'updatedByName', 'updatedAt'
+             ]) &&
+             data.settingId == settingId &&
+             settingId == 'master_reference' &&
+             isValidFtkStringArray(data.bidangOptions, 100) &&
+             isValidFtkStringArray(data.jenjangOptions, 50) &&
+             isValidFtkStringArray(data.gradeOptions, 50) &&
+             isValidFtkStringArray(data.jabatanTemplates, 250) &&
+             isValidFtkYearArray(data.targetYearOptions) &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.updatedAt is timestamp;
+    }
+
+    match /ftk_settings/{settingId} {
+      allow get: if isValidId(settingId) && isViewer();
+      allow list: if isViewer();
+      allow create, update: if isValidId(settingId) && isAdmin() &&
+                            isValidFtkSettings(incoming(), settingId) &&
+                            incoming().updatedByUid == request.auth.uid &&
+                            incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    function isValidFtkAuditLog(data, auditId) {
+      return data.keys().hasAll([
+               'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
+               'changeSummary', 'actorUid', 'actorName', 'actorEmail', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
+               'changeSummary', 'beforeDataJson', 'afterDataJson',
+               'actorUid', 'actorName', 'actorEmail', 'createdAt'
+             ]) &&
+             data.auditId == auditId &&
+             data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'SETTINGS'] &&
+             data.entityType in ['formation', 'workforce_plan', 'scenario', 'settings', 'bulk_import'] &&
+             data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
+             data.entityLabel is string && data.entityLabel.size() > 0 && data.entityLabel.size() <= 256 &&
+             data.changeSummary is string && data.changeSummary.size() > 0 && data.changeSummary.size() <= 512 &&
+             (!('beforeDataJson' in data) || data.beforeDataJson == null || (data.beforeDataJson is string && data.beforeDataJson.size() <= 16000)) &&
+             (!('afterDataJson' in data) || data.afterDataJson == null || (data.afterDataJson is string && data.afterDataJson.size() <= 16000)) &&
+             data.actorUid is string && data.actorUid == request.auth.uid &&
+             data.actorName is string && data.actorName.size() > 0 && data.actorName.size() <= 256 &&
+             data.actorEmail is string && data.actorEmail.size() > 0 && data.actorEmail.size() <= 256 &&
+             data.createdAt == request.time;
+    }
+
+    match /ftk_audit_logs/{auditId} {
+      allow get: if isValidId(auditId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(auditId) && isAdmin() &&
+                    isValidFtkAuditLog(incoming(), auditId);
       allow update, delete: if false;
     }
   }

@@ -49,6 +49,11 @@ const NAV_SHORTCUTS = [
   { id: 'analytics', label: 'Laporan & Analitik', desc: 'Grafik Bar, Line, Donut dan ekspor analitik' },
   { id: 'certifications', label: 'Data Sertifikasi', desc: 'Pemantauan masa berlaku sertifikat' },
   { id: 'org-structure', label: 'Struktur Organisasi', desc: 'Hierarki jabatan dan profil personel' },
+  {
+    id: 'ftk-ideal',
+    label: 'FTK Ideal Pegawai & Workforce Planning',
+    desc: 'Analisis GAP kebutuhan formasi, impor Excel, perencanaan 2026–2027 & laporan',
+  },
   { id: 'knowledge-sharing', label: 'Knowledge Sharing Forum', desc: 'Input, edit, hapus forum berbagi pengetahuan & evidence' },
   { id: 'cop', label: 'Community Of Practice', desc: 'Komunitas praktisi & kolaborasi bidang kerja' },
   { id: 'inovasi', label: 'Inovasi', desc: 'Dokumentasi inovasi (3 inovator & kategori inovasi)' },
