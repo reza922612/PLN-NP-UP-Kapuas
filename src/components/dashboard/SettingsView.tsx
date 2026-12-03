@@ -20,6 +20,11 @@ import {
   X,
   EyeOff,
   AlertCircle,
+  Film,
+  Upload,
+  RotateCcw,
+  Video,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { deleteApp, getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut, updateProfile } from 'firebase/auth';
@@ -27,13 +32,21 @@ import { collection, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'fi
 import firebaseConfig from '../../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { logActivity } from '../../lib/activityLogger';
+import { formatFileSize, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_MB, uploadFileSmart } from '../../lib/fileStorage';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useCompanyProfileVideo } from '../../hooks/useCompanyProfileVideo';
+import {
+  DEFAULT_COMPANY_PROFILE_VIDEO,
+  isSafeMediaUrl,
+  parseVideoSource,
+} from '../../data/companyProfileVideo';
 import { cn } from '../../lib/utils';
 import { AtkRole, ThemeMode, UserProfile, UserRole } from '../../types';
 import { ATK_UNIT_OPTIONS } from '../../data/atkConstants';
 import { PageHeader, SectionCard } from '../common/DashboardUI';
 import BiometricSettingsCard from '../common/BiometricSettingsCard';
+import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import {
   SIMAP_WHATSAPP_DISPLAY,
   SIMAP_WHATSAPP_NUMBER_LOCAL,
@@ -99,6 +112,19 @@ const SettingsView: React.FC = () => {
   });
   const [checkingWaGateway, setCheckingWaGateway] = useState(false);
 
+  // Company Profile Video Configuration State (Admin/Super Admin)
+  const { config: companyVideoConfig, saveConfig: saveCompanyVideoConfig } = useCompanyProfileVideo();
+  const [videoUrlInput, setVideoUrlInput] = useState(companyVideoConfig.videoUrl);
+  const [thumbUrlInput, setThumbUrlInput] = useState(companyVideoConfig.thumbnailUrl || '');
+  const [landingTitleInput, setLandingTitleInput] = useState(companyVideoConfig.landingTitle);
+  const [landingSubtitleInput, setLandingSubtitleInput] = useState(companyVideoConfig.landingSubtitle);
+  const [loginTitleInput, setLoginTitleInput] = useState(companyVideoConfig.loginTitle);
+  const [loginDescInput, setLoginDescInput] = useState(companyVideoConfig.loginDescription);
+  const [durationLabelInput, setDurationLabelInput] = useState(companyVideoConfig.durationLabel || '02:42');
+  const [savingVideoConfig, setSavingVideoConfig] = useState(false);
+  const [uploadingVideoAsset, setUploadingVideoAsset] = useState<string | null>(null);
+  const [uploadVideoProgress, setUploadVideoProgress] = useState<number>(0);
+
   const handleCheckWaGateway = async () => {
     setCheckingWaGateway(true);
     try {
@@ -118,6 +144,16 @@ const SettingsView: React.FC = () => {
   useEffect(() => {
     setDisplayName(profile?.displayName || '');
   }, [profile?.displayName]);
+
+  useEffect(() => {
+    setVideoUrlInput(companyVideoConfig.videoUrl);
+    setThumbUrlInput(companyVideoConfig.thumbnailUrl || '');
+    setLandingTitleInput(companyVideoConfig.landingTitle);
+    setLandingSubtitleInput(companyVideoConfig.landingSubtitle);
+    setLoginTitleInput(companyVideoConfig.loginTitle);
+    setLoginDescInput(companyVideoConfig.loginDescription);
+    setDurationLabelInput(companyVideoConfig.durationLabel || '02:42');
+  }, [companyVideoConfig]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -353,6 +389,117 @@ const SettingsView: React.FC = () => {
       }
       setCreatingUser(false);
     }
+  };
+
+  const handleUploadCompanyProfileMedia = async (
+    file: File,
+    mediaKind: 'video' | 'thumbnail'
+  ) => {
+    if (!isAdmin) return;
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      setErrorMsg(
+        `Ukuran file (${formatFileSize(file.size)}) melebihi batas unggahan ${MAX_UPLOAD_SIZE_MB} MB. Gunakan URL YouTube/Vimeo atau kompres video terlebih dahulu.`
+      );
+      return;
+    }
+
+    setErrorMsg(null);
+    setUploadingVideoAsset(mediaKind);
+    setUploadVideoProgress(0);
+    try {
+      const uploadedUrl = await uploadFileSmart({
+        file,
+        fileName: file.name,
+        storagePath: 'company_profile_media',
+        category: 'company_profile_media',
+        label: mediaKind === 'video' ? 'Video Company Profile' : 'Thumbnail Company Profile',
+        onProgress: (pct) => setUploadVideoProgress(pct),
+      });
+      if (mediaKind === 'video') {
+        setVideoUrlInput(uploadedUrl);
+        setSavedNotice('File video berhasil diunggah. Klik "Simpan Konfigurasi Video" untuk menerapkannya.');
+      } else {
+        setThumbUrlInput(uploadedUrl);
+        setSavedNotice('Gambar thumbnail berhasil diunggah. Klik "Simpan Konfigurasi Video" untuk menerapkannya.');
+      }
+      setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengunggah media Company Profile.'
+      );
+    } finally {
+      setUploadingVideoAsset(null);
+      setUploadVideoProgress(0);
+    }
+  };
+
+  const handleSaveCompanyProfileVideo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !user) return;
+    if (!isSafeMediaUrl(videoUrlInput)) {
+      setErrorMsg(
+        'URL video tidak valid. Gunakan link YouTube, Vimeo, path aset lokal (/assets/...), atau HTTPS.'
+      );
+      return;
+    }
+    if (thumbUrlInput.trim() && !isSafeMediaUrl(thumbUrlInput)) {
+      setErrorMsg('URL thumbnail tidak valid. Gunakan path aset lokal atau HTTPS.');
+      return;
+    }
+    if (!landingTitleInput.trim() || !landingSubtitleInput.trim() || !loginTitleInput.trim() || !loginDescInput.trim()) {
+      setErrorMsg('Judul dan deskripsi Landing Page serta Halaman Login wajib diisi.');
+      return;
+    }
+
+    setErrorMsg(null);
+    setSavingVideoConfig(true);
+    try {
+      await saveCompanyVideoConfig(
+        {
+          videoUrl: videoUrlInput.trim(),
+          thumbnailUrl: thumbUrlInput.trim(),
+          landingTitle: landingTitleInput.trim(),
+          landingSubtitle: landingSubtitleInput.trim(),
+          loginTitle: loginTitleInput.trim(),
+          loginDescription: loginDescInput.trim(),
+          durationLabel: durationLabelInput.trim(),
+          updatedByUid: user.uid,
+          updatedByName: profile?.displayName || user.email || 'Admin SIMAP',
+        },
+        user.uid,
+        profile?.displayName || user.email || 'Admin SIMAP'
+      );
+
+      await logActivity({
+        action: 'UPDATE',
+        entityType: 'system',
+        entityId: 'company_profile_video',
+        entityName: 'Video Company Profile',
+        description: `Memperbarui konfigurasi Video Company Profile (${parseVideoSource(videoUrlInput).provider})`,
+      });
+
+      setSavedNotice(
+        'Konfigurasi Video Company Profile berhasil disimpan dan diterapkan di Landing Page & Halaman Login.'
+      );
+      setTimeout(() => setSavedNotice(null), 4500);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'public_settings/company_profile_video');
+      setErrorMsg('Gagal menyimpan konfigurasi Video Company Profile.');
+    } finally {
+      setSavingVideoConfig(false);
+    }
+  };
+
+  const handleResetCompanyVideoDefaults = () => {
+    setVideoUrlInput(DEFAULT_COMPANY_PROFILE_VIDEO.videoUrl);
+    setThumbUrlInput(DEFAULT_COMPANY_PROFILE_VIDEO.thumbnailUrl || '');
+    setLandingTitleInput(DEFAULT_COMPANY_PROFILE_VIDEO.landingTitle);
+    setLandingSubtitleInput(DEFAULT_COMPANY_PROFILE_VIDEO.landingSubtitle);
+    setLoginTitleInput(DEFAULT_COMPANY_PROFILE_VIDEO.loginTitle);
+    setLoginDescInput(DEFAULT_COMPANY_PROFILE_VIDEO.loginDescription);
+    setDurationLabelInput(DEFAULT_COMPANY_PROFILE_VIDEO.durationLabel || '02:42');
+    setSavedNotice('Form diisi ulang dengan video & teks bawaan UP Kapuas. Klik Simpan untuk menerapkan.');
+    setTimeout(() => setSavedNotice(null), 3500);
   };
 
   return (
@@ -652,6 +799,235 @@ const SettingsView: React.FC = () => {
           </div>
         </div>
       </SectionCard>
+
+      {/* Company Profile Video Management (Admin & Super Admin) */}
+      {isAdmin && (
+        <SectionCard
+          title="Pengelolaan Video Company Profile"
+          subtitle="Atur sumber video (YouTube, Vimeo, URL MP4, atau file unggahan server), thumbnail, judul, dan deskripsi Landing Page &amp; Login"
+          icon={Film}
+          action={
+            <button
+              type="button"
+              onClick={handleResetCompanyVideoDefaults}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:brightness-95"
+            >
+              <RotateCcw size={12} />
+              Reset ke Bawaan
+            </button>
+          }
+        >
+          <form onSubmit={handleSaveCompanyProfileVideo} className="space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Configuration Fields */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                      <Video size={12} /> Sumber Video (YouTube / Vimeo / URL / Unggahan)
+                    </label>
+                    <span className="px-2 py-0.5 rounded-md bg-[#EAF6FC] dark:bg-[#0072BC]/25 text-[10px] font-bold uppercase text-[#0072BC] dark:text-[#72C8F1]">
+                      {(() => {
+                        const prov = parseVideoSource(videoUrlInput).provider;
+                        if (prov === 'youtube') return 'YouTube Embed';
+                        if (prov === 'vimeo') return 'Vimeo Embed';
+                        if (prov === 'stored') return 'File Video Server';
+                        return 'Video Langsung (MP4)';
+                      })()}
+                    </span>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={videoUrlInput}
+                      onChange={(e) => setVideoUrlInput(e.target.value)}
+                      maxLength={1024}
+                      placeholder="https://www.youtube.com/watch?v=... atau /assets/..."
+                      className="flex-1 px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                    />
+                    <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0072BC] dark:text-[#72C8F1] hover:border-[#0072BC] cursor-pointer shrink-0 transition-colors">
+                      <Upload size={14} />
+                      <span>
+                        {uploadingVideoAsset === 'video'
+                          ? `Mengunggah ${uploadVideoProgress}%`
+                          : 'Upload Video'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/ogg"
+                        disabled={Boolean(uploadingVideoAsset)}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleUploadCompanyProfileMedia(file, 'video');
+                          e.target.value = '';
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Mendukung link YouTube, Vimeo, URL file MP4/WebM eksternal, atau upload file video ke server (maks {MAX_UPLOAD_SIZE_MB} MB).
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                      <ImageIcon size={12} /> URL Thumbnail / Poster Video
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={thumbUrlInput}
+                        onChange={(e) => setThumbUrlInput(e.target.value)}
+                        maxLength={1024}
+                        placeholder="/assets/company_profile_poster.jpg"
+                        className="flex-1 px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                      />
+                      <label className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0072BC] dark:text-[#72C8F1] hover:border-[#0072BC] cursor-pointer shrink-0">
+                        <Upload size={13} />
+                        <span>
+                          {uploadingVideoAsset === 'thumbnail'
+                            ? `${uploadVideoProgress}%`
+                            : 'Poster'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={Boolean(uploadingVideoAsset)}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) handleUploadCompanyProfileMedia(file, 'thumbnail');
+                            e.target.value = '';
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Durasi Video
+                    </label>
+                    <input
+                      type="text"
+                      value={durationLabelInput}
+                      onChange={(e) => setDurationLabelInput(e.target.value)}
+                      maxLength={32}
+                      placeholder="02:42"
+                      className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Judul Landing Page
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={landingTitleInput}
+                      onChange={(e) => setLandingTitleInput(e.target.value)}
+                      maxLength={200}
+                      className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      Judul Halaman Login
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={loginTitleInput}
+                      onChange={(e) => setLoginTitleInput(e.target.value)}
+                      maxLength={200}
+                      className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    Subjudul Landing Page
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={landingSubtitleInput}
+                    onChange={(e) => setLandingSubtitleInput(e.target.value)}
+                    maxLength={600}
+                    className="w-full px-3.5 py-2 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none resize-none"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    Deskripsi Halaman Login
+                  </label>
+                  <textarea
+                    required
+                    rows={2}
+                    value={loginDescInput}
+                    onChange={(e) => setLoginDescInput(e.target.value)}
+                    maxLength={600}
+                    className="w-full px-3.5 py-2 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none resize-none"
+                  />
+                </div>
+              </div>
+
+              {/* Live Preview Card */}
+              <div className="lg:col-span-5 space-y-2.5">
+                <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  Pratinjau Tampilan Video 16:9
+                </p>
+                <CompanyProfileVideoPlayer
+                  variant="login-compact"
+                  badgeLabel="Pratinjau Company Profile"
+                  config={{
+                    settingId: 'company_profile_video',
+                    videoUrl: videoUrlInput || DEFAULT_COMPANY_PROFILE_VIDEO.videoUrl,
+                    thumbnailUrl: thumbUrlInput,
+                    landingTitle: landingTitleInput || DEFAULT_COMPANY_PROFILE_VIDEO.landingTitle,
+                    landingSubtitle:
+                      landingSubtitleInput || DEFAULT_COMPANY_PROFILE_VIDEO.landingSubtitle,
+                    loginTitle: loginTitleInput || DEFAULT_COMPANY_PROFILE_VIDEO.loginTitle,
+                    loginDescription:
+                      loginDescInput || DEFAULT_COMPANY_PROFILE_VIDEO.loginDescription,
+                    durationLabel: durationLabelInput,
+                  }}
+                />
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Video dimuat secara lazy hanya saat tombol Play ditekan sehingga tidak memperlambat akses Landing Page maupun Login.
+                </p>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
+              <button
+                type="submit"
+                disabled={savingVideoConfig || Boolean(uploadingVideoAsset)}
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#0072BC] text-white rounded-xl text-xs font-bold hover:bg-[#173B65] transition-colors disabled:opacity-50"
+              >
+                {savingVideoConfig ? (
+                  <>
+                    <Loader2 size={14} className="animate-spin" /> Menyimpan...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={14} /> Simpan Konfigurasi Video
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </SectionCard>
+      )}
 
       {/* Role & Permission Matrix */}
       <SectionCard

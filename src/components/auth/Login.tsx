@@ -12,9 +12,9 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Cpu,
   Eye,
   EyeOff,
+  Film,
   Fingerprint,
   Loader2,
   Lock,
@@ -23,14 +23,15 @@ import {
   ShieldCheck,
   Trash2,
   UserPlus,
-  Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { signOut } from 'firebase/auth';
 import PlnNpLogo from '../common/PlnNpLogo';
 import SimapLogo from '../common/SimapLogo';
+import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import ThemeToggle from '../common/ThemeToggle';
 import { useAuth } from '../../context/AuthContext';
+import { useCompanyProfileVideo } from '../../hooks/useCompanyProfileVideo';
 import {
   authenticateWithBiometric,
   BiometricCapabilities,
@@ -43,7 +44,6 @@ import {
   translateWebAuthnError,
 } from '../../lib/biometricAuth';
 
-const LOGIN_ILLUSTRATION = '/src/assets/images/login_powerplant_digital_1794932962355.jpg';
 const REMEMBER_EMAIL_KEY = 'simap_remembered_email';
 
 interface LoginProps {
@@ -52,6 +52,7 @@ interface LoginProps {
 
 const Login: React.FC<LoginProps> = ({ onBack }) => {
   const { setBiometricEnrollmentActive } = useAuth();
+  const { config: companyVideoConfig } = useCompanyProfileVideo();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState(() => {
     try {
@@ -79,7 +80,6 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
-  const [illustrationFailed, setIllustrationFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -302,52 +302,38 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
           </span>
         </div>
 
-        {/* Center Visual Showcase & Tagline */}
-        <div className="relative z-10 my-auto py-8 space-y-7 max-w-xl mx-auto w-full">
+        {/* Center Video Showcase & Corporate Identity */}
+        <div className="relative z-10 my-auto py-8 space-y-6 max-w-xl mx-auto w-full">
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45 }}
             className="rounded-3xl overflow-hidden bg-white/10 backdrop-blur-md border border-white/25 p-2 shadow-2xl"
           >
-            <div className="relative aspect-[16/10] rounded-2xl overflow-hidden bg-slate-900">
-              {!illustrationFailed ? (
-                <img
-                  src={LOGIN_ILLUSTRATION}
-                  alt="Ilustrasi Pembangkit Listrik Digital Modern PLN Nusantara Power UP Kapuas"
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                  onError={() => setIllustrationFailed(true)}
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#003E72] to-[#00AEEF] p-8 text-center">
-                  <Zap size={40} className="text-[#F7E82E] mb-2" />
-                  <p className="text-sm font-bold text-white">Smart Grid & Power Generation</p>
-                </div>
-              )}
-              <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-slate-950/70 to-transparent" />
-              <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-xs text-white/90 font-medium">
-                <span className="flex items-center gap-1.5">
-                  <Cpu size={14} className="text-[#F7E82E]" />
-                  Digital Energy Infrastructure
-                </span>
-                <span>4 Unit Layanan</span>
-              </div>
-            </div>
+            <CompanyProfileVideoPlayer
+              config={companyVideoConfig}
+              variant="login-desktop"
+              badgeLabel="Company Profile · UP Kapuas"
+            />
           </motion.div>
 
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, delay: 0.1 }}
-            className="space-y-4"
+            className="space-y-3.5"
           >
-            <div className="w-12 h-1 rounded-full bg-[#F7E82E]" />
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-1 rounded-full bg-[#F7E82E]" />
+              <span className="text-[11px] font-bold uppercase tracking-widest text-cyan-100/90">
+                Video Profil &amp; Branding Digital
+              </span>
+            </div>
             <h2 className="text-3xl xl:text-4xl font-extrabold leading-tight tracking-tight text-balance">
-              &ldquo;Powering Excellence Through Digital Transformation.&rdquo;
+              {companyVideoConfig.loginTitle}
             </h2>
             <p className="text-sm xl:text-base text-blue-100/90 leading-relaxed">
-              Portal terintegrasi untuk pengelolaan sumber daya manusia, pemantauan aset mesin pembangkit, serta verifikasi kompetensi pegawai di lingkungan PT PLN Nusantara Power Unit Pembangkitan Kapuas.
+              {companyVideoConfig.loginDescription}
             </p>
           </motion.div>
 
@@ -396,6 +382,34 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
           </div>
           <ThemeToggle />
         </div>
+
+        {/* Mobile & Tablet Compact Company Profile Video Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3 }}
+          className="lg:hidden w-full max-w-md mb-5 rounded-3xl bg-gradient-to-br from-[#003E72] via-[#005DAA] to-[#0072BC] p-3.5 text-white shadow-lg border border-white/20 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-2 px-1">
+            <div className="min-w-0">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#F7E82E] flex items-center gap-1.5">
+                <Film size={11} className="shrink-0" />
+                <span>Company Profile · UP Kapuas</span>
+              </p>
+              <h2 className="text-sm font-extrabold leading-snug mt-0.5">
+                {companyVideoConfig.loginTitle}
+              </h2>
+              <p className="text-[11px] text-blue-100/90 line-clamp-2 mt-0.5 leading-relaxed">
+                {companyVideoConfig.loginDescription}
+              </p>
+            </div>
+          </div>
+          <CompanyProfileVideoPlayer
+            config={companyVideoConfig}
+            variant="login-compact"
+            badgeLabel="Profil UP Kapuas"
+          />
+        </motion.div>
 
         {/* White Login Card */}
         <motion.div

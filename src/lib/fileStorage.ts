@@ -25,7 +25,8 @@ export type FileCategory =
   | 'publication_media'
   | 'mutation_doc'
   | 'atk_nota'
-  | 'atk_transfer';
+  | 'atk_transfer'
+  | 'company_profile_media';
 
 export interface UploadFileSmartOptions {
   file: File | Blob;
@@ -290,7 +291,8 @@ const uploadToFirestoreStorage = async (
     category === 'unit_photo' ||
     category === 'ksf_evidence' ||
     category === 'inovasi_doc' ||
-    category === 'publication_media';
+    category === 'publication_media' ||
+    category === 'company_profile_media';
 
   // Fast single-document inline upload for files <= 450 KB
   if (fileToUpload.size <= INLINE_THRESHOLD_BYTES) {

@@ -938,5 +938,20 @@ export interface AtkLedgerEntry {
   createdAt: any;
 }
 
+export interface CompanyProfileVideoConfig {
+  settingId: string;
+  videoUrl: string;
+  thumbnailUrl?: string | null;
+  landingTitle: string;
+  landingSubtitle: string;
+  loginTitle: string;
+  loginDescription: string;
+  durationLabel?: string | null;
+  updatedByUid?: string;
+  updatedByName?: string | null;
+  updatedAt?: any;
+}
+
+
 
 

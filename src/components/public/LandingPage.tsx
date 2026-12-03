@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Facebook,
   FileText,
+  Film,
   Globe,
   Instagram,
   Layers,
@@ -23,6 +24,7 @@ import {
   Menu,
   Monitor,
   Phone,
+  Play,
   QrCode,
   Search,
   ShieldCheck,
@@ -39,9 +41,11 @@ import ThemeToggle from '../common/ThemeToggle';
 import { StoredFileLink, StoredImage } from '../common/StoredFileUI';
 import LandingInfographic from './LandingInfographic';
 import UnitLocationMap from './UnitLocationMap';
+import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import { usePublicStats } from '../../hooks/usePublicStats';
 import { usePublicKnowledgeShowcase } from '../../hooks/useKnowledgeGovernance';
 import { usePublicPublishedPublications } from '../../hooks/usePublicPublications';
+import { useCompanyProfileVideo } from '../../hooks/useCompanyProfileVideo';
 import {
   COMMAND_NOTIFICATIONS,
   SERVICE_UNIT_PROFILES,
@@ -70,10 +74,12 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
   const { stats, loading: statsLoading, error: statsError, refresh: refreshStats } = usePublicStats();
   const { ksfList, innovationList, loading: publicKnowledgeLoading } = usePublicKnowledgeShowcase();
   const { publications, loading: publicationsLoading } = usePublicPublishedPublications();
+  const { config: companyVideoConfig } = useCompanyProfileVideo();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [commandImgFailed, setCommandImgFailed] = useState(false);
+  const [playCompanyVideoTrigger, setPlayCompanyVideoTrigger] = useState(0);
 
   // Interactive Filters & Selection
   const [selectedUnitId, setSelectedUnitId] = useState<string>(SERVICE_UNIT_PROFILES[0].id);
@@ -766,6 +772,105 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                   </div>
                 </div>
               </div>
+            </div>
+          </motion.div>
+        </div>
+      </section>
+
+      {/* Company Profile Video Showcase Section */}
+      <section
+        id="company-profile"
+        className="py-16 sm:py-20 px-6 bg-gradient-to-b from-slate-50/90 via-[#EAF6FC]/45 to-white dark:from-[#071120] dark:via-[#0A1930]/80 dark:to-slate-950 border-y border-slate-200/70 dark:border-slate-800/80"
+      >
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          {/* Editorial Intro & CTA */}
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-40px' }}
+            transition={{ duration: 0.4 }}
+            className="lg:col-span-5 space-y-6"
+          >
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-900 border border-[#72C8F1]/45 dark:border-slate-700 shadow-xs text-[11px] font-extrabold uppercase tracking-widest text-[#0072BC] dark:text-[#72C8F1]">
+              <Film size={13} className="text-[#0072BC] dark:text-[#F9D423]" />
+              <span>Video Company Profile</span>
+            </div>
+
+            <div className="space-y-3">
+              <div className="w-12 h-1.5 rounded-full bg-gradient-to-r from-[#005DAA] via-[#00AEEF] to-[#F9D423]" />
+              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight text-balance">
+                {companyVideoConfig.landingTitle}
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                {companyVideoConfig.landingSubtitle}
+              </p>
+            </div>
+
+            {/* Highlights */}
+            <div className="grid grid-cols-3 gap-3 pt-1">
+              {[
+                { label: 'Wilayah Kerja', value: 'Kalbar' },
+                { label: 'Unit Layanan', value: '4 Unit' },
+                { label: 'Komitmen', value: 'K3 & Andal' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="p-3 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800"
+                >
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {item.label}
+                  </p>
+                  <p className="text-sm font-extrabold text-[#005DAA] dark:text-[#72C8F1] mt-0.5">
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayCompanyVideoTrigger((n) => n + 1);
+                  const el = document.getElementById('company-profile-player');
+                  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }}
+                className="relative overflow-hidden inline-flex items-center gap-2.5 px-6 py-3.5 rounded-xl bg-gradient-to-r from-[#005DAA] to-[#0072BC] hover:brightness-110 text-white text-sm font-bold shadow-lg shadow-[#0072BC]/20 transition-all active:scale-95"
+              >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-x-0 bottom-0 h-1 bg-[#F9D423]"
+                />
+                <Play size={16} className="fill-[#F9D423] text-[#F9D423]" />
+                <span>Putar Company Profile</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => scrollToSection('#unit-layanan')}
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#0072BC] dark:hover:border-[#72C8F1] transition-colors"
+              >
+                <span>Jelajahi Unit Layanan</span>
+                <ArrowRight size={14} />
+              </button>
+            </div>
+          </motion.div>
+
+          {/* 16:9 Modern Corporate Video Showcase Card */}
+          <motion.div
+            id="company-profile-player"
+            initial={{ opacity: 0, y: 16 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-40px' }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+            className="lg:col-span-7"
+          >
+            <div className="p-2 sm:p-2.5 rounded-[28px] bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-[0_24px_60px_-15px_rgba(0,93,170,0.16)]">
+              <CompanyProfileVideoPlayer
+                config={companyVideoConfig}
+                variant="showcase"
+                externalPlayTrigger={playCompanyVideoTrigger}
+              />
             </div>
           </motion.div>
         </div>

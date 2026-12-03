@@ -375,7 +375,8 @@
             "publication_media",
             "mutation_doc",
             "atk_nota",
-            "atk_transfer"
+            "atk_transfer",
+            "company_profile_media"
           ]
         },
         "isPublic": { "type": "boolean" },
@@ -988,6 +989,25 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ledgerId", "tanggalTransaksi", "nomorTransaksi", "unitKerja", "itemId", "kodeAtk", "namaAtk", "kategoriAtk", "satuan", "jenisTransaksi", "stokMasuk", "stokKeluar", "saldoStok", "keterangan", "referenceId", "petugasUid", "petugasName", "createdAt"]
+    },
+    "CompanyProfileVideoSetting": {
+      "title": "CompanyProfileVideoSetting",
+      "description": "Publicly readable Company Profile Video configuration for Landing Page and Login Page, editable by administrators",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "maxLength": 128 },
+        "videoUrl": { "type": "string", "maxLength": 1024 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1024 },
+        "landingTitle": { "type": "string", "maxLength": 200 },
+        "landingSubtitle": { "type": "string", "maxLength": 600 },
+        "loginTitle": { "type": "string", "maxLength": 200 },
+        "loginDescription": { "type": "string", "maxLength": 600 },
+        "durationLabel": { "type": "string", "maxLength": 32 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "videoUrl", "landingTitle", "landingSubtitle", "loginTitle", "loginDescription", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -1038,6 +1058,10 @@
     "public_stats": {
       "schema": "PublicStats",
       "description": "Public non-PII aggregated statistics for the command center landing page"
+    },
+    "public_settings/{settingId}": {
+      "schema": "CompanyProfileVideoSetting",
+      "description": "Publicly readable SIMAP presentation configuration such as the Company Profile Video"
     },
     "sppd_requests/{sppdId}": {
       "schema": "SppdRequest",

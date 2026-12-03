@@ -330,6 +330,37 @@ service cloud.firestore {
       allow delete: if isValidId(statId) && hasRole('super_admin');
     }
 
+    function isValidCompanyProfileVideoSetting(data, settingId) {
+      return data.keys().hasAll([
+               'settingId', 'videoUrl', 'landingTitle', 'landingSubtitle',
+               'loginTitle', 'loginDescription', 'updatedByUid', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'settingId', 'videoUrl', 'thumbnailUrl', 'landingTitle', 'landingSubtitle',
+               'loginTitle', 'loginDescription', 'durationLabel', 'updatedByUid', 'updatedByName', 'updatedAt'
+             ]) &&
+             data.settingId == settingId &&
+             settingId == 'company_profile_video' &&
+             data.videoUrl is string && data.videoUrl.size() > 0 && data.videoUrl.size() <= 1024 &&
+             (!('thumbnailUrl' in data) || data.thumbnailUrl == null || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1024)) &&
+             data.landingTitle is string && data.landingTitle.size() > 0 && data.landingTitle.size() <= 200 &&
+             data.landingSubtitle is string && data.landingSubtitle.size() > 0 && data.landingSubtitle.size() <= 600 &&
+             data.loginTitle is string && data.loginTitle.size() > 0 && data.loginTitle.size() <= 200 &&
+             data.loginDescription is string && data.loginDescription.size() > 0 && data.loginDescription.size() <= 600 &&
+             (!('durationLabel' in data) || data.durationLabel == null || (data.durationLabel is string && data.durationLabel.size() <= 32)) &&
+             data.updatedByUid is string && data.updatedByUid == request.auth.uid &&
+             (!('updatedByName' in data) || data.updatedByName == null || (data.updatedByName is string && data.updatedByName.size() <= 256)) &&
+             data.updatedAt == request.time;
+    }
+
+    match /public_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create, update: if isValidId(settingId) && isAdmin() &&
+                            isValidCompanyProfileVideoSetting(incoming(), settingId);
+      allow delete: if isValidId(settingId) && hasRole('super_admin');
+    }
+
     // 7. SPPD Travel Requests Collection
     function isValidSppdBidang(bidang) {
       return bidang in [
@@ -506,7 +537,8 @@ service cloud.firestore {
                'publication_media',
                'mutation_doc',
                'atk_nota',
-               'atk_transfer'
+               'atk_transfer',
+               'company_profile_media'
              ] &&
              data.isPublic is bool &&
              data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 120 &&
@@ -542,7 +574,7 @@ service cloud.firestore {
                     incoming().uploadedByUid == request.auth.uid &&
                     incoming().createdAt == request.time && (
                       incoming().isPublic == false ||
-                      (isAdmin() && incoming().category in ['photo', 'unit_photo', 'ksf_evidence', 'inovasi_doc', 'publication_media'])
+                      (isAdmin() && incoming().category in ['photo', 'unit_photo', 'ksf_evidence', 'inovasi_doc', 'publication_media', 'company_profile_media'])
                     );
       allow update: if false;
       allow delete: if isValidId(fileId) && (
