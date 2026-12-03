@@ -2,6 +2,7 @@ import { collection, doc, getDocs, serverTimestamp, setDoc } from 'firebase/fire
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { Employee, PublicUnitSummary, Unit } from '../types';
 import { syncEmployeeDirectory } from './employeeDirectory';
+import { isEmployeeActiveInOrg } from '../data/orgUnits';
 
 export const PUBLIC_STATS_DOC_ID = 'up_kapuas';
 
@@ -23,10 +24,11 @@ export async function syncPublicStats(
       units = unitSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Unit));
     }
 
-    const totalEmployees = employees.length;
-    const organicCount = employees.filter((e) => e.status === 'Pegawai Organik').length;
-    const taskForceCount = employees.filter((e) => e.status === 'Pegawai Tugas Khusus').length;
-    const subcontractCount = employees.filter((e) => e.status === 'Tenaga Alih Daya').length;
+    const activeEmployees = employees.filter(isEmployeeActiveInOrg);
+    const totalEmployees = activeEmployees.length;
+    const organicCount = activeEmployees.filter((e) => e.status === 'Pegawai Organik').length;
+    const taskForceCount = activeEmployees.filter((e) => e.status === 'Pegawai Tugas Khusus').length;
+    const subcontractCount = activeEmployees.filter((e) => e.status === 'Tenaga Alih Daya').length;
 
     let totalMachines = 0;
     let totalCapacityKW = 0;
@@ -97,7 +99,7 @@ export async function syncPublicStats(
       unitSummaries,
       updatedAt: serverTimestamp(),
     });
-    await syncEmployeeDirectory(employees);
+    await syncEmployeeDirectory(activeEmployees);
   } catch (error) {
     try {
       handleFirestoreError(error, OperationType.WRITE, `public_stats/${PUBLIC_STATS_DOC_ID}`);

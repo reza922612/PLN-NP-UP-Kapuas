@@ -9,6 +9,7 @@ import AnalyticsView from './components/dashboard/AnalyticsView';
 import EmployeeList from './components/employee/EmployeeList';
 import EmployeeForm from './components/employee/EmployeeForm';
 import { useEmployees } from './hooks/useEmployees';
+import { useMutations } from './hooks/useMutations';
 import { useUnits } from './hooks/useUnits';
 import { auth } from './lib/firebase';
 import { signOut } from 'firebase/auth';
@@ -94,6 +95,7 @@ const MainApp: React.FC = () => {
   }, []);
 
   const isDashboardUser = !!user && !!profile && profile.role !== 'employee';
+  const isAdminOrSuper = profile?.role === 'admin' || profile?.role === 'super_admin';
   const {
     employees,
     stats,
@@ -102,6 +104,10 @@ const MainApp: React.FC = () => {
     deleteEmployee,
     importEmployeesFromCsv,
   } = useEmployees(isDashboardUser);
+  const { mutationStats, submitMutation } = useMutations({
+    enabled: isDashboardUser,
+    autoApplyScheduled: isAdminOrSuper,
+  });
   const { units } = useUnits(isDashboardUser);
   const { logs: recentLogs } = useActivityLogs(isDashboardUser, 6);
   const expiringCerts30Days = useMemo(
@@ -295,6 +301,9 @@ const MainApp: React.FC = () => {
             canDelete={profile?.role === 'super_admin'}
             onCsvImport={profile?.role !== 'viewer' ? importEmployeesFromCsv : undefined}
             onOpenMutations={() => setActiveTab('mutations')}
+            mutationStats={mutationStats}
+            onSubmitMutation={submitMutation}
+            canManageMutations={isAdminOrSuper}
           />
         );
       case 'mutations':

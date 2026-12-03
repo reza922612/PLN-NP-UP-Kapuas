@@ -18,6 +18,7 @@ import { logActivity } from '../lib/activityLogger';
 import { deletePublicVerification, syncPublicVerification } from '../lib/publicVerification';
 import { syncPublicStats } from '../lib/publicStats';
 import { calculatePositionTenure } from '../lib/utils';
+import { computeEmployeeHeadcountSummary } from '../data/orgUnits';
 import { CompanyName, Employee, EmployeeStatus } from '../types';
 
 export interface CsvEmployeeImportRow {
@@ -125,6 +126,8 @@ export const useEmployees = (shouldFetch: boolean = true) => {
     taskForce: 0,
     subcontract: 0,
     retirement: 0,
+    mutasiKeluar: 0,
+    totalRegistered: 0,
     activeCerts: 0,
   });
 
@@ -145,17 +148,16 @@ export const useEmployees = (shouldFetch: boolean = true) => {
         })) as Employee[];
         setEmployees(docs);
 
-        const total = docs.length;
-        const organic = docs.filter((e) => e.status === 'Pegawai Organik').length;
-        const taskForce = docs.filter((e) => e.status === 'Pegawai Tugas Khusus').length;
-        const subcontract = docs.filter((e) => e.status === 'Tenaga Alih Daya').length;
+        const headcount = computeEmployeeHeadcountSummary(docs);
 
         setStats({
-          total,
-          organic,
-          taskForce,
-          subcontract,
-          retirement: 0,
+          total: headcount.activeTotal,
+          organic: headcount.organic,
+          taskForce: headcount.taskForce,
+          subcontract: headcount.subcontract,
+          retirement: headcount.pensiunCount,
+          mutasiKeluar: headcount.mutasiKeluarCount,
+          totalRegistered: headcount.totalRegistered,
           activeCerts: 0,
         });
 

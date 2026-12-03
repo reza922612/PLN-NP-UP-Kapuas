@@ -62,7 +62,7 @@ export interface Employee {
   pendidikanTerakhir: string;
   status: EmployeeStatus;
   perusahaan: CompanyName;
-  placementStatus?: 'Aktif' | 'Mutasi Keluar';
+  placementStatus?: 'Aktif' | 'Mutasi Keluar' | 'Pensiun';
   bidang?: string;
   externalEntity?: string | null;
   lastMutationId?: string | null;
@@ -629,12 +629,13 @@ export interface LetterNumberRequest {
   updatedAt: any;
 }
 
-export type MutationType = 'Internal' | 'Eksternal';
+export type MutationType = 'Internal' | 'Eksternal' | 'Pensiun';
 export type ExternalMutationDirection = 'Masuk' | 'Keluar';
 export type MutationCategory =
   | 'Mutasi Unit'
   | 'Mutasi Jabatan'
-  | 'Mutasi Unit dan Jabatan';
+  | 'Mutasi Unit dan Jabatan'
+  | 'Pensiun / Purna Tugas';
 export type MutationApprovalStatus =
   | 'Menunggu Persetujuan'
   | 'Disetujui'

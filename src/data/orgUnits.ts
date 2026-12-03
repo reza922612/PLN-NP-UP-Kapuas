@@ -197,8 +197,104 @@ export const getExpectedSlotsForUnit = (unit: SppdUnitWork): ExpectedStructuralS
   return buildUlSlots(unit);
 };
 
+export type EmployeeLifecycleStatus = 'Aktif' | 'Mutasi Keluar' | 'Pensiun';
+
+const getTodayIsoLocal = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const isValidIsoDateStr = (val?: string | null): val is string =>
+  typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
+
+export const resolveEmployeeLifecycleStatus = (
+  emp: Pick<
+    Employee,
+    'placementStatus' | 'tanggalBerakhirBekerja' | 'tanggalPensiunNormal'
+  >,
+  referenceDateIso: string = getTodayIsoLocal()
+): EmployeeLifecycleStatus => {
+  if (emp.placementStatus === 'Pensiun') return 'Pensiun';
+  if (emp.placementStatus === 'Mutasi Keluar') return 'Mutasi Keluar';
+
+  const endDate = (emp.tanggalBerakhirBekerja || '').trim();
+  if (isValidIsoDateStr(endDate) && endDate <= referenceDateIso) {
+    return 'Pensiun';
+  }
+
+  const retireDate = (emp.tanggalPensiunNormal || '').trim();
+  if (isValidIsoDateStr(retireDate) && retireDate <= referenceDateIso) {
+    return 'Pensiun';
+  }
+
+  return 'Aktif';
+};
+
 export const isEmployeeActiveInOrg = (emp: Employee): boolean =>
-  emp.placementStatus !== 'Mutasi Keluar';
+  resolveEmployeeLifecycleStatus(emp) === 'Aktif';
+
+export interface EmployeeHeadcountSummary {
+  activeTotal: number;
+  organic: number;
+  taskForce: number;
+  subcontract: number;
+  mutasiKeluarCount: number;
+  pensiunCount: number;
+  totalRegistered: number;
+  byUnit: Record<SppdUnitWork, number>;
+}
+
+export const computeEmployeeHeadcountSummary = (
+  employees: Employee[]
+): EmployeeHeadcountSummary => {
+  const byUnit: Record<SppdUnitWork, number> = {
+    'UP Kapuas': 0,
+    'ULPLTD Sei Raya': 0,
+    'ULPLTG/D Siantan': 0,
+    'ULPLTD Ketapang': 0,
+    'ULPLTD Sanggau dan Sintang': 0,
+  };
+
+  let activeTotal = 0;
+  let organic = 0;
+  let taskForce = 0;
+  let subcontract = 0;
+  let mutasiKeluarCount = 0;
+  let pensiunCount = 0;
+
+  employees.forEach((emp) => {
+    const lifecycle = resolveEmployeeLifecycleStatus(emp);
+    if (lifecycle === 'Mutasi Keluar') {
+      mutasiKeluarCount += 1;
+      return;
+    }
+    if (lifecycle === 'Pensiun') {
+      pensiunCount += 1;
+      return;
+    }
+    activeTotal += 1;
+    if (emp.status === 'Pegawai Organik') organic += 1;
+    else if (emp.status === 'Pegawai Tugas Khusus') taskForce += 1;
+    else if (emp.status === 'Tenaga Alih Daya') subcontract += 1;
+
+    const mappedUnit = mapUnitPelaksanaToSppdUnit(emp.unitPelaksana);
+    byUnit[mappedUnit] = (byUnit[mappedUnit] || 0) + 1;
+  });
+
+  return {
+    activeTotal,
+    organic,
+    taskForce,
+    subcontract,
+    mutasiKeluarCount,
+    pensiunCount,
+    totalRegistered: employees.length,
+    byUnit,
+  };
+};
 
 export const resolveEmployeeUnit = (emp: Employee): SppdUnitWork =>
   mapUnitPelaksanaToSppdUnit(emp.unitPelaksana);

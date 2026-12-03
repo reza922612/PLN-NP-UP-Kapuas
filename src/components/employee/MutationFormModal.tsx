@@ -12,6 +12,7 @@ import {
   Search,
   ArrowRight,
   Info,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   Employee,
@@ -24,6 +25,7 @@ import {
   EXTERNAL_ENTITY_SUGGESTIONS,
   EXTERNAL_MUTATION_SUBTYPES,
   INTERNAL_MUTATION_SUBTYPES,
+  RETIREMENT_MUTATION_SUBTYPES,
   MUTATION_CATEGORY_OPTIONS,
   MUTATION_UNIT_KERJA_OPTIONS,
   getBidangOptionsByUnit,
@@ -38,6 +40,8 @@ interface MutationFormModalProps {
   onClose: () => void;
   employees: Employee[];
   defaultEmployee?: Employee | null;
+  defaultJenisMutasi?: MutationType;
+  defaultArahMutasi?: ExternalMutationDirection;
   onSubmit: (input: SubmitMutationInput) => Promise<string>;
   onSuccess?: (message: string) => void;
 }
@@ -49,13 +53,15 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
   onClose,
   employees,
   defaultEmployee = null,
+  defaultJenisMutasi = 'Internal',
+  defaultArahMutasi = 'Masuk',
   onSubmit,
   onSuccess,
 }) => {
   const [empSearch, setEmpSearch] = useState('');
   const [selectedEmpId, setSelectedEmpId] = useState<string>('');
-  const [jenisMutasi, setJenisMutasi] = useState<MutationType>('Internal');
-  const [arahMutasi, setArahMutasi] = useState<ExternalMutationDirection>('Masuk');
+  const [jenisMutasi, setJenisMutasi] = useState<MutationType>(defaultJenisMutasi);
+  const [arahMutasi, setArahMutasi] = useState<ExternalMutationDirection>(defaultArahMutasi);
   const [subJenisMutasi, setSubJenisMutasi] = useState<string>(INTERNAL_MUTATION_SUBTYPES[0]);
   const [kategoriMutasi, setKategoriMutasi] = useState<MutationCategory>('Mutasi Unit');
   const [jabatanBaru, setJabatanBaru] = useState('');
@@ -68,6 +74,7 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
   const [tanggalSk, setTanggalSk] = useState('');
   const [alasanMutasi, setAlasanMutasi] = useState('');
   const [dokumenFile, setDokumenFile] = useState<File | null>(null);
+  const [autoApproveAndApply, setAutoApproveAndApply] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -123,10 +130,23 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
     setNomorSk('');
     setAlasanMutasi('');
     setEntitasEksternal('');
-    setJenisMutasi('Internal');
-    setArahMutasi('Masuk');
-    setSubJenisMutasi(INTERNAL_MUTATION_SUBTYPES[0]);
-    setKategoriMutasi('Mutasi Unit');
+    setAutoApproveAndApply(true);
+
+    const initJenis = defaultJenisMutasi || 'Internal';
+    const initArah = defaultArahMutasi || 'Masuk';
+    setJenisMutasi(initJenis);
+    setArahMutasi(initArah);
+
+    if (initJenis === 'Pensiun') {
+      setSubJenisMutasi(RETIREMENT_MUTATION_SUBTYPES[0]);
+      setKategoriMutasi('Pensiun / Purna Tugas');
+    } else if (initJenis === 'Eksternal') {
+      setSubJenisMutasi(EXTERNAL_MUTATION_SUBTYPES[initArah][0]);
+      setKategoriMutasi('Mutasi Unit');
+    } else {
+      setSubJenisMutasi(INTERNAL_MUTATION_SUBTYPES[0]);
+      setKategoriMutasi('Mutasi Unit');
+    }
 
     const initialEmp = defaultEmployee || employees[0] || null;
     if (initialEmp?.id) {
@@ -145,7 +165,7 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
     } else {
       setSelectedEmpId('');
     }
-  }, [open, defaultEmployee, employees, todayIso]);
+  }, [open, defaultEmployee, defaultJenisMutasi, defaultArahMutasi, employees, todayIso]);
 
   // Sync current employee fields whenever selected employee changes
   useEffect(() => {
@@ -163,19 +183,32 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
     setStatusBaru(selectedEmployee.status || 'Pegawai Organik');
   }, [selectedEmployee]);
 
-  // Keep subJenisMutasi synchronized with jenisMutasi / arahMutasi
+  // Keep subJenisMutasi & kategoriMutasi synchronized with jenisMutasi / arahMutasi
   useEffect(() => {
     if (jenisMutasi === 'Internal') {
       if (!(INTERNAL_MUTATION_SUBTYPES as readonly string[]).includes(subJenisMutasi)) {
         setSubJenisMutasi(INTERNAL_MUTATION_SUBTYPES[0]);
       }
-    } else {
+      if (kategoriMutasi === 'Pensiun / Purna Tugas') {
+        setKategoriMutasi('Mutasi Unit');
+      }
+    } else if (jenisMutasi === 'Eksternal') {
       const list = EXTERNAL_MUTATION_SUBTYPES[arahMutasi];
       if (!list.includes(subJenisMutasi)) {
         setSubJenisMutasi(list[0]);
       }
+      if (kategoriMutasi === 'Pensiun / Purna Tugas') {
+        setKategoriMutasi('Mutasi Unit');
+      }
+    } else {
+      if (!(RETIREMENT_MUTATION_SUBTYPES as readonly string[]).includes(subJenisMutasi)) {
+        setSubJenisMutasi(RETIREMENT_MUTATION_SUBTYPES[0]);
+      }
+      if (kategoriMutasi !== 'Pensiun / Purna Tugas') {
+        setKategoriMutasi('Pensiun / Purna Tugas');
+      }
     }
-  }, [jenisMutasi, arahMutasi, subJenisMutasi]);
+  }, [jenisMutasi, arahMutasi, subJenisMutasi, kategoriMutasi]);
 
   // Dynamically adapt bidang & jabatan suggestions based on unitKerjaBaru / employees
   const availableBidangOptions = useMemo(
@@ -224,10 +257,20 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
       return;
     }
 
-    const resolvedUnitBaru = unitKerjaBaru.trim() || selectedEmployee.unitPelaksana || 'UP Kapuas';
+    const resolvedUnitBaru =
+      jenisMutasi === 'Pensiun'
+        ? selectedEmployee.unitPelaksana || 'UP Kapuas'
+        : unitKerjaBaru.trim() || selectedEmployee.unitPelaksana || 'UP Kapuas';
     const resolvedBidangBaru =
-      bidangBaru.trim() || (currentBidang !== '-' ? currentBidang : '') || '-';
-    const resolvedJabatanBaru = jabatanBaru.trim() || selectedEmployee.jabatanLengkap || '-';
+      jenisMutasi === 'Pensiun'
+        ? currentBidang !== '-'
+          ? currentBidang
+          : '-'
+        : bidangBaru.trim() || (currentBidang !== '-' ? currentBidang : '') || '-';
+    const resolvedJabatanBaru =
+      jenisMutasi === 'Pensiun'
+        ? selectedEmployee.jabatanLengkap || '-'
+        : jabatanBaru.trim() || selectedEmployee.jabatanLengkap || '-';
 
     setSubmitting(true);
     try {
@@ -236,7 +279,7 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
         jenisMutasi,
         arahMutasi: jenisMutasi === 'Eksternal' ? arahMutasi : null,
         subJenisMutasi,
-        kategoriMutasi,
+        kategoriMutasi: jenisMutasi === 'Pensiun' ? 'Pensiun / Purna Tugas' : kategoriMutasi,
         jabatanBaru: resolvedJabatanBaru,
         bidangBaru: resolvedBidangBaru,
         unitKerjaBaru: resolvedUnitBaru,
@@ -247,11 +290,25 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
         tanggalSk,
         alasanMutasi: alasanMutasi.trim(),
         dokumenFile,
+        autoApproveAndApply,
       });
 
-      onSuccess?.(
-        `Pengajuan mutasi ${selectedEmployee.fullName} (SK ${nomorSk.trim()}) berhasil disimpan dan menunggu persetujuan pejabat berwenang.`
-      );
+      const docNum = nomorSk.trim();
+      if (autoApproveAndApply && effectiveDate <= todayIso) {
+        onSuccess?.(
+          jenisMutasi === 'Pensiun'
+            ? `Status pensiun ${selectedEmployee.fullName} (SK ${docNum}) langsung diterapkan & jumlah pegawai terkini diperbarui.`
+            : `Mutasi ${selectedEmployee.fullName} (SK ${docNum}) langsung disetujui & data jumlah pegawai terkini diperbarui.`
+        );
+      } else if (autoApproveAndApply) {
+        onSuccess?.(
+          `Mutasi ${selectedEmployee.fullName} (SK ${docNum}) disetujui dan dijadwalkan aktif pada ${effectiveDate}.`
+        );
+      } else {
+        onSuccess?.(
+          `Pengajuan mutasi ${selectedEmployee.fullName} (SK ${docNum}) berhasil disimpan dan menunggu persetujuan pejabat berwenang.`
+        );
+      }
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal menyimpan pengajuan mutasi. Periksa data dan ulangi.');
@@ -413,18 +470,20 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  6. Jenis Mutasi <span className="text-red-500">*</span>
+                  6. Jenis Mutasi / Pergerakan <span className="text-red-500">*</span>
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['Internal', 'Eksternal'] as MutationType[]).map((type) => (
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['Internal', 'Eksternal', 'Pensiun'] as MutationType[]).map((type) => (
                     <button
                       key={type}
                       type="button"
                       onClick={() => setJenisMutasi(type)}
                       className={cn(
-                        'py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all',
+                        'py-2.5 px-2 rounded-xl text-xs font-extrabold border transition-all',
                         jenisMutasi === type
-                          ? 'bg-[#0072BC] text-white border-[#0072BC] shadow-xs'
+                          ? type === 'Pensiun'
+                            ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                            : 'bg-[#0072BC] text-white border-[#0072BC] shadow-xs'
                           : 'bg-[#F4F8FB] dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#0072BC]'
                       )}
                     >
@@ -464,23 +523,32 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
               <div
                 className={cn(
                   'space-y-1.5',
-                  jenisMutasi === 'Internal' ? 'sm:col-span-1 lg:col-span-2' : ''
+                  jenisMutasi !== 'Eksternal' ? 'sm:col-span-1 lg:col-span-2' : ''
                 )}
               >
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   7. Kategori Mutasi <span className="text-red-500">*</span>
                 </label>
-                <select
-                  value={kategoriMutasi}
-                  onChange={(e) => setKategoriMutasi(e.target.value as MutationCategory)}
-                  className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
-                >
-                  {MUTATION_CATEGORY_OPTIONS.map((kat) => (
-                    <option key={kat} value={kat} className="dark:bg-slate-900">
-                      {kat}
-                    </option>
-                  ))}
-                </select>
+                {jenisMutasi === 'Pensiun' ? (
+                  <input
+                    type="text"
+                    readOnly
+                    value="Pensiun / Purna Tugas"
+                    className="w-full px-3.5 py-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl text-xs font-bold text-rose-700 dark:text-rose-300 outline-none"
+                  />
+                ) : (
+                  <select
+                    value={kategoriMutasi}
+                    onChange={(e) => setKategoriMutasi(e.target.value as MutationCategory)}
+                    className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                  >
+                    {MUTATION_CATEGORY_OPTIONS.map((kat) => (
+                      <option key={kat} value={kat} className="dark:bg-slate-900">
+                        {kat}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
@@ -488,7 +556,8 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Rincian Skema Mutasi <span className="text-red-500">*</span>
+                  {jenisMutasi === 'Pensiun' ? 'Rincian Status Pensiun' : 'Rincian Skema Mutasi'}{' '}
+                  <span className="text-red-500">*</span>
                 </label>
                 <select
                   value={subJenisMutasi}
@@ -497,7 +566,9 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
                 >
                   {(jenisMutasi === 'Internal'
                     ? INTERNAL_MUTATION_SUBTYPES
-                    : EXTERNAL_MUTATION_SUBTYPES[arahMutasi]
+                    : jenisMutasi === 'Eksternal'
+                    ? EXTERNAL_MUTATION_SUBTYPES[arahMutasi]
+                    : RETIREMENT_MUTATION_SUBTYPES
                   ).map((sub) => (
                     <option key={sub} value={sub} className="dark:bg-slate-900">
                       {sub}
@@ -529,12 +600,13 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
               ) : (
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Status Kepegawaian Setelah Mutasi
+                    Status Kepegawaian
                   </label>
                   <select
                     value={statusBaru}
                     onChange={(e) => setStatusBaru(e.target.value as EmployeeStatus)}
-                    className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                    disabled={jenisMutasi === 'Pensiun'}
+                    className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none disabled:opacity-70"
                   >
                     <option value="Pegawai Organik" className="dark:bg-slate-900">
                       Pegawai Organik
@@ -555,124 +627,149 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
                 <Info size={16} className="shrink-0 mt-0.5" />
                 <span>
                   Untuk <strong>Mutasi Keluar</strong>, identitas pegawai, NIP, dan seluruh riwayat
-                  tetap tersimpan permanen. Status penempatan pegawai akan otomatis diperbarui
-                  menjadi <strong>Mutasi Keluar</strong> setelah disetujui.
+                  tetap tersimpan permanen. Status penempatan otomatis berubah menjadi{' '}
+                  <strong>Mutasi Keluar</strong> dan jumlah pegawai aktif terkini langsung berkurang.
+                </span>
+              </div>
+            )}
+
+            {jenisMutasi === 'Eksternal' && arahMutasi === 'Masuk' && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs flex items-start gap-2.5">
+                <Info size={16} className="shrink-0 mt-0.5" />
+                <span>
+                  Untuk <strong>Mutasi Masuk</strong>, pegawai akan langsung tercatat{' '}
+                  <strong>Aktif</strong> di unit tujuan dan jumlah pegawai aktif terkini bertambah
+                  otomatis saat diterapkan.
+                </span>
+              </div>
+            )}
+
+            {jenisMutasi === 'Pensiun' && (
+              <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-300 text-xs flex items-start gap-2.5">
+                <Info size={16} className="shrink-0 mt-0.5" />
+                <span>
+                  Untuk <strong>Pensiun / Purna Tugas</strong>, data induk pegawai, NIP, dan arsip
+                  riwayat tetap tersimpan permanen. Status penempatan menjadi{' '}
+                  <strong>Pensiun</strong> dan jumlah pegawai aktif terkini langsung berkurang
+                  otomatis.
                 </span>
               </div>
             )}
 
             {/* Unit Kerja Baru, Bidang Baru, Jabatan Baru (Opsional & Bisa Diketik Manual) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    10. Unit Kerja Baru{' '}
-                    <span className="text-[10px] font-medium normal-case text-slate-400">
-                      (Opsional)
-                    </span>
-                  </label>
-                  {unitKerjaBaru && (
-                    <button
-                      type="button"
-                      onClick={() => setUnitKerjaBaru('')}
-                      className="text-[10px] font-semibold text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1]"
-                    >
-                      Kosongkan
-                    </button>
-                  )}
+            {jenisMutasi !== 'Pensiun' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      10. Unit Kerja Baru{' '}
+                      <span className="text-[10px] font-medium normal-case text-slate-400">
+                        (Opsional)
+                      </span>
+                    </label>
+                    {unitKerjaBaru && (
+                      <button
+                        type="button"
+                        onClick={() => setUnitKerjaBaru('')}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1]"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    list="mutation-unit-kerja-list"
+                    value={unitKerjaBaru}
+                    onChange={(e) => setUnitKerjaBaru(e.target.value)}
+                    placeholder={currentUnitMapped || 'Ketik manual atau pilih unit...'}
+                    className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                  />
+                  <datalist id="mutation-unit-kerja-list">
+                    {MUTATION_UNIT_KERJA_OPTIONS.map((unit) => (
+                      <option key={unit} value={unit} />
+                    ))}
+                  </datalist>
+                  <span className="block text-[10px] text-slate-400 font-medium">
+                    Ketik manual atau pilih daftar · Kosongkan jika tetap
+                  </span>
                 </div>
-                <input
-                  type="text"
-                  list="mutation-unit-kerja-list"
-                  value={unitKerjaBaru}
-                  onChange={(e) => setUnitKerjaBaru(e.target.value)}
-                  placeholder={currentUnitMapped || 'Ketik manual atau pilih unit...'}
-                  className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
-                />
-                <datalist id="mutation-unit-kerja-list">
-                  {MUTATION_UNIT_KERJA_OPTIONS.map((unit) => (
-                    <option key={unit} value={unit} />
-                  ))}
-                </datalist>
-                <span className="block text-[10px] text-slate-400 font-medium">
-                  Ketik manual atau pilih daftar · Kosongkan jika tetap
-                </span>
-              </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    9. Bidang Baru{' '}
-                    <span className="text-[10px] font-medium normal-case text-slate-400">
-                      (Opsional)
-                    </span>
-                  </label>
-                  {bidangBaru && (
-                    <button
-                      type="button"
-                      onClick={() => setBidangBaru('')}
-                      className="text-[10px] font-semibold text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1]"
-                    >
-                      Kosongkan
-                    </button>
-                  )}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      9. Bidang Baru{' '}
+                      <span className="text-[10px] font-medium normal-case text-slate-400">
+                        (Opsional)
+                      </span>
+                    </label>
+                    {bidangBaru && (
+                      <button
+                        type="button"
+                        onClick={() => setBidangBaru('')}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1]"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    list="mutation-bidang-list"
+                    value={bidangBaru}
+                    onChange={(e) => setBidangBaru(e.target.value)}
+                    placeholder={currentBidang !== '-' ? currentBidang : 'Ketik manual atau pilih bidang...'}
+                    className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                  />
+                  <datalist id="mutation-bidang-list">
+                    {availableBidangOptions.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                  <span className="block text-[10px] text-slate-400 font-medium">
+                    Ketik manual atau pilih saran bidang{unitKerjaBaru ? ` ${unitKerjaBaru}` : ''}
+                  </span>
                 </div>
-                <input
-                  type="text"
-                  list="mutation-bidang-list"
-                  value={bidangBaru}
-                  onChange={(e) => setBidangBaru(e.target.value)}
-                  placeholder={currentBidang !== '-' ? currentBidang : 'Ketik manual atau pilih bidang...'}
-                  className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
-                />
-                <datalist id="mutation-bidang-list">
-                  {availableBidangOptions.map((b) => (
-                    <option key={b} value={b} />
-                  ))}
-                </datalist>
-                <span className="block text-[10px] text-slate-400 font-medium">
-                  Ketik manual atau pilih saran bidang{unitKerjaBaru ? ` ${unitKerjaBaru}` : ''}
-                </span>
-              </div>
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    8. Jabatan Baru{' '}
-                    <span className="text-[10px] font-medium normal-case text-slate-400">
-                      (Opsional)
-                    </span>
-                  </label>
-                  {jabatanBaru && (
-                    <button
-                      type="button"
-                      onClick={() => setJabatanBaru('')}
-                      className="text-[10px] font-semibold text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1]"
-                    >
-                      Kosongkan
-                    </button>
-                  )}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      8. Jabatan Baru{' '}
+                      <span className="text-[10px] font-medium normal-case text-slate-400">
+                        (Opsional)
+                      </span>
+                    </label>
+                    {jabatanBaru && (
+                      <button
+                        type="button"
+                        onClick={() => setJabatanBaru('')}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1]"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    list="mutation-jabatan-list"
+                    value={jabatanBaru}
+                    onChange={(e) => setJabatanBaru(e.target.value)}
+                    placeholder={
+                      selectedEmployee?.jabatanLengkap || 'Ketik manual jabatan baru...'
+                    }
+                    className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
+                  />
+                  <datalist id="mutation-jabatan-list">
+                    {jabatanSuggestions.map((j) => (
+                      <option key={j} value={j} />
+                    ))}
+                  </datalist>
+                  <span className="block text-[10px] text-slate-400 font-medium">
+                    Ketik manual jabatan baru · Kosongkan jika tetap
+                  </span>
                 </div>
-                <input
-                  type="text"
-                  list="mutation-jabatan-list"
-                  value={jabatanBaru}
-                  onChange={(e) => setJabatanBaru(e.target.value)}
-                  placeholder={
-                    selectedEmployee?.jabatanLengkap || 'Ketik manual jabatan baru...'
-                  }
-                  className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 focus:ring-2 focus:ring-[#0072BC] outline-none"
-                />
-                <datalist id="mutation-jabatan-list">
-                  {jabatanSuggestions.map((j) => (
-                    <option key={j} value={j} />
-                  ))}
-                </datalist>
-                <span className="block text-[10px] text-slate-400 font-medium">
-                  Ketik manual jabatan baru · Kosongkan jika tetap
-                </span>
               </div>
-            </div>
+            )}
 
             {/* SK, Dates, Status */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -777,34 +874,87 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
                   </p>
                 </div>
                 <div className="md:col-span-1 flex justify-center">
-                  <div className="w-8 h-8 rounded-full bg-[#0072BC] text-white flex items-center justify-center">
+                  <div
+                    className={cn(
+                      'w-8 h-8 rounded-full text-white flex items-center justify-center',
+                      jenisMutasi === 'Pensiun'
+                        ? 'bg-rose-600'
+                        : jenisMutasi === 'Eksternal' && arahMutasi === 'Keluar'
+                        ? 'bg-amber-600'
+                        : 'bg-[#0072BC]'
+                    )}
+                  >
                     <ArrowRight size={15} />
                   </div>
                 </div>
                 <div className="md:col-span-5 space-y-0.5">
                   <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#0072BC] dark:text-[#72C8F1]">
-                    Rencana Penempatan Baru
+                    {jenisMutasi === 'Pensiun'
+                      ? 'Status Akhir Penempatan'
+                      : jenisMutasi === 'Eksternal' && arahMutasi === 'Keluar'
+                      ? 'Status Penempatan Keluar'
+                      : 'Rencana Penempatan Baru'}
                   </p>
-                  <p className="text-xs font-extrabold text-[#173B65] dark:text-white">
-                    {jabatanBaru.trim() || selectedEmployee.jabatanLengkap || '-'}
-                  </p>
-                  <p className="text-[11px] text-[#0072BC] dark:text-[#72C8F1] font-semibold">
-                    {unitKerjaBaru.trim() || selectedEmployee.unitPelaksana} ·{' '}
-                    {bidangBaru.trim() || currentBidang}
-                    {jenisMutasi === 'Eksternal' && entitasEksternal
-                      ? ` (${arahMutasi}: ${entitasEksternal})`
-                      : ''}
-                  </p>
+                  {jenisMutasi === 'Pensiun' ? (
+                    <>
+                      <p className="text-xs font-extrabold text-rose-600 dark:text-rose-400">
+                        Pensiun / Purna Tugas
+                      </p>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-300 font-semibold">
+                        Efektif {effectiveDate || todayIso} · Jumlah Pegawai Aktif (-1)
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-xs font-extrabold text-[#173B65] dark:text-white">
+                        {jabatanBaru.trim() || selectedEmployee.jabatanLengkap || '-'}
+                      </p>
+                      <p className="text-[11px] text-[#0072BC] dark:text-[#72C8F1] font-semibold">
+                        {unitKerjaBaru.trim() || selectedEmployee.unitPelaksana} ·{' '}
+                        {bidangBaru.trim() || currentBidang}
+                        {jenisMutasi === 'Eksternal' && entitasEksternal
+                          ? ` (${arahMutasi}: ${entitasEksternal})`
+                          : ''}
+                      </p>
+                    </>
+                  )}
                 </div>
               </div>
             )}
+
+            {/* Toggle Langsung Terapkan ke Data Pegawai */}
+            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-[#72C8F1]/50 dark:border-[#0072BC]/40 bg-[#F4F8FB] dark:bg-[#11223B]/60 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoApproveAndApply}
+                onChange={(e) => setAutoApproveAndApply(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0072BC] focus:ring-[#0072BC]"
+              />
+              <div className="space-y-0.5">
+                <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100 flex items-center gap-1.5">
+                  <CheckCircle2 size={14} className="text-emerald-600 dark:text-emerald-400" />
+                  Langsung setujui &amp; perbarui jumlah Data Pegawai terkini
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {autoApproveAndApply
+                    ? effectiveDate && effectiveDate <= todayIso
+                      ? 'Karena tanggal efektif sudah tiba, Data Pegawai & rekap jumlah pegawai terkini akan langsung diperbarui saat disimpan.'
+                      : 'Disetujui otomatis dan jumlah Data Pegawai akan langsung diperbarui pada tanggal efektif.'
+                    : 'Pengajuan akan masuk antrean Menunggu Persetujuan pejabat terlebih dahulu sebelum memperbarui Data Pegawai.'}
+                </p>
+              </div>
+            </label>
           </div>
 
           {/* Actions */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
             <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
               <Briefcase size={13} className="text-[#0072BC]" />
-              Pengajuan berstatus <strong>Menunggu Persetujuan</strong> sampai disetujui pejabat.
+              {autoApproveAndApply && effectiveDate <= todayIso
+                ? 'Langsung memperbarui Data Pegawai & jumlah pegawai terkini.'
+                : autoApproveAndApply
+                ? 'Berstatus Disetujui (Terjadwal) hingga tanggal efektif.'
+                : 'Berstatus Menunggu Persetujuan sampai disetujui pejabat.'}
             </p>
             <div className="flex items-center justify-end gap-2.5">
               <button
@@ -823,12 +973,16 @@ const MutationFormModal: React.FC<MutationFormModalProps> = ({
                 {submitting ? (
                   <>
                     <Loader2 size={15} className="animate-spin" />
-                    Menyimpan Pengajuan...
+                    Menyimpan...
                   </>
                 ) : (
                   <>
                     <FileText size={15} className="text-[#F9D423]" />
-                    Ajukan Mutasi Pegawai
+                    {jenisMutasi === 'Pensiun'
+                      ? 'Simpan Data Pensiun'
+                      : autoApproveAndApply && effectiveDate <= todayIso
+                      ? 'Simpan & Terapkan Sekarang'
+                      : 'Ajukan Mutasi Pegawai'}
                   </>
                 )}
               </button>

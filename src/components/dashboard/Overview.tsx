@@ -59,6 +59,7 @@ import {
   CardGridSkeleton,
 } from '../common/DashboardUI';
 import { cn } from '../../lib/utils';
+import { isEmployeeActiveInOrg } from '../../data/orgUnits';
 
 interface OverviewProps {
   stats: {
@@ -67,6 +68,8 @@ interface OverviewProps {
     taskForce: number;
     subcontract: number;
     retirement: number;
+    mutasiKeluar?: number;
+    totalRegistered?: number;
   };
   employees: Employee[];
   loading?: boolean;
@@ -115,7 +118,8 @@ const Overview: React.FC<OverviewProps> = ({
     let retiringNext12Months = 0;
     const retiringEmployees: { emp: Employee; dateStr: string; days: number }[] = [];
 
-    employees.forEach((emp) => {
+    const activeEmployees = employees.filter(isEmployeeActiveInOrg);
+    activeEmployees.forEach((emp) => {
       if (emp.tanggalPensiunNormal) {
         try {
           const retDate = parseISO(emp.tanggalPensiunNormal);
@@ -479,9 +483,13 @@ const Overview: React.FC<OverviewProps> = ({
         </p>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
           <MetricCard
-            title="Total Pegawai"
+            title="Total Pegawai Aktif"
             value={stats.total}
-            subtitle="Terdaftar aktif di SIMAP"
+            subtitle={
+              (stats.mutasiKeluar || 0) + stats.retirement > 0
+                ? `${stats.mutasiKeluar || 0} keluar · ${stats.retirement} pensiun`
+                : 'Terdaftar aktif di SIMAP'
+            }
             icon={Users}
             accent="blue"
             onClick={() => setActiveTab('employees')}
@@ -489,7 +497,7 @@ const Overview: React.FC<OverviewProps> = ({
           <MetricCard
             title="Pegawai Organik"
             value={stats.organic}
-            subtitle={stats.total > 0 ? `${Math.round((stats.organic / stats.total) * 100)}% dari total` : '0%'}
+            subtitle={stats.total > 0 ? `${Math.round((stats.organic / stats.total) * 100)}% dari total aktif` : '0%'}
             icon={ShieldCheck}
             accent="cyan"
           />
@@ -516,7 +524,7 @@ const Overview: React.FC<OverviewProps> = ({
           <MetricCard
             title="Pensiun <= 12 Bulan"
             value={sdmComputed.retiringNext12Months}
-            subtitle={`${sdmComputed.retiringThisYear} pada tahun ${sdmComputed.currentYear}`}
+            subtitle={`${sdmComputed.retiringThisYear} thn ${sdmComputed.currentYear} · ${stats.retirement} sudah pensiun`}
             icon={Clock}
             accent={sdmComputed.retiringNext12Months > 0 ? 'amber' : 'emerald'}
           />

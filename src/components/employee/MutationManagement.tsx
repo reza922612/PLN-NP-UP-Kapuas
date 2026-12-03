@@ -351,8 +351,8 @@ const MutationManagement: React.FC<MutationManagementProps> = ({
         </div>
       )}
 
-      {/* 7 Monitoring KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3.5">
+      {/* 8 Monitoring KPI Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3.5">
         <MetricCard
           title="Mutasi Internal"
           value={mutationStats.totalInternal}
@@ -366,6 +366,13 @@ const MutationManagement: React.FC<MutationManagementProps> = ({
           subtitle={`${mutationStats.eksternalMasuk} Masuk · ${mutationStats.eksternalKeluar} Keluar`}
           icon={Building2}
           accent="cyan"
+        />
+        <MetricCard
+          title="Pensiun"
+          value={mutationStats.totalPensiun}
+          subtitle="Purna tugas tercatat"
+          icon={History}
+          accent="red"
         />
         <MetricCard
           title="Mutasi Antarunit"
@@ -408,7 +415,7 @@ const MutationManagement: React.FC<MutationManagementProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <SectionCard
           title="Tren Mutasi per Tahun"
-          subtitle="Perbandingan Internal vs Eksternal"
+          subtitle="Perbandingan Internal, Eksternal & Pensiun"
           icon={Calendar}
         >
           {mutationStats.byYear.length > 0 ? (
@@ -422,6 +429,7 @@ const MutationManagement: React.FC<MutationManagementProps> = ({
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                   <Bar dataKey="internal" name="Internal" fill="#0072BC" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="eksternal" name="Eksternal" fill="#72C8F1" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="pensiun" name="Pensiun" fill="#E11D48" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -513,6 +521,7 @@ const MutationManagement: React.FC<MutationManagementProps> = ({
                 <option value="All">Semua Jenis</option>
                 <option value="Internal">Internal</option>
                 <option value="Eksternal">Eksternal</option>
+                <option value="Pensiun">Pensiun / Purna Tugas</option>
               </select>
 
               <select
@@ -701,7 +710,9 @@ const MutationManagement: React.FC<MutationManagementProps> = ({
                         <span
                           className={cn(
                             'inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide',
-                            m.jenisMutasi === 'Internal'
+                            m.jenisMutasi === 'Pensiun'
+                              ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                              : m.jenisMutasi === 'Internal'
                               ? 'bg-[#EAF6FC] dark:bg-[#0072BC]/25 text-[#0072BC] dark:text-[#72C8F1]'
                               : m.arahMutasi === 'Keluar'
                               ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'

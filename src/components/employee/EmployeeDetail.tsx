@@ -40,6 +40,7 @@ import DocumentScannerModal from './DocumentScannerModal';
 import MutationFormModal from './MutationFormModal';
 import { useMutations } from '../../hooks/useMutations';
 import { MUTATION_STATUS_META, inferMutationTypeBadge } from '../../data/mutationConstants';
+import { resolveEmployeeLifecycleStatus } from '../../data/orgUnits';
 
 interface EmployeeDetailProps {
   employee: Employee;
@@ -68,6 +69,7 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
   const qrCanvasRef = useRef<HTMLDivElement>(null);
 
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
+  const lifecycleStatus = resolveEmployeeLifecycleStatus(employee);
   const { mutations: employeeMutations, submitMutation } = useMutations({
     enabled: Boolean(employee.id),
     employeeIdFilter: employee.id,
@@ -184,9 +186,14 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
               >
                 {employee.status}
               </span>
-              {employee.placementStatus === 'Mutasi Keluar' && (
+              {lifecycleStatus === 'Mutasi Keluar' && (
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                   Mutasi Keluar
+                </span>
+              )}
+              {lifecycleStatus === 'Pensiun' && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
+                  Pensiun / Purna Tugas
                 </span>
               )}
             </div>
@@ -454,7 +461,9 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
                       <InfoItem
                         label="Status Penempatan"
                         value={
-                          employee.placementStatus === 'Mutasi Keluar'
+                          lifecycleStatus === 'Pensiun'
+                            ? 'Pensiun / Purna Tugas'
+                            : lifecycleStatus === 'Mutasi Keluar'
                             ? `Mutasi Keluar${employee.externalEntity ? ` (${employee.externalEntity})` : ''}`
                             : 'Aktif Bertugas'
                         }

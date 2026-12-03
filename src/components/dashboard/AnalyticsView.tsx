@@ -41,6 +41,7 @@ import {
   CardGridSkeleton,
 } from '../common/DashboardUI';
 import { cn } from '../../lib/utils';
+import { isEmployeeActiveInOrg } from '../../data/orgUnits';
 
 interface AnalyticsViewProps {
   employees: Employee[];
@@ -78,8 +79,13 @@ const AnalyticsView: React.FC<AnalyticsViewProps> = ({ employees, loading }) => 
     return Array.from(years).sort((a, b) => Number(b) - Number(a));
   }, [employees]);
 
+  const activeEmployees = useMemo(
+    () => employees.filter(isEmployeeActiveInOrg),
+    [employees]
+  );
+
   const filteredEmployees = useMemo(() => {
-    return employees.filter((e) => {
+    return activeEmployees.filter((e) => {
       const matchUnit =
         selectedUnit === 'ALL' ||
         e.unitPelaksana === selectedUnit ||
@@ -90,7 +96,7 @@ const AnalyticsView: React.FC<AnalyticsViewProps> = ({ employees, loading }) => 
         e.tanggalPengangkatan?.startsWith(selectedPeriod);
       return matchUnit && matchPeriod;
     });
-  }, [employees, selectedUnit, selectedPeriod]);
+  }, [activeEmployees, selectedUnit, selectedPeriod]);
 
   const filteredUnits = useMemo(() => {
     if (selectedUnit === 'ALL') return units;

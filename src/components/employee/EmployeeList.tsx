@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Employee } from '../../types';
+import { Employee, ExternalMutationDirection, MutationType } from '../../types';
 import {
   Search,
   Filter,
@@ -19,6 +19,12 @@ import {
   Building2,
   Upload,
   ArrowLeftRight,
+  UserCheck,
+  UserPlus,
+  UserMinus,
+  Clock,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 import { formatDate, calculateAge, calculateTenure, cn } from '../../lib/utils';
 import { StoredImage } from '../common/StoredFileUI';
@@ -33,11 +39,19 @@ import {
   ConfirmDialog,
 } from '../common/DashboardUI';
 import EmployeeCsvImportModal from './EmployeeCsvImportModal';
+import MutationFormModal from './MutationFormModal';
 import {
   CsvEmployeeImportRow,
   CsvImportProgress,
   CsvImportResult,
 } from '../../hooks/useEmployees';
+import { SubmitMutationInput } from '../../hooks/useMutations';
+import {
+  ORG_UNITS,
+  computeEmployeeHeadcountSummary,
+  resolveEmployeeLifecycleStatus,
+} from '../../data/orgUnits';
+import { mapUnitPelaksanaToSppdUnit } from '../../data/sppdConstants';
 
 interface EmployeeListProps {
   employees: Employee[];
@@ -51,6 +65,15 @@ interface EmployeeListProps {
     onProgress?: (progress: CsvImportProgress) => void
   ) => Promise<CsvImportResult>;
   onOpenMutations?: () => void;
+  mutationStats?: {
+    totalInternal: number;
+    totalEksternal: number;
+    eksternalMasuk: number;
+    eksternalKeluar: number;
+    totalPensiun: number;
+  };
+  onSubmitMutation?: (input: SubmitMutationInput) => Promise<string>;
+  canManageMutations?: boolean;
 }
 
 type SortField = 'fullName' | 'nip' | 'jabatanLengkap' | 'status' | 'tanggalPengangkatan';
@@ -64,23 +87,42 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
   canDelete,
   onCsvImport,
   onOpenMutations,
+  mutationStats,
+  onSubmitMutation,
+  canManageMutations = false,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('All');
   const [filterUnit, setFilterUnit] = useState('All');
-  const [filterPlacement, setFilterPlacement] = useState('All');
+  const [filterPlacement, setFilterPlacement] = useState<'Aktif' | 'Mutasi Keluar' | 'Pensiun' | 'All'>('Aktif');
   const [sortField, setSortField] = useState<SortField>('fullName');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const [confirmDeleteEmp, setConfirmDeleteEmp] = useState<Employee | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [mutationModal, setMutationModal] = useState<{
+    open: boolean;
+    employee: Employee | null;
+    jenis: MutationType;
+    arah: ExternalMutationDirection;
+  }>({ open: false, employee: null, jenis: 'Internal', arah: 'Masuk' });
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const itemsPerPage = 10;
 
+  const headcount = useMemo(
+    () => computeEmployeeHeadcountSummary(employees),
+    [employees]
+  );
+
+  const canonicalUnitSet = useMemo(() => new Set<string>(ORG_UNITS.map((u) => u.id)), []);
+
   const unitOptions = useMemo(() => {
-    const set = new Set<string>();
-    employees.forEach((e) => e.unitPelaksana && set.add(e.unitPelaksana));
-    return Array.from(set).sort();
+    const set = new Set<string>(ORG_UNITS.map((u) => u.id));
+    employees.forEach((e) => {
+      if (e.unitPelaksana) set.add(mapUnitPelaksanaToSppdUnit(e.unitPelaksana));
+    });
+    return Array.from(set);
   }, [employees]);
 
   const filteredAndSorted = useMemo(() => {
@@ -93,9 +135,13 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
         emp.jabatanLengkap?.toLowerCase().includes(q) ||
         emp.unitPelaksana?.toLowerCase().includes(q);
       const matchesStatus = filterStatus === 'All' || emp.status === filterStatus;
-      const matchesUnit = filterUnit === 'All' || emp.unitPelaksana === filterUnit;
-      const placementVal = emp.placementStatus || 'Aktif';
-      const matchesPlacement = filterPlacement === 'All' || placementVal === filterPlacement;
+      const matchesUnit =
+        filterUnit === 'All' ||
+        (canonicalUnitSet.has(filterUnit)
+          ? mapUnitPelaksanaToSppdUnit(emp.unitPelaksana) === filterUnit
+          : emp.unitPelaksana === filterUnit);
+      const lifecycleVal = resolveEmployeeLifecycleStatus(emp);
+      const matchesPlacement = filterPlacement === 'All' || lifecycleVal === filterPlacement;
       return matchesSearch && matchesStatus && matchesUnit && matchesPlacement;
     });
 
@@ -105,7 +151,16 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
       const cmp = valA.localeCompare(valB);
       return sortDir === 'asc' ? cmp : -cmp;
     });
-  }, [employees, searchTerm, filterStatus, filterUnit, filterPlacement, sortField, sortDir]);
+  }, [
+    employees,
+    searchTerm,
+    filterStatus,
+    filterUnit,
+    filterPlacement,
+    sortField,
+    sortDir,
+    canonicalUnitSet,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / itemsPerPage));
   const safePage = Math.min(currentPage, totalPages);
@@ -210,11 +265,32 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
     <div className="space-y-6 pb-16">
       <PageHeader
         title="Direktori Data Pegawai"
-        subtitle="Pengelolaan data kepegawaian, filter status & unit, pengurutan kolom, serta ekspor pelaporan"
+        subtitle="Jumlah pegawai aktif terkini tersinkron otomatis terhadap mutasi internal, eksternal, masuk, keluar, dan pensiun"
         icon={Users}
-        badge={`${filteredAndSorted.length} Pegawai`}
+        badge={
+          filterPlacement === 'Aktif'
+            ? `${headcount.activeTotal} Pegawai Aktif Terkini`
+            : `${filteredAndSorted.length} dari ${headcount.totalRegistered} Arsip Pegawai`
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canManageMutations && onSubmitMutation && (
+              <button
+                type="button"
+                onClick={() =>
+                  setMutationModal({
+                    open: true,
+                    employee: null,
+                    jenis: 'Internal',
+                    arah: 'Masuk',
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-[#0072BC] to-[#173B65] text-white rounded-xl text-xs font-bold hover:brightness-110 transition-all shadow-xs"
+              >
+                <ArrowLeftRight size={14} className="text-[#F9D423]" />
+                Catat Mutasi / Pensiun
+              </button>
+            )}
             {onOpenMutations && (
               <button
                 type="button"
@@ -222,7 +298,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#173B65] text-white rounded-xl text-xs font-bold hover:bg-[#0072BC] transition-colors shadow-xs"
               >
                 <ArrowLeftRight size={14} className="text-[#F9D423]" />
-                Mutasi Unit &amp; Jabatan
+                Riwayat Mutasi
               </button>
             )}
             {onCsvImport && (
@@ -273,6 +349,214 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
           </div>
         }
       />
+
+      {toastMsg && (
+        <div
+          role="status"
+          className="p-4 rounded-2xl border bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-3 text-xs font-bold"
+        >
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 size={16} className="shrink-0" />
+            <span>{toastMsg}</span>
+          </div>
+          <button type="button" onClick={() => setToastMsg(null)}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Real-time Headcount & Movement Summary */}
+      <div className="corporate-card p-4 sm:p-5 space-y-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setFilterPlacement('Aktif');
+              setFilterUnit('All');
+              setCurrentPage(1);
+            }}
+            className={cn(
+              'text-left p-3.5 rounded-xl border transition-all',
+              filterPlacement === 'Aktif'
+                ? 'bg-[#EAF6FC]/85 dark:bg-[#0072BC]/20 border-[#0072BC] dark:border-[#72C8F1] ring-1 ring-[#0072BC]/30'
+                : 'bg-[#F8FBFD] dark:bg-[#0B172A]/70 border-slate-200/80 dark:border-slate-800 hover:border-[#0072BC]'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Pegawai Aktif Terkini
+              </span>
+              <UserCheck size={14} className="text-[#0072BC] dark:text-[#72C8F1] shrink-0" />
+            </div>
+            <p className="text-xl font-extrabold text-[#173B65] dark:text-white mt-1 tabular-nums">
+              {headcount.activeTotal}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+              Org {headcount.organic} · TK {headcount.taskForce} · TAD {headcount.subcontract}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenMutations?.()}
+            className="text-left p-3.5 rounded-xl border bg-[#F8FBFD] dark:bg-[#0B172A]/70 border-slate-200/80 dark:border-slate-800 hover:border-[#0072BC] transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Mutasi Internal
+              </span>
+              <ArrowLeftRight size={14} className="text-[#0072BC] dark:text-[#72C8F1] shrink-0" />
+            </div>
+            <p className="text-xl font-extrabold text-[#173B65] dark:text-white mt-1 tabular-nums">
+              {mutationStats?.totalInternal ?? 0}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+              Antarunit, bidang &amp; jabatan
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterPlacement('Aktif');
+              setCurrentPage(1);
+            }}
+            className="text-left p-3.5 rounded-xl border bg-[#F8FBFD] dark:bg-[#0B172A]/70 border-slate-200/80 dark:border-slate-800 hover:border-emerald-500 transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Mutasi Masuk
+              </span>
+              <UserPlus size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+            </div>
+            <p className="text-xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1 tabular-nums">
+              {mutationStats?.eksternalMasuk ?? 0}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+              Penambahan pegawai masuk
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenMutations?.()}
+            className="text-left p-3.5 rounded-xl border bg-[#F8FBFD] dark:bg-[#0B172A]/70 border-slate-200/80 dark:border-slate-800 hover:border-cyan-500 transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Mutasi Eksternal
+              </span>
+              <Building2 size={14} className="text-cyan-600 dark:text-cyan-400 shrink-0" />
+            </div>
+            <p className="text-xl font-extrabold text-[#173B65] dark:text-white mt-1 tabular-nums">
+              {mutationStats?.totalEksternal ?? 0}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+              {mutationStats?.eksternalMasuk ?? 0} Masuk · {mutationStats?.eksternalKeluar ?? 0} Keluar
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterPlacement('Mutasi Keluar');
+              setCurrentPage(1);
+            }}
+            className={cn(
+              'text-left p-3.5 rounded-xl border transition-all',
+              filterPlacement === 'Mutasi Keluar'
+                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-500 ring-1 ring-amber-400/40'
+                : 'bg-[#F8FBFD] dark:bg-[#0B172A]/70 border-slate-200/80 dark:border-slate-800 hover:border-amber-500'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Mutasi Keluar
+              </span>
+              <UserMinus size={14} className="text-amber-600 dark:text-amber-400 shrink-0" />
+            </div>
+            <p className="text-xl font-extrabold text-amber-700 dark:text-amber-400 mt-1 tabular-nums">
+              {headcount.mutasiKeluarCount}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+              Keluar · tidak dihitung aktif
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFilterPlacement('Pensiun');
+              setCurrentPage(1);
+            }}
+            className={cn(
+              'text-left p-3.5 rounded-xl border transition-all',
+              filterPlacement === 'Pensiun'
+                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-500 ring-1 ring-rose-400/40'
+                : 'bg-[#F8FBFD] dark:bg-[#0B172A]/70 border-slate-200/80 dark:border-slate-800 hover:border-rose-500'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Pensiun
+              </span>
+              <Clock size={14} className="text-rose-600 dark:text-rose-400 shrink-0" />
+            </div>
+            <p className="text-xl font-extrabold text-rose-700 dark:text-rose-400 mt-1 tabular-nums">
+              {headcount.pensiunCount}
+            </p>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5 truncate">
+              Purna tugas · arsip tersimpan
+            </p>
+          </button>
+        </div>
+
+        {/* Unit Active Breakdown Chips */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">
+            Aktif per Unit:
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setFilterUnit('All');
+              setFilterPlacement('Aktif');
+              setCurrentPage(1);
+            }}
+            className={cn(
+              'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors',
+              filterUnit === 'All' && filterPlacement === 'Aktif'
+                ? 'bg-[#0072BC] text-white border-[#0072BC]'
+                : 'bg-[#F4F8FB] dark:bg-slate-800/80 text-[#173B65] dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#0072BC]'
+            )}
+          >
+            Semua Unit ({headcount.activeTotal})
+          </button>
+          {ORG_UNITS.map((unit) => {
+            const count = headcount.byUnit[unit.id] || 0;
+            const active = filterUnit === unit.id && filterPlacement === 'Aktif';
+            return (
+              <button
+                key={unit.id}
+                type="button"
+                onClick={() => {
+                  setFilterUnit(unit.id);
+                  setFilterPlacement('Aktif');
+                  setCurrentPage(1);
+                }}
+                className={cn(
+                  'px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors tabular-nums',
+                  active
+                    ? 'bg-[#0072BC] text-white border-[#0072BC]'
+                    : 'bg-[#F4F8FB] dark:bg-slate-800/80 text-[#173B65] dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#0072BC]'
+                )}
+              >
+                {unit.shortName}: {count}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="corporate-card overflow-hidden">
         {/* Toolbar */}
@@ -333,14 +617,15 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
               <select
                 value={filterPlacement}
                 onChange={(e) => {
-                  setFilterPlacement(e.target.value);
+                  setFilterPlacement(e.target.value as 'Aktif' | 'Mutasi Keluar' | 'Pensiun' | 'All');
                   setCurrentPage(1);
                 }}
                 className="bg-transparent text-xs font-bold text-[#173B65] dark:text-slate-200 outline-none"
               >
-                <option value="All" className="dark:bg-slate-900">Semua Penempatan</option>
                 <option value="Aktif" className="dark:bg-slate-900">Aktif Bertugas</option>
                 <option value="Mutasi Keluar" className="dark:bg-slate-900">Mutasi Keluar</option>
+                <option value="Pensiun" className="dark:bg-slate-900">Pensiun / Purna Tugas</option>
+                <option value="All" className="dark:bg-slate-900">Semua Penempatan (Termasuk Arsip)</option>
               </select>
             </div>
           </div>
@@ -416,6 +701,7 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
                     .map((n) => n[0])
                     .join('')
                     .toUpperCase();
+                  const lifecycleStatus = resolveEmployeeLifecycleStatus(emp);
                   return (
                     <tr
                       key={emp.id}
@@ -471,9 +757,14 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
                             >
                               {emp.status}
                             </span>
-                            {emp.placementStatus === 'Mutasi Keluar' && (
+                            {lifecycleStatus === 'Mutasi Keluar' && (
                               <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                                 Mutasi Keluar
+                              </span>
+                            )}
+                            {lifecycleStatus === 'Pensiun' && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
+                                Pensiun
                               </span>
                             )}
                           </div>
@@ -496,6 +787,23 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
                             <Eye size={13} />
                             Detail
                           </button>
+                          {canManageMutations && onSubmitMutation && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMutationModal({
+                                  open: true,
+                                  employee: emp,
+                                  jenis: 'Internal',
+                                  arah: 'Masuk',
+                                })
+                              }
+                              title="Catat Mutasi / Pensiun"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-[#0072BC] dark:hover:text-[#72C8F1] hover:bg-[#EAF6FC] dark:hover:bg-slate-800 transition-colors"
+                            >
+                              <ArrowLeftRight size={14} />
+                            </button>
+                          )}
                           {onEdit && (
                             <button
                               type="button"
@@ -601,6 +909,22 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
           onClose={() => setCsvImportOpen(false)}
           employees={employees}
           onImport={onCsvImport}
+        />
+      )}
+
+      {canManageMutations && onSubmitMutation && (
+        <MutationFormModal
+          open={mutationModal.open}
+          onClose={() => setMutationModal((prev) => ({ ...prev, open: false }))}
+          employees={employees}
+          defaultEmployee={mutationModal.employee}
+          defaultJenisMutasi={mutationModal.jenis}
+          defaultArahMutasi={mutationModal.arah}
+          onSubmit={onSubmitMutation}
+          onSuccess={(msg) => {
+            setToastMsg(msg);
+            setTimeout(() => setToastMsg(null), 5000);
+          }}
         />
       )}
     </div>

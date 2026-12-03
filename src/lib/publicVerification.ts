@@ -1,6 +1,7 @@
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { Employee } from '../types';
+import { isEmployeeActiveInOrg } from '../data/orgUnits';
 
 const clamp = (val: string | undefined | null, max: number, fallback = ''): string => {
   const trimmed = (val || '').trim();
@@ -11,6 +12,7 @@ const clamp = (val: string | undefined | null, max: number, fallback = ''): stri
 export async function syncPublicVerification(employeeId: string, employee: Partial<Employee>): Promise<void> {
   if (!employeeId || !employee.fullName || !employee.nip) return;
 
+  const isActive = isEmployeeActiveInOrg(employee as Employee);
   const payload = {
     employeeId: clamp(employeeId, 128),
     fullName: clamp(employee.fullName, 256, 'Pegawai'),
@@ -21,7 +23,7 @@ export async function syncPublicVerification(employeeId: string, employee: Parti
     status: employee.status || 'Pegawai Organik',
     perusahaan: clamp(employee.perusahaan, 256, 'PT PLN Nusantara Power'),
     photoUrl: employee.photoUrl ? clamp(employee.photoUrl, 1024) : null,
-    verifiedStatus: (employee.placementStatus === 'Mutasi Keluar' ? 'INACTIVE' : 'ACTIVE') as
+    verifiedStatus: (isActive ? 'ACTIVE' : 'INACTIVE') as
       | 'ACTIVE'
       | 'INACTIVE',
     updatedAt: serverTimestamp(),

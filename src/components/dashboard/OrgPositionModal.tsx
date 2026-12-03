@@ -22,6 +22,7 @@ import {
 import {
   getDescendantNodeIds,
   getSafeStoredPhotoUrl,
+  isEmployeeActiveInOrg,
   resolveEmployeeBidang,
   resolveEmployeeUnit,
 } from '../../data/orgUnits';
@@ -76,7 +77,7 @@ const OrgPositionModal: React.FC<OrgPositionModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
 
   const activeSimapEmployees = useMemo(
-    () => allEmployees.filter((e) => e.placementStatus !== 'Mutasi Keluar'),
+    () => allEmployees.filter(isEmployeeActiveInOrg),
     [allEmployees]
   );
 

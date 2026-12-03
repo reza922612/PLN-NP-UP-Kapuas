@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { useEmployees } from '../../hooks/useEmployees';
 import { FileCategory, uploadFileSmart } from '../../lib/fileStorage';
+import { resolveEmployeeLifecycleStatus } from '../../data/orgUnits';
 import { Employee } from '../../types';
 import {
   User,
@@ -111,6 +112,7 @@ const employeeSchema = z.object({
   noKPS: z.string().max(128, 'Nomor KPS maksimal 128 karakter').optional(),
   pendidikanTerakhir: z.string().min(1, 'Pendidikan terakhir wajib diisi'),
   status: z.enum(['Pegawai Organik', 'Pegawai Tugas Khusus', 'Tenaga Alih Daya']),
+  placementStatus: z.enum(['Aktif', 'Mutasi Keluar', 'Pensiun']).optional(),
   perusahaan: z.enum([
     'PT PLN Nusantara Power',
     'PT PLN (Persero)',
@@ -368,6 +370,7 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
     defaultValues: initialData
       ? ({
           ...initialData,
+          placementStatus: initialData.placementStatus || resolveEmployeeLifecycleStatus(initialData),
           atasanId: initialData.atasanId || '',
           atasanNama: initialData.atasanNama || '',
           atasanJabatan: initialData.atasanJabatan || '',
@@ -400,6 +403,7 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
           noKPS: '',
           jenisKelamin: 'Laki-laki',
           status: 'Pegawai Organik',
+          placementStatus: 'Aktif',
           perusahaan: 'PT PLN Nusantara Power',
           masaJabatan: '',
           familyMembers: [],
@@ -757,8 +761,26 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
         ? data.atasanJabatan?.trim() || ''
         : '';
 
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+        now.getDate()
+      ).padStart(2, '0')}`;
+      const resolvedPlacementStatus = data.placementStatus || 'Aktif';
+      let resolvedTanggalBerakhir = (data.tanggalBerakhirBekerja || '').trim();
+      if (resolvedPlacementStatus === 'Pensiun' && !resolvedTanggalBerakhir) {
+        resolvedTanggalBerakhir = todayIso;
+      } else if (
+        resolvedPlacementStatus === 'Aktif' &&
+        resolvedTanggalBerakhir &&
+        resolvedTanggalBerakhir <= todayIso
+      ) {
+        resolvedTanggalBerakhir = '';
+      }
+
       const payload = {
         ...data,
+        placementStatus: resolvedPlacementStatus,
+        tanggalBerakhirBekerja: resolvedTanggalBerakhir,
         noKPS: data.noKPS?.trim() || '',
         atasanId: resolvedAtasanId,
         atasanNama: resolvedAtasanNama,
@@ -1001,6 +1023,18 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
                 { label: 'Pegawai Organik', value: 'Pegawai Organik' },
                 { label: 'Pegawai Tugas Khusus', value: 'Pegawai Tugas Khusus' },
                 { label: 'Tenaga Alih Daya', value: 'Tenaga Alih Daya' },
+              ]}
+            />
+            <InputField
+              label="Status Penempatan / Keaktifan"
+              name="placementStatus"
+              register={register}
+              disabled={isProfileEdit}
+              helper="Mempengaruhi jumlah pegawai aktif terkini di Data Pegawai"
+              options={[
+                { label: 'Aktif Bertugas', value: 'Aktif' },
+                { label: 'Mutasi Keluar', value: 'Mutasi Keluar' },
+                { label: 'Pensiun / Purna Tugas', value: 'Pensiun' },
               ]}
             />
             <InputField

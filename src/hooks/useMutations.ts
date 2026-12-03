@@ -45,6 +45,7 @@ export interface SubmitMutationInput {
   tanggalSk: string;
   alasanMutasi: string;
   dokumenFile?: File | null;
+  autoApproveAndApply?: boolean;
 }
 
 export interface CorrectMutationInput {
@@ -197,12 +198,14 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
 
           let txOutcome: 'applied' | 'scheduled' = 'scheduled';
           if (isDue) {
+            const isRetirement = freshMut.jenisMutasi === 'Pensiun';
             const isOutboundExternal =
               freshMut.jenisMutasi === 'Eksternal' && freshMut.arahMutasi === 'Keluar';
             const jabatanBerubah =
-              freshMut.kategoriMutasi === 'Mutasi Jabatan' ||
-              freshMut.kategoriMutasi === 'Mutasi Unit dan Jabatan' ||
-              freshMut.jabatanBaru !== freshEmp.jabatanLengkap;
+              !isRetirement &&
+              (freshMut.kategoriMutasi === 'Mutasi Jabatan' ||
+                freshMut.kategoriMutasi === 'Mutasi Unit dan Jabatan' ||
+                freshMut.jabatanBaru !== freshEmp.jabatanLengkap);
 
             const empUpdate: Record<string, any> = {
               jabatanLengkap: clamp(freshMut.jabatanBaru, 256, freshEmp.jabatanLengkap),
@@ -210,7 +213,11 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
               subUnit: clamp(freshMut.bidangBaru, 256, freshEmp.subUnit || freshMut.bidangBaru),
               unitPelaksana: clamp(freshMut.unitKerjaBaru, 256, freshEmp.unitPelaksana),
               status: freshMut.statusKepegawaianBaru || freshEmp.status,
-              placementStatus: isOutboundExternal ? 'Mutasi Keluar' : 'Aktif',
+              placementStatus: isRetirement
+                ? 'Pensiun'
+                : isOutboundExternal
+                ? 'Mutasi Keluar'
+                : 'Aktif',
               externalEntity:
                 freshMut.jenisMutasi === 'Eksternal'
                   ? clamp(freshMut.entitasEksternal, 256) || null
@@ -220,6 +227,16 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
               lastMutationSkNumber: freshMut.nomorSk,
               updatedAt: serverTimestamp(),
             };
+
+            if (isRetirement) {
+              empUpdate.tanggalBerakhirBekerja = freshMut.effectiveDate;
+            } else if (
+              !isOutboundExternal &&
+              freshEmp.tanggalBerakhirBekerja &&
+              freshEmp.tanggalBerakhirBekerja <= todayStr
+            ) {
+              empUpdate.tanggalBerakhirBekerja = '';
+            }
 
             if (jabatanBerubah) {
               empUpdate.tanggalMulaiJabatan = freshMut.effectiveDate;
@@ -434,13 +451,30 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
           description: `Pengajuan ${input.kategoriMutasi} (${input.jenisMutasi}) diajukan oleh ${payload.createdByName} dengan SK ${payload.nomorSk} — Menunggu Persetujuan.`,
         });
 
+        if (input.autoApproveAndApply && isAdminUser) {
+          await applyMutationInTransaction(
+            {
+              ...(payload as any),
+              id: docRef.id,
+              createdAt: null,
+              updatedAt: null,
+            } as EmployeeMutation,
+            {
+              approvedByUid: currentUser.uid,
+              approvedByName: payload.createdByName,
+              approvedAt: new Date().toISOString(),
+              approvalNotes: 'Diterapkan otomatis saat pengajuan oleh Admin SDM.',
+            }
+          );
+        }
+
         return docRef.id;
       } catch (error) {
         handleFirestoreError(error, OperationType.CREATE, 'employee_mutations');
         throw error;
       }
     },
-    [isAdminUser, profile?.displayName]
+    [isAdminUser, profile?.displayName, applyMutationInTransaction]
   );
 
   const approveOrRejectMutation = useCallback(
@@ -604,15 +638,20 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
           freshEmp &&
           (!freshEmp.lastMutationId || freshEmp.lastMutationId === freshMut.mutationId)
         ) {
+          const isRetirement = freshMut.jenisMutasi === 'Pensiun';
           const isOutboundExternal =
             freshMut.jenisMutasi === 'Eksternal' && freshMut.arahMutasi === 'Keluar';
-          tx.update(empRef, {
+          const empCorrectionPatch: Record<string, any> = {
             jabatanLengkap: clamp(resolvedJabatanBaru, 256, freshEmp.jabatanLengkap),
             bidang: clamp(resolvedBidangBaru, 256),
             subUnit: clamp(resolvedBidangBaru, 256, freshEmp.subUnit || resolvedBidangBaru),
             unitPelaksana: clamp(resolvedUnitBaru, 256, freshEmp.unitPelaksana),
             status: updates.statusKepegawaianBaru,
-            placementStatus: isOutboundExternal ? 'Mutasi Keluar' : 'Aktif',
+            placementStatus: isRetirement
+              ? 'Pensiun'
+              : isOutboundExternal
+              ? 'Mutasi Keluar'
+              : 'Aktif',
             externalEntity:
               freshMut.jenisMutasi === 'Eksternal'
                 ? clamp(updates.entitasEksternal, 256) || null
@@ -623,7 +662,11 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
             lastMutationDate: clamp(updates.effectiveDate, 32),
             lastMutationSkNumber: clamp(updates.nomorSk, 128),
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (isRetirement) {
+            empCorrectionPatch.tanggalBerakhirBekerja = clamp(updates.effectiveDate, 32);
+          }
+          tx.update(empRef, empCorrectionPatch);
           employeeWasUpdated = true;
         }
       });
@@ -658,6 +701,7 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
 
     const totalInternal = nonRejected.filter((m) => m.jenisMutasi === 'Internal').length;
     const totalEksternal = nonRejected.filter((m) => m.jenisMutasi === 'Eksternal').length;
+    const totalPensiun = nonRejected.filter((m) => m.jenisMutasi === 'Pensiun').length;
     const eksternalMasuk = nonRejected.filter(
       (m) => m.jenisMutasi === 'Eksternal' && m.arahMutasi === 'Masuk'
     ).length;
@@ -691,13 +735,14 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
     ).length;
 
     // Breakdown by Year
-    const yearMap: Record<string, { year: string; internal: number; eksternal: number; total: number }> = {};
+    const yearMap: Record<string, { year: string; internal: number; eksternal: number; pensiun: number; total: number }> = {};
     nonRejected.forEach((m) => {
       const y = (m.effectiveDate || '').slice(0, 4) || currentYear;
       if (!yearMap[y]) {
-        yearMap[y] = { year: y, internal: 0, eksternal: 0, total: 0 };
+        yearMap[y] = { year: y, internal: 0, eksternal: 0, pensiun: 0, total: 0 };
       }
       if (m.jenisMutasi === 'Internal') yearMap[y].internal += 1;
+      else if (m.jenisMutasi === 'Pensiun') yearMap[y].pensiun += 1;
       else yearMap[y].eksternal += 1;
       yearMap[y].total += 1;
     });
@@ -737,6 +782,7 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
       totalRecords: mutations.length,
       totalInternal,
       totalEksternal,
+      totalPensiun,
       eksternalMasuk,
       eksternalKeluar,
       antarUnit,

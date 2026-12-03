@@ -191,7 +191,7 @@ service cloud.firestore {
              (!('atasanNama' in data) || data.atasanNama == null || (data.atasanNama is string && data.atasanNama.size() <= 256)) &&
              (!('atasanJabatan' in data) || data.atasanJabatan == null || (data.atasanJabatan is string && data.atasanJabatan.size() <= 256)) &&
               (!('noKPS' in data) || data.noKPS == null || (data.noKPS is string && data.noKPS.size() <= 128)) &&
-              (!('placementStatus' in data) || data.placementStatus == null || data.placementStatus in ['Aktif', 'Mutasi Keluar']) &&
+              (!('placementStatus' in data) || data.placementStatus == null || data.placementStatus in ['Aktif', 'Mutasi Keluar', 'Pensiun']) &&
               (!('bidang' in data) || data.bidang == null || (data.bidang is string && data.bidang.size() <= 256)) &&
               (!('externalEntity' in data) || data.externalEntity == null || (data.externalEntity is string && data.externalEntity.size() <= 256)) &&
               (!('lastMutationId' in data) || data.lastMutationId == null || (data.lastMutationId is string && data.lastMutationId.size() <= 128)) &&
@@ -1382,10 +1382,10 @@ service cloud.firestore {
              data.employeeId is string && data.employeeId.size() > 0 && data.employeeId.size() <= 128 &&
              data.employeeNip is string && data.employeeNip.size() > 0 && data.employeeNip.size() <= 64 &&
              data.employeeName is string && data.employeeName.size() > 0 && data.employeeName.size() <= 256 &&
-             data.jenisMutasi in ['Internal', 'Eksternal'] &&
+             data.jenisMutasi in ['Internal', 'Eksternal', 'Pensiun'] &&
              (!('arahMutasi' in data) || data.arahMutasi == null || data.arahMutasi in ['Masuk', 'Keluar']) &&
              data.subJenisMutasi is string && data.subJenisMutasi.size() > 0 && data.subJenisMutasi.size() <= 200 &&
-             data.kategoriMutasi in ['Mutasi Unit', 'Mutasi Jabatan', 'Mutasi Unit dan Jabatan'] &&
+             data.kategoriMutasi in ['Mutasi Unit', 'Mutasi Jabatan', 'Mutasi Unit dan Jabatan', 'Pensiun / Purna Tugas'] &&
              data.jabatanSebelumnya is string && data.jabatanSebelumnya.size() <= 256 &&
              data.bidangSebelumnya is string && data.bidangSebelumnya.size() <= 256 &&
              data.unitKerjaSebelumnya is string && data.unitKerjaSebelumnya.size() <= 256 &&

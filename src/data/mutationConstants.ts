@@ -71,6 +71,12 @@ export const EXTERNAL_MUTATION_SUBTYPES: Record<ExternalMutationDirection, strin
   ],
 };
 
+export const RETIREMENT_MUTATION_SUBTYPES = [
+  'Pensiun Normal (Batas Usia Pensiun)',
+  'Pensiun Dini / Atas Permintaan Sendiri',
+  'Berakhir Masa Kerja / Kontrak',
+] as const;
+
 export const MUTATION_CATEGORY_OPTIONS: MutationCategory[] = [
   'Mutasi Unit',
   'Mutasi Jabatan',
@@ -129,6 +135,7 @@ export function inferMutationTypeBadge(
   jenis: MutationType,
   arah?: ExternalMutationDirection | null
 ): string {
+  if (jenis === 'Pensiun') return 'Pensiun / Purna Tugas';
   if (jenis === 'Internal') return 'Mutasi Internal';
   if (arah === 'Masuk') return 'Eksternal · Masuk';
   if (arah === 'Keluar') return 'Eksternal · Keluar';
