@@ -5,6 +5,8 @@ export type CertificationStatusType = 'active' | 'warning' | 'expired';
 
 export interface EvaluatedCertification {
   id: string;
+  rawCertId?: string;
+  certIndex: number;
   namaSertifikasi: string;
   tanggalPelaksanaan: string;
   masaBerlaku: string;
@@ -63,6 +65,8 @@ export function extractEvaluatedCertifications(
 
       list.push({
         id: cert.id || `${emp.id}-cert-${index}`,
+        rawCertId: cert.id || undefined,
+        certIndex: index,
         namaSertifikasi: cert.namaSertifikasi,
         tanggalPelaksanaan: cert.tanggalPelaksanaan,
         masaBerlaku: cert.masaBerlaku,

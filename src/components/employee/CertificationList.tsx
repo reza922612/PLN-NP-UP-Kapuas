@@ -22,6 +22,7 @@ import {
   Loader2,
   AlertCircle,
   Trash2,
+  Edit3,
 } from 'lucide-react';
 import { useEmployees } from '../../hooks/useEmployees';
 import { useAuth } from '../../context/AuthContext';
@@ -33,9 +34,11 @@ import {
   EmptyState,
   TableSkeleton,
   CardGridSkeleton,
+  ConfirmDialog,
 } from '../common/DashboardUI';
 import {
   CertificationStatusType,
+  EvaluatedCertification,
   evaluateCertificationStatus,
   extractEvaluatedCertifications,
 } from '../../lib/certificationStatus';
@@ -60,8 +63,9 @@ const CertificationList: React.FC = () => {
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [reminderExpanded, setReminderExpanded] = useState(true);
 
-  // Input Data Sertifikasi Modal State
+  // Input / Edit Data Sertifikasi Modal State
   const [isInputModalOpen, setIsInputModalOpen] = useState(false);
+  const [editingCert, setEditingCert] = useState<EvaluatedCertification | null>(null);
   const [holderSearch, setHolderSearch] = useState('');
   const [formNamaSertifikasi, setFormNamaSertifikasi] = useState('');
   const [formEmployeeId, setFormEmployeeId] = useState('');
@@ -69,10 +73,17 @@ const CertificationList: React.FC = () => {
   const [formPelaksanaan, setFormPelaksanaan] = useState('');
   const [formMasaBerlaku, setFormMasaBerlaku] = useState('');
   const [formFile, setFormFile] = useState<File | null>(null);
+  const [existingCertUrl, setExistingCertUrl] = useState<string | null>(null);
+  const [removeExistingFile, setRemoveExistingFile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadProgressPct, setUploadProgressPct] = useState<number | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [toastSuccess, setToastSuccess] = useState<string | null>(null);
+  const [toastError, setToastError] = useState<string | null>(null);
+
+  // Delete Confirmation Modal State
+  const [deleteTarget, setDeleteTarget] = useState<EvaluatedCertification | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const sortedEmployees = useMemo(
     () =>
@@ -114,6 +125,7 @@ const CertificationList: React.FC = () => {
   }, [formMasaBerlaku]);
 
   const resetInputForm = () => {
+    setEditingCert(null);
     setHolderSearch('');
     setFormNamaSertifikasi('');
     setFormEmployeeId('');
@@ -121,12 +133,27 @@ const CertificationList: React.FC = () => {
     setFormPelaksanaan('');
     setFormMasaBerlaku('');
     setFormFile(null);
+    setExistingCertUrl(null);
+    setRemoveExistingFile(false);
     setUploadProgressPct(null);
     setFormError(null);
   };
 
   const openInputModal = () => {
     resetInputForm();
+    setIsInputModalOpen(true);
+  };
+
+  const openEditModal = (cert: EvaluatedCertification) => {
+    resetInputForm();
+    setEditingCert(cert);
+    setFormNamaSertifikasi(cert.namaSertifikasi || '');
+    setFormEmployeeId(cert.employeeId || '');
+    setFormUnit(cert.unit || '');
+    setFormPelaksanaan(cert.tanggalPelaksanaan || '');
+    setFormMasaBerlaku(cert.masaBerlaku || '');
+    setExistingCertUrl(cert.certificateUrl || null);
+    setRemoveExistingFile(false);
     setIsInputModalOpen(true);
   };
 
@@ -155,6 +182,21 @@ const CertificationList: React.FC = () => {
     }
     setFormError(null);
     setFormFile(picked);
+  };
+
+  const isMatchingCertItem = (
+    c: Certification,
+    idx: number,
+    target: EvaluatedCertification
+  ): boolean => {
+    if (target.rawCertId) {
+      return c.id === target.rawCertId;
+    }
+    return (
+      idx === target.certIndex &&
+      c.namaSertifikasi === target.namaSertifikasi &&
+      c.masaBerlaku === target.masaBerlaku
+    );
   };
 
   const handleSaveCertification = async (e: React.FormEvent) => {
@@ -186,7 +228,7 @@ const CertificationList: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      let certificateUrl: string | null = null;
+      let certificateUrl: string | null = removeExistingFile ? null : existingCertUrl || null;
       if (formFile) {
         setUploadProgressPct(0);
         certificateUrl = await uploadFileSmart({
@@ -199,33 +241,88 @@ const CertificationList: React.FC = () => {
         });
       }
 
-      const existingCerts = Array.isArray(selectedHolder.certifications)
-        ? selectedHolder.certifications.map((c) => ({
-            ...c,
-            certificateUrl: c.certificateUrl || null,
-          }))
-        : [];
+      const sanitizeCertList = (list?: Certification[]): Certification[] =>
+        Array.isArray(list)
+          ? list.map((c) => ({
+              ...c,
+              certificateUrl: c.certificateUrl || null,
+            }))
+          : [];
 
-      const newCert: Certification = {
-        id: `cert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        employeeId: selectedHolder.id,
-        namaSertifikasi: nama,
-        unit: unitValue,
-        tanggalPelaksanaan: formPelaksanaan,
-        masaBerlaku: formMasaBerlaku,
-        certificateUrl,
-      };
+      if (editingCert) {
+        const updatedCert: Certification = {
+          id:
+            editingCert.rawCertId ||
+            `cert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          employeeId: selectedHolder.id,
+          namaSertifikasi: nama,
+          unit: unitValue,
+          tanggalPelaksanaan: formPelaksanaan,
+          masaBerlaku: formMasaBerlaku,
+          certificateUrl,
+        };
 
-      await updateEmployee(selectedHolder.id, {
-        certifications: [...existingCerts, newCert],
-      });
+        if (editingCert.employeeId === selectedHolder.id) {
+          const existingCerts = sanitizeCertList(selectedHolder.certifications);
+          let matched = false;
+          const nextCerts = existingCerts.map((c, idx) => {
+            if (!matched && isMatchingCertItem(c, idx, editingCert)) {
+              matched = true;
+              return updatedCert;
+            }
+            return c;
+          });
+          if (!matched) {
+            nextCerts.push(updatedCert);
+          }
+          await updateEmployee(selectedHolder.id, {
+            certifications: nextCerts,
+          });
+        } else {
+          const oldHolder = employees.find((emp) => emp.id === editingCert.employeeId);
+          if (oldHolder?.id) {
+            const oldCerts = sanitizeCertList(oldHolder.certifications).filter(
+              (c, idx) => !isMatchingCertItem(c, idx, editingCert)
+            );
+            await updateEmployee(oldHolder.id, {
+              certifications: oldCerts,
+            });
+          }
+          const newHolderCerts = sanitizeCertList(selectedHolder.certifications);
+          await updateEmployee(selectedHolder.id, {
+            certifications: [...newHolderCerts, updatedCert],
+          });
+        }
 
-      setIsInputModalOpen(false);
-      resetInputForm();
-      setToastSuccess(
-        `Sertifikasi "${nama}" untuk ${selectedHolder.fullName} berhasil disimpan.`
-      );
-      setTimeout(() => setToastSuccess(null), 5000);
+        setIsInputModalOpen(false);
+        resetInputForm();
+        setToastSuccess(
+          `Sertifikasi "${nama}" untuk ${selectedHolder.fullName} berhasil diperbarui.`
+        );
+        setTimeout(() => setToastSuccess(null), 5000);
+      } else {
+        const existingCerts = sanitizeCertList(selectedHolder.certifications);
+        const newCert: Certification = {
+          id: `cert_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          employeeId: selectedHolder.id,
+          namaSertifikasi: nama,
+          unit: unitValue,
+          tanggalPelaksanaan: formPelaksanaan,
+          masaBerlaku: formMasaBerlaku,
+          certificateUrl,
+        };
+
+        await updateEmployee(selectedHolder.id, {
+          certifications: [...existingCerts, newCert],
+        });
+
+        setIsInputModalOpen(false);
+        resetInputForm();
+        setToastSuccess(
+          `Sertifikasi "${nama}" untuk ${selectedHolder.fullName} berhasil disimpan.`
+        );
+        setTimeout(() => setToastSuccess(null), 5000);
+      }
     } catch (err) {
       console.error('Error saving certification:', err);
       setFormError(
@@ -236,6 +333,55 @@ const CertificationList: React.FC = () => {
     } finally {
       setIsSubmitting(false);
       setUploadProgressPct(null);
+    }
+  };
+
+  const handleDeleteCertification = async () => {
+    if (!deleteTarget) return;
+    const holder = employees.find((emp) => emp.id === deleteTarget.employeeId);
+    if (!holder?.id) {
+      setDeleteTarget(null);
+      return;
+    }
+
+    setIsDeleting(true);
+    setToastError(null);
+    try {
+      const existingCerts = Array.isArray(holder.certifications)
+        ? holder.certifications.map((c) => ({
+            ...c,
+            certificateUrl: c.certificateUrl || null,
+          }))
+        : [];
+
+      let removed = false;
+      const nextCerts = existingCerts.filter((c, idx) => {
+        if (!removed && isMatchingCertItem(c, idx, deleteTarget)) {
+          removed = true;
+          return false;
+        }
+        return true;
+      });
+
+      await updateEmployee(holder.id, {
+        certifications: nextCerts,
+      });
+
+      setToastSuccess(
+        `Sertifikasi "${deleteTarget.namaSertifikasi}" milik ${deleteTarget.employeeName} berhasil dihapus.`
+      );
+      setTimeout(() => setToastSuccess(null), 5000);
+      setDeleteTarget(null);
+    } catch (err) {
+      console.error('Error deleting certification:', err);
+      setToastError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menghapus data sertifikasi. Pastikan Anda memiliki akses Admin.'
+      );
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -418,6 +564,23 @@ const CertificationList: React.FC = () => {
             onClick={() => setToastSuccess(null)}
             className="p-1 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/60"
             aria-label="Tutup notifikasi"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {toastError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs font-semibold shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle size={16} className="text-red-600 dark:text-red-400 shrink-0" />
+            <span>{toastError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastError(null)}
+            className="p-1 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/60"
+            aria-label="Tutup pesan error"
           >
             <X size={14} />
           </button>
@@ -625,7 +788,7 @@ const CertificationList: React.FC = () => {
 
         {loading ? (
           viewMode === 'table' ? (
-            <TableSkeleton rows={6} cols={5} />
+            <TableSkeleton rows={6} cols={canManage ? 8 : 7} />
           ) : (
             <div className="p-6">
               <CardGridSkeleton count={6} />
@@ -649,6 +812,7 @@ const CertificationList: React.FC = () => {
                   <th className="px-5 py-3.5">Masa Berlaku</th>
                   <th className="px-5 py-3.5">Status &amp; Pengingat</th>
                   <th className="px-5 py-3.5 text-right">Berkas</th>
+                  {canManage && <th className="px-5 py-3.5 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
@@ -724,6 +888,32 @@ const CertificationList: React.FC = () => {
                           <span className="text-slate-300 dark:text-slate-600">-</span>
                         )}
                       </td>
+                      {canManage && (
+                        <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(cert)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white font-bold text-[11px] transition-colors"
+                              title={`Edit sertifikasi ${cert.namaSertifikasi}`}
+                              aria-label={`Edit sertifikasi ${cert.namaSertifikasi}`}
+                            >
+                              <Edit3 size={13} />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(cert)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white font-bold text-[11px] transition-colors"
+                              title={`Hapus sertifikasi ${cert.namaSertifikasi}`}
+                              aria-label={`Hapus sertifikasi ${cert.namaSertifikasi}`}
+                            >
+                              <Trash2 size={13} />
+                              Hapus
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -806,21 +996,45 @@ const CertificationList: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-2">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60 dark:border-slate-800/80">
                     <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
                       <Building2 size={12} />
                       {cert.unit}
                     </span>
-                    {cert.certificateUrl && (
-                      <StoredFileLink
-                        url={cert.certificateUrl}
-                        fileName={cert.namaSertifikasi}
-                        className="p-2 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors"
-                        title="Buka Sertifikat"
-                      >
-                        <FileText size={14} />
-                      </StoredFileLink>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {cert.certificateUrl && (
+                        <StoredFileLink
+                          url={cert.certificateUrl}
+                          fileName={cert.namaSertifikasi}
+                          className="p-2 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors"
+                          title="Buka Sertifikat"
+                        >
+                          <FileText size={14} />
+                        </StoredFileLink>
+                      )}
+                      {canManage && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(cert)}
+                            className="p-2 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors"
+                            title="Edit Sertifikasi"
+                            aria-label={`Edit sertifikasi ${cert.namaSertifikasi}`}
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(cert)}
+                            className="p-2 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-rose-600 dark:text-rose-400 hover:bg-rose-600 hover:text-white transition-colors"
+                            title="Hapus Sertifikasi"
+                            aria-label={`Hapus sertifikasi ${cert.namaSertifikasi}`}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -849,10 +1063,14 @@ const CertificationList: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-base font-extrabold text-white truncate">
-                    Input Data Sertifikasi Kompetensi
+                    {editingCert
+                      ? 'Edit Data Sertifikasi Kompetensi'
+                      : 'Input Data Sertifikasi Kompetensi'}
                   </h3>
                   <p className="text-xs text-sky-100/90 truncate">
-                    Tambahkan sertifikat keahlian pegawai dengan pemantauan masa berlaku otomatis
+                    {editingCert
+                      ? 'Perbarui data sertifikat, masa berlaku, atau berkas lampiran pegawai'
+                      : 'Tambahkan sertifikat keahlian pegawai dengan pemantauan masa berlaku otomatis'}
                   </p>
                 </div>
               </div>
@@ -1066,6 +1284,46 @@ const CertificationList: React.FC = () => {
                         <Trash2 size={15} />
                       </button>
                     </div>
+                  ) : existingCertUrl && !removeExistingFile ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <CheckCircle2 size={16} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#173B65] dark:text-slate-100">
+                            Berkas sertifikat sudah tersimpan
+                          </p>
+                          <StoredFileLink
+                            url={existingCertUrl}
+                            fileName={formNamaSertifikasi || 'Sertifikat'}
+                            className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                          >
+                            Lihat berkas saat ini
+                          </StoredFileLink>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0072BC] dark:text-[#72C8F1] cursor-pointer hover:bg-[#EAF6FC] transition-colors">
+                          Ganti Berkas
+                          <input
+                            type="file"
+                            accept=".pdf,image/*"
+                            onChange={handleFileChange}
+                            className="sr-only"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => setRemoveExistingFile(true)}
+                          className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors disabled:opacity-50"
+                          title="Hapus berkas tersimpan"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </div>
                   ) : (
                     <label className="flex flex-col sm:flex-row items-center justify-between gap-3 cursor-pointer">
                       <div className="flex items-center gap-3">
@@ -1132,7 +1390,7 @@ const CertificationList: React.FC = () => {
                   ) : (
                     <>
                       <CheckCircle2 size={15} />
-                      Simpan Sertifikasi
+                      {editingCert ? 'Simpan Perubahan' : 'Simpan Sertifikasi'}
                     </>
                   )}
                 </button>
@@ -1141,6 +1399,35 @@ const CertificationList: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal Konfirmasi Hapus Sertifikasi */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Hapus Data Sertifikasi?"
+        description={
+          deleteTarget ? (
+            <span>
+              Anda akan menghapus sertifikasi{' '}
+              <strong className="text-[#173B65] dark:text-slate-100">
+                {deleteTarget.namaSertifikasi}
+              </strong>{' '}
+              milik{' '}
+              <strong className="text-[#173B65] dark:text-slate-100">
+                {deleteTarget.employeeName}
+              </strong>
+              . Tindakan ini tidak dapat dibatalkan.
+            </span>
+          ) : null
+        }
+        confirmLabel="Ya, Hapus Sertifikasi"
+        cancelLabel="Batal"
+        variant="danger"
+        loading={isDeleting}
+        onConfirm={handleDeleteCertification}
+        onCancel={() => {
+          if (!isDeleting) setDeleteTarget(null);
+        }}
+      />
     </div>
   );
 };
