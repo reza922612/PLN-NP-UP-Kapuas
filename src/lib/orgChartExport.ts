@@ -51,12 +51,8 @@ type CardTier = 'top' | 'mid' | 'lead' | 'staff';
 const SIMAP_LOGO_PATH = '/assets/aistudio/SIMAP_Corporate_Power_Management_Logo_dcb49041.png';
 
 const CARD_W = 248;
-const TREE_CARD_W = 310;
 const CARD_H = 88;
 const H_GAP = 22;
-const TREE_INDENT_X = 44;
-const TREE_SPINE_INSET_X = 18;
-const TREE_V_GAP = 14;
 const GRID_ROW_GAP = 16;
 const PAGE_PAD_X = 48;
 const HEADER_H = 108;
@@ -361,16 +357,18 @@ const drawEmployeeCard = (
   ctx.restore();
 };
 
-// ---------------- Portrait Tree Layout Engine ----------------
+// ---------------- Landscape Tree Layout Engine ----------------
 
-interface PortraitTreeLayout {
+const LANDSCAPE_V_GAP = 54;
+const LANDSCAPE_ROOT_GAP = 48;
+
+interface LandscapeTreeLayout {
   node: ExportOrgTreeNode;
   tier: CardTier;
   isCollapsed: boolean;
-  depth: number;
-  maxRight: number;
+  width: number;
   height: number;
-  children: PortraitTreeLayout[];
+  children: LandscapeTreeLayout[];
 }
 
 const computeTierForDepth = (node: ExportOrgTreeNode, depth: number): CardTier => {
@@ -381,90 +379,98 @@ const computeTierForDepth = (node: ExportOrgTreeNode, depth: number): CardTier =
   return 'staff';
 };
 
-const measurePortraitTree = (
+const measureLandscapeTree = (
   node: ExportOrgTreeNode,
   depth: number,
   collapsedNodes: Set<string>
-): PortraitTreeLayout => {
+): LandscapeTreeLayout => {
   const tier = computeTierForDepth(node, depth);
   const isCollapsed = collapsedNodes.has(node.key);
   const visibleChildren = isCollapsed ? [] : node.children;
-  const selfRight = depth * TREE_INDENT_X + TREE_CARD_W;
 
   if (visibleChildren.length === 0) {
     return {
       node,
       tier,
       isCollapsed,
-      depth,
-      maxRight: selfRight,
+      width: CARD_W,
       height: CARD_H,
       children: [],
     };
   }
 
   const measuredChildren = visibleChildren.map((c) =>
-    measurePortraitTree(c, depth + 1, collapsedNodes)
+    measureLandscapeTree(c, depth + 1, collapsedNodes)
   );
-  const maxRight = Math.max(selfRight, ...measuredChildren.map((c) => c.maxRight));
-  const childrenTotalH =
-    measuredChildren.reduce((sum, c) => sum + c.height, 0) +
-    Math.max(0, measuredChildren.length - 1) * TREE_V_GAP;
+  const childrenTotalW =
+    measuredChildren.reduce((sum, c) => sum + c.width, 0) +
+    Math.max(0, measuredChildren.length - 1) * H_GAP;
+  const maxChildH = measuredChildren.reduce((mx, c) => Math.max(mx, c.height), 0);
 
   return {
     node,
     tier,
     isCollapsed,
-    depth,
-    maxRight,
-    height: CARD_H + TREE_V_GAP + childrenTotalH,
+    width: Math.max(CARD_W, childrenTotalW),
+    height: CARD_H + LANDSCAPE_V_GAP + maxChildH,
     children: measuredChildren,
   };
 };
 
-const drawPortraitTree = (
+const drawLandscapeTree = (
   ctx: CanvasRenderingContext2D,
-  layout: PortraitTreeLayout,
-  rootOriginX: number,
+  layout: LandscapeTreeLayout,
+  subtreeLeftX: number,
   curY: number,
   photoMap: Map<string, HTMLImageElement>
 ) => {
-  const cardX = rootOriginX + layout.depth * TREE_INDENT_X;
+  const parentCenterX = subtreeLeftX + layout.width / 2;
+  const cardX = parentCenterX - CARD_W / 2;
   const cardY = curY;
   const parentBottomY = cardY + CARD_H;
 
-  const childPlacements: Array<{ child: PortraitTreeLayout; topY: number; midY: number }> = [];
+  const childPlacements: Array<{ child: LandscapeTreeLayout; leftX: number; centerX: number }> = [];
   if (layout.children.length > 0) {
-    let cursorY = parentBottomY + TREE_V_GAP;
+    const childrenTotalW =
+      layout.children.reduce((sum, c) => sum + c.width, 0) +
+      Math.max(0, layout.children.length - 1) * H_GAP;
+    let cursorX = parentCenterX - childrenTotalW / 2;
+    const childTopY = parentBottomY + LANDSCAPE_V_GAP;
+    const busY = parentBottomY + LANDSCAPE_V_GAP / 2;
+
     layout.children.forEach((child) => {
       childPlacements.push({
         child,
-        topY: cursorY,
-        midY: cursorY + CARD_H / 2,
+        leftX: cursorX,
+        centerX: cursorX + child.width / 2,
       });
-      cursorY += child.height + TREE_V_GAP;
+      cursorX += child.width + H_GAP;
     });
-
-    const spineX = cardX + TREE_SPINE_INSET_X;
-    const lastChildMidY = childPlacements[childPlacements.length - 1].midY;
 
     ctx.strokeStyle = '#72C8F1';
     ctx.lineWidth = 1.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Continuous vertical trunk from parent card down to last direct child center
+    // Vertical stem down from parent bottom center to horizontal bus
     ctx.beginPath();
-    ctx.moveTo(spineX, parentBottomY);
-    ctx.lineTo(spineX, lastChildMidY);
+    ctx.moveTo(parentCenterX, parentBottomY);
+    ctx.lineTo(parentCenterX, busY);
     ctx.stroke();
 
-    // Horizontal branch elbows into each direct child card
-    childPlacements.forEach((item) => {
-      const childCardLeftX = rootOriginX + item.child.depth * TREE_INDENT_X;
+    // Horizontal crossbar across first and last child centers
+    if (childPlacements.length > 1) {
       ctx.beginPath();
-      ctx.moveTo(spineX, item.midY);
-      ctx.lineTo(childCardLeftX, item.midY);
+      ctx.moveTo(childPlacements[0].centerX, busY);
+      ctx.lineTo(childPlacements[childPlacements.length - 1].centerX, busY);
+      ctx.stroke();
+    }
+
+    // Vertical drop lines from horizontal bus into each child card top center
+    childPlacements.forEach((item) => {
+      ctx.beginPath();
+      ctx.moveTo(item.centerX, busY);
+      ctx.lineTo(item.centerX, childTopY);
       ctx.stroke();
     });
   }
@@ -476,7 +482,7 @@ const drawPortraitTree = (
       employee: layout.node.employee,
       x: cardX,
       y: cardY,
-      cardWidth: TREE_CARD_W,
+      cardWidth: CARD_W,
       tier: layout.tier,
       isVirtual: layout.node.isVirtual,
       isVacant: layout.node.isVacantNode,
@@ -486,9 +492,10 @@ const drawPortraitTree = (
     photoMap
   );
 
-  // Recurse vertically down into children
+  // Recurse horizontally across children
+  const nextY = parentBottomY + LANDSCAPE_V_GAP;
   childPlacements.forEach((item) => {
-    drawPortraitTree(ctx, item.child, rootOriginX, item.topY, photoMap);
+    drawLandscapeTree(ctx, item.child, item.leftX, nextY, photoMap);
   });
 };
 
@@ -660,16 +667,15 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   });
 
   // 1. Measure logical dimensions depending on viewMode
-  let logicalBodyW = 820;
+  let logicalBodyW = 1080;
   let logicalBodyH = 400;
 
-  let measuredRoots: PortraitTreeLayout[] = [];
-  let maxRootWidth = 0;
-  const ROOT_V_GAP = 32;
+  let measuredRoots: LandscapeTreeLayout[] = [];
+  let totalRootsWidth = 0;
   let treeAreaH = 0;
 
-  // Unlinked grid layout metrics (Tree mode — max 3 columns to preserve Portrait proportions)
-  const unlinkedCols = Math.min(3, Math.max(1, opts.unlinkedEmployees.length));
+  // Unlinked grid layout metrics (Tree mode — up to 4 columns for Landscape proportions)
+  const unlinkedCols = Math.min(4, Math.max(1, opts.unlinkedEmployees.length));
   const unlinkedRows = Math.ceil(opts.unlinkedEmployees.length / unlinkedCols);
   const unlinkedGridW = unlinkedCols * CARD_W + Math.max(0, unlinkedCols - 1) * H_GAP;
   const unlinkedSectionH =
@@ -677,9 +683,9 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
       ? 64 + unlinkedRows * CARD_H + Math.max(0, unlinkedRows - 1) * GRID_ROW_GAP + 28
       : 0;
 
-  // Vacant slots layout metrics (Tree mode)
+  // Vacant slots layout metrics (Tree mode — up to 4 columns)
   const vacantSlots = opts.vacantSlots || [];
-  const vacantCols = Math.min(3, Math.max(1, vacantSlots.length));
+  const vacantCols = Math.min(4, Math.max(1, vacantSlots.length));
   const vacantRows = Math.ceil(vacantSlots.length / vacantCols);
   const vacantGridW = vacantCols * CARD_W + Math.max(0, vacantCols - 1) * H_GAP;
   const VACANT_CARD_H = 66;
@@ -703,17 +709,17 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
 
   if (opts.viewMode === 'tree') {
     measuredRoots = opts.structuredRoots.map((root) =>
-      measurePortraitTree(root, 0, opts.collapsedNodes)
+      measureLandscapeTree(root, 0, opts.collapsedNodes)
     );
 
-    maxRootWidth = measuredRoots.reduce((mx, r) => Math.max(mx, r.maxRight), 0);
-    treeAreaH =
-      measuredRoots.reduce((sum, r) => sum + r.height, 0) +
-      Math.max(0, measuredRoots.length - 1) * ROOT_V_GAP;
+    totalRootsWidth =
+      measuredRoots.reduce((sum, r) => sum + r.width, 0) +
+      Math.max(0, measuredRoots.length - 1) * LANDSCAPE_ROOT_GAP;
+    treeAreaH = measuredRoots.reduce((mx, r) => Math.max(mx, r.height), 0);
 
     logicalBodyW = Math.max(
-      820,
-      maxRootWidth,
+      1080,
+      totalRootsWidth,
       opts.unlinkedEmployees.length > 0 ? unlinkedGridW + 48 : 0,
       vacantSlots.length > 0 ? vacantGridW + 48 : 0
     );
@@ -844,17 +850,18 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   let curY = HEADER_H + 36;
 
   if (opts.viewMode === 'tree') {
-    const treeOriginX = (logicalW - Math.max(TREE_CARD_W, maxRootWidth)) / 2;
+    let rootCursorX = (logicalW - totalRootsWidth) / 2;
     measuredRoots.forEach((rootLayout) => {
-      drawPortraitTree(ctx, rootLayout, treeOriginX, curY, photoMap);
-      curY += rootLayout.height + ROOT_V_GAP;
+      drawLandscapeTree(ctx, rootLayout, rootCursorX, curY, photoMap);
+      rootCursorX += rootLayout.width + LANDSCAPE_ROOT_GAP;
     });
+    curY += treeAreaH;
 
     if (opts.unlinkedEmployees.length > 0) {
       if (measuredRoots.length > 0) {
-        curY += 4;
+        curY += 32;
       }
-      const boxW = Math.max(unlinkedGridW + 48, Math.min(logicalBodyW, 820));
+      const boxW = Math.max(unlinkedGridW + 48, Math.min(logicalBodyW, 1080));
       const boxX = (logicalW - boxW) / 2;
       const boxH = unlinkedSectionH;
 
@@ -901,7 +908,7 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
       if (measuredRoots.length > 0 || opts.unlinkedEmployees.length > 0) {
         curY += 24;
       }
-      const boxW = Math.max(vacantGridW + 48, Math.min(logicalBodyW, 820));
+      const boxW = Math.max(vacantGridW + 48, Math.min(logicalBodyW, 1080));
       const boxX = (logicalW - boxW) / 2;
       const boxH = vacantSectionH;
 
@@ -1026,7 +1033,7 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
 
   if (opts.format === 'print') {
     const imgDataUrl = canvas.toDataURL('image/png');
-    const isPortrait = opts.viewMode === 'tree' || logicalH > logicalW;
+    const isPortrait = opts.viewMode !== 'tree' && logicalH > logicalW;
     await new Promise<void>((resolve) => {
       const iframe = document.createElement('iframe');
       iframe.style.position = 'fixed';
@@ -1106,8 +1113,8 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     return;
   }
 
-  // PDF Export: Portrait A4-width sheet with proportional height for vertical Bagan Atasan, landscape A3-proportioned for wide views
-  const isLandscape = opts.viewMode === 'tree' ? false : logicalW >= logicalH;
+  // PDF Export: Landscape A3-proportioned wide sheet for horizontal Bagan Atasan & wide charts
+  const isLandscape = opts.viewMode === 'tree' ? true : logicalW >= logicalH;
   const maxLongEdgeMm = 420; // A3 long edge
   const minShortEdgeMm = 210;
   let pageW: number;

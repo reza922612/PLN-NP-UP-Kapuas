@@ -1752,7 +1752,7 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
     const isExpanded = !collapsedNodes.has(node.key);
 
     return (
-      <div key={node.key} className="flex flex-col items-start">
+      <div key={node.key} className="flex flex-col items-center shrink-0">
         <NodeCard
           employee={node.employee}
           nodeItem={node.nodeItem}
@@ -1763,28 +1763,40 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
           isExpanded={isExpanded}
           onToggleExpand={hasChildren ? () => toggleNodeCollapse(node.key) : undefined}
           highlightMatch={node.matchesFilter}
-          align="start"
-          wide
+          align="center"
         />
 
         {hasChildren && isExpanded && (
-          <div className="flex flex-col items-start">
-            {node.children.map((child, idx) => {
-              const isLast = idx === node.children.length - 1;
+          <div className="flex flex-col items-center">
+            {/* Vertical stem down from parent */}
+            <div className="w-px h-7 bg-[#72C8F1]/80 dark:bg-[#0072BC]/70" />
 
-              return (
-                <div key={child.key} className="relative pl-7 sm:pl-10 pt-3.5">
-                  <div
-                    className={cn(
-                      'absolute left-3.5 sm:left-5 top-0 w-px bg-[#72C8F1]/80 dark:bg-[#0072BC]/70',
-                      isLast ? 'h-[58px]' : 'bottom-0'
+            {/* Horizontal sibling row */}
+            <div className="flex items-start justify-center">
+              {node.children.map((child, idx) => {
+                const isOnly = node.children.length === 1;
+                const isFirst = idx === 0;
+                const isLast = idx === node.children.length - 1;
+
+                return (
+                  <div key={child.key} className="relative flex flex-col items-center px-3 pt-6">
+                    {/* Horizontal crossbar connecting siblings */}
+                    {!isOnly && (
+                      <div
+                        className="absolute top-0 h-px bg-[#72C8F1]/80 dark:bg-[#0072BC]/70"
+                        style={{
+                          left: isFirst ? '50%' : 0,
+                          right: isLast ? '50%' : 0,
+                        }}
+                      />
                     )}
-                  />
-                  <div className="absolute left-3.5 sm:left-5 top-[58px] w-3.5 sm:w-5 h-px bg-[#72C8F1]/80 dark:bg-[#0072BC]/70" />
-                  {renderTreeBranch(child, depth + 1)}
-                </div>
-              );
-            })}
+                    {/* Vertical drop into child card */}
+                    <div className="absolute top-0 left-1/2 -translate-x-1/2 w-px h-6 bg-[#72C8F1]/80 dark:bg-[#0072BC]/70" />
+                    {renderTreeBranch(child, depth + 1)}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -1919,7 +1931,7 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
         </div>
       )}
 
-      {/* Interactive Portrait Org Tree Viewport with Drag/Pan */}
+      {/* Interactive Landscape Org Tree Viewport with Drag/Pan */}
       {treeModel.structuredRoots.length > 0 ? (
         <div
           ref={viewportRef}
@@ -1935,10 +1947,10 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
         >
           <div
             ref={treeContentRef}
-            className="w-full max-w-3xl mx-auto flex flex-col items-start gap-8 transition-transform duration-100"
+            className="w-max min-w-full flex flex-wrap justify-center items-start gap-12 transition-transform duration-100"
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-              transformOrigin: 'top left',
+              transformOrigin: 'top center',
             }}
           >
             {treeModel.structuredRoots.map((root) => renderTreeBranch(root, 0))}
