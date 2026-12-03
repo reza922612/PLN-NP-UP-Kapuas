@@ -21,12 +21,17 @@ import {
   RotateCcw,
   UserCheck,
   ArrowUpRight,
+  FileImage,
+  FileText,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Employee } from '../../types';
 import { cn } from '../../lib/utils';
 import { PageHeader, EmptyState, CardGridSkeleton } from '../common/DashboardUI';
 import { StoredImage } from '../common/StoredFileUI';
+import { exportOrgChart } from '../../lib/orgChartExport';
 
 interface OrgStructureProps {
   onSelectEmployee?: (emp: Employee) => void;
@@ -78,6 +83,8 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
   const [collapsedNodes, setCollapsedNodes] = useState<Set<string>>(() => new Set());
   const [zoom, setZoom] = useState(1);
   const [inspectedEmployee, setInspectedEmployee] = useState<Employee | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'png' | 'pdf' | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const unitOptions = useMemo(() => {
     const set = new Set<string>();
@@ -344,6 +351,37 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
   const expandAllBranches = () => setCollapsedNodes(new Set());
   const collapseAllBranches = () => setCollapsedNodes(new Set(treeModel.parentKeysWithChildren));
 
+  const handleExport = async (format: 'png' | 'pdf') => {
+    if (exportingFormat || filteredEmployees.length === 0) return;
+    setExportError(null);
+    setExportingFormat(format);
+    try {
+      await exportOrgChart({
+        format,
+        viewMode,
+        selectedUnit,
+        searchTerm,
+        structuredRoots: treeModel.structuredRoots,
+        unlinkedEmployees: treeModel.unlinkedEmployees,
+        tierHierarchy,
+        collapsedNodes,
+        resolveSupervisorName: (emp) =>
+          resolveSupervisor(emp)?.fullName || emp.atasanNama || undefined,
+        totalPersonnel: filteredEmployees.length,
+        linkedCount: treeModel.linkedEmployeeCount,
+      });
+    } catch (err) {
+      console.error('Export Struktur Organisasi error:', err);
+      setExportError(
+        err instanceof Error
+          ? err.message
+          : `Gagal mengekspor Struktur Organisasi ke ${format.toUpperCase()}.`
+      );
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   const NodeCard: React.FC<{
     employee: Employee;
     tier: 'top' | 'mid' | 'lead' | 'staff';
@@ -552,7 +590,55 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
         subtitle="Hierarki otomatis tersinkron berdasarkan relasi Atasan Langsung pada Data Kepegawaian"
         icon={ShieldCheck}
         badge={`${filteredEmployees.length} Personel · ${treeModel.linkedEmployeeCount} Tersinkron Atasan`}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => handleExport('png')}
+              disabled={Boolean(exportingFormat) || filteredEmployees.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#173B65] dark:text-slate-100 text-xs font-bold hover:border-[#0072BC] hover:text-[#0072BC] dark:hover:border-[#72C8F1] dark:hover:text-[#72C8F1] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 shadow-xs"
+              title="Unduh Struktur Organisasi dalam format gambar PNG resolusi tinggi"
+            >
+              {exportingFormat === 'png' ? (
+                <Loader2 size={14} className="animate-spin text-[#0072BC]" />
+              ) : (
+                <FileImage size={14} className="text-[#0072BC] dark:text-[#72C8F1]" />
+              )}
+              {exportingFormat === 'png' ? 'Menyiapkan PNG...' : 'Unduh PNG'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExport('pdf')}
+              disabled={Boolean(exportingFormat) || filteredEmployees.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] text-white text-xs font-bold hover:bg-[#173B65] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 shadow-xs"
+              title="Unduh Struktur Organisasi dalam format dokumen PDF"
+            >
+              {exportingFormat === 'pdf' ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <FileText size={14} />
+              )}
+              {exportingFormat === 'pdf' ? 'Menyiapkan PDF...' : 'Unduh PDF'}
+            </button>
+          </>
+        }
       />
+
+      {exportError && (
+        <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 flex items-center justify-between gap-3 text-xs font-semibold text-red-700 dark:text-red-300">
+          <div className="flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" />
+            <span>{exportError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setExportError(null)}
+            className="p-1 rounded-md hover:bg-red-100 dark:hover:bg-red-900/40"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Filter & View Mode Bar */}
       <div className="corporate-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
