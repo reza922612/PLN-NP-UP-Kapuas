@@ -35,9 +35,9 @@ export interface SubmitMutationInput {
   arahMutasi?: ExternalMutationDirection | null;
   subJenisMutasi: string;
   kategoriMutasi: MutationCategory;
-  jabatanBaru: string;
-  bidangBaru: string;
-  unitKerjaBaru: string;
+  jabatanBaru?: string;
+  bidangBaru?: string;
+  unitKerjaBaru?: string;
   statusKepegawaianBaru: EmployeeStatus;
   entitasEksternal?: string | null;
   effectiveDate: string;
@@ -48,9 +48,9 @@ export interface SubmitMutationInput {
 }
 
 export interface CorrectMutationInput {
-  jabatanBaru: string;
-  bidangBaru: string;
-  unitKerjaBaru: string;
+  jabatanBaru?: string;
+  bidangBaru?: string;
+  unitKerjaBaru?: string;
   statusKepegawaianBaru: EmployeeStatus;
   entitasEksternal?: string | null;
   effectiveDate: string;
@@ -381,9 +381,13 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
         unitKerjaSebelumnya: clamp(input.employee.unitPelaksana, 256, 'UP Kapuas'),
         statusKepegawaianSebelumnya: input.employee.status,
         perusahaanSebelumnya: clamp(input.employee.perusahaan, 256, 'PT PLN Nusantara Power'),
-        jabatanBaru: clamp(input.jabatanBaru, 256),
-        bidangBaru: clamp(input.bidangBaru, 256),
-        unitKerjaBaru: clamp(input.unitKerjaBaru, 256),
+        jabatanBaru: clamp(input.jabatanBaru, 256, clamp(input.employee.jabatanLengkap, 256, '-')),
+        bidangBaru: clamp(input.bidangBaru, 256, clamp(currentBidang, 256, '-')),
+        unitKerjaBaru: clamp(
+          input.unitKerjaBaru,
+          256,
+          clamp(input.employee.unitPelaksana, 256, 'UP Kapuas')
+        ),
         statusKepegawaianBaru: input.statusKepegawaianBaru,
         entitasEksternal:
           input.jenisMutasi === 'Eksternal'
@@ -547,8 +551,12 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
         const empSnap = await tx.get(empRef);
         const freshEmp = empSnap.exists() ? (empSnap.data() as Employee) : null;
 
+        const resolvedUnitBaru = clamp(updates.unitKerjaBaru, 256, freshMut.unitKerjaBaru || 'UP Kapuas');
+        const resolvedBidangBaru = clamp(updates.bidangBaru, 256, freshMut.bidangBaru || '-');
+        const resolvedJabatanBaru = clamp(updates.jabatanBaru, 256, freshMut.jabatanBaru || '-');
+
         const previousSummary = `${freshMut.unitKerjaBaru} · ${freshMut.bidangBaru} · ${freshMut.jabatanBaru} (SK ${freshMut.nomorSk}, Efektif ${freshMut.effectiveDate})`;
-        const newSummary = `${updates.unitKerjaBaru} · ${updates.bidangBaru} · ${updates.jabatanBaru} (SK ${updates.nomorSk}, Efektif ${updates.effectiveDate})`;
+        const newSummary = `${resolvedUnitBaru} · ${resolvedBidangBaru} · ${resolvedJabatanBaru} (SK ${updates.nomorSk}, Efektif ${updates.effectiveDate})`;
 
         const entry: MutationCorrectionEntry = {
           correctedAt: new Date().toISOString(),
@@ -572,9 +580,9 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
         );
 
         tx.update(mutRef, {
-          jabatanBaru: clamp(updates.jabatanBaru, 256),
-          bidangBaru: clamp(updates.bidangBaru, 256),
-          unitKerjaBaru: clamp(updates.unitKerjaBaru, 256),
+          jabatanBaru: resolvedJabatanBaru,
+          bidangBaru: resolvedBidangBaru,
+          unitKerjaBaru: resolvedUnitBaru,
           statusKepegawaianBaru: updates.statusKepegawaianBaru,
           entitasEksternal:
             freshMut.jenisMutasi === 'Eksternal'
@@ -599,10 +607,10 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
           const isOutboundExternal =
             freshMut.jenisMutasi === 'Eksternal' && freshMut.arahMutasi === 'Keluar';
           tx.update(empRef, {
-            jabatanLengkap: clamp(updates.jabatanBaru, 256, freshEmp.jabatanLengkap),
-            bidang: clamp(updates.bidangBaru, 256),
-            subUnit: clamp(updates.bidangBaru, 256, freshEmp.subUnit || updates.bidangBaru),
-            unitPelaksana: clamp(updates.unitKerjaBaru, 256, freshEmp.unitPelaksana),
+            jabatanLengkap: clamp(resolvedJabatanBaru, 256, freshEmp.jabatanLengkap),
+            bidang: clamp(resolvedBidangBaru, 256),
+            subUnit: clamp(resolvedBidangBaru, 256, freshEmp.subUnit || resolvedBidangBaru),
+            unitPelaksana: clamp(resolvedUnitBaru, 256, freshEmp.unitPelaksana),
             status: updates.statusKepegawaianBaru,
             placementStatus: isOutboundExternal ? 'Mutasi Keluar' : 'Aktif',
             externalEntity:

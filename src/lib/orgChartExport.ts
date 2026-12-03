@@ -1,11 +1,18 @@
 import jsPDF from 'jspdf';
 import { Employee } from '../types';
 import { isStoredFileUrl, resolveStoredFile } from './fileStorage';
+import {
+  ExpectedStructuralSlot,
+  getBidangAccent,
+  getRoleTierRank,
+  resolveEmployeeBidang,
+} from '../data/orgUnits';
 
 export interface ExportOrgTreeNode {
   key: string;
   employee: Employee;
   isVirtual?: boolean;
+  isVacantNode?: boolean;
   children: ExportOrgTreeNode[];
 }
 
@@ -16,14 +23,23 @@ export interface ExportTierHierarchy {
   staffs: Employee[];
 }
 
+export interface ExportBidangGroup {
+  bidang: string;
+  employees: Employee[];
+}
+
 export interface ExportOrgChartOptions {
-  format: 'png' | 'pdf';
-  viewMode: 'tree' | 'tiers';
+  format: 'png' | 'pdf' | 'print';
+  viewMode: 'tree' | 'tiers' | 'bidang';
   selectedUnit: string;
+  selectedBidang?: string;
+  selectedJabatan?: string;
   searchTerm: string;
   structuredRoots: ExportOrgTreeNode[];
   unlinkedEmployees: Employee[];
   tierHierarchy: ExportTierHierarchy;
+  bidangGroups?: ExportBidangGroup[];
+  vacantSlots?: ExpectedStructuralSlot[];
   collapsedNodes: Set<string>;
   resolveSupervisorName: (emp: Employee) => string | undefined;
   totalPersonnel: number;
@@ -35,23 +51,16 @@ type CardTier = 'top' | 'mid' | 'lead' | 'staff';
 const SIMAP_LOGO_PATH = '/assets/aistudio/SIMAP_Corporate_Power_Management_Logo_dcb49041.png';
 
 const CARD_W = 248;
+const TREE_CARD_W = 310;
 const CARD_H = 88;
 const H_GAP = 22;
-const V_GAP = 42;
-const GRID_COL_SPINE_GUTTER = 22;
+const TREE_INDENT_X = 44;
+const TREE_SPINE_INSET_X = 18;
+const TREE_V_GAP = 14;
 const GRID_ROW_GAP = 16;
 const PAGE_PAD_X = 48;
 const HEADER_H = 108;
 const FOOTER_H = 44;
-const MAX_ROW_WIDTH = 2200;
-
-const getRoleTierRank = (jabatan: string): number => {
-  const j = (jabatan || '').toLowerCase();
-  if (j.includes('manager unit') || j.includes('manajer unit') || j.includes('manager up')) return 0;
-  if (j.includes('assistant manager') || j.includes('asman')) return 1;
-  if (j.includes('team leader') || j.includes('tl ')) return 2;
-  return 3;
-};
 
 const loadImageSafe = (src: string, timeoutMs = 4000, useCors = true): Promise<HTMLImageElement | null> =>
   new Promise((resolve) => {
@@ -172,8 +181,10 @@ interface CardDrawConfig {
   employee: Employee;
   x: number;
   y: number;
+  cardWidth?: number;
   tier: CardTier;
   isVirtual?: boolean;
+  isVacant?: boolean;
   subordinateCount?: number;
   isCollapsed?: boolean;
   supervisorName?: string;
@@ -188,12 +199,16 @@ const drawEmployeeCard = (
     employee,
     x,
     y,
+    cardWidth,
     tier,
     isVirtual,
+    isVacant: explicitVacant,
     subordinateCount = 0,
     isCollapsed = false,
     supervisorName,
   } = cfg;
+  const isVacant = Boolean(explicitVacant || employee.id?.startsWith('vacant_'));
+  const w = cardWidth ?? CARD_W;
 
   ctx.save();
 
@@ -203,8 +218,8 @@ const drawEmployeeCard = (
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 3;
 
-  drawRoundedRect(ctx, x, y, CARD_W, CARD_H, 12);
-  ctx.fillStyle = isVirtual ? '#F8FAFC' : '#FFFFFF';
+  drawRoundedRect(ctx, x, y, w, CARD_H, 12);
+  ctx.fillStyle = isVacant ? '#FFFBEB' : isVirtual ? '#F8FAFC' : '#FFFFFF';
   ctx.fill();
 
   // Reset shadow before borders & text
@@ -212,10 +227,10 @@ const drawEmployeeCard = (
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
 
-  if (isVirtual) {
+  if (isVirtual || isVacant) {
     ctx.setLineDash([4, 3]);
   }
-  ctx.strokeStyle = '#DCE6F2';
+  ctx.strokeStyle = isVacant ? '#F59E0B' : '#DCE6F2';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.setLineDash([]);
@@ -232,10 +247,10 @@ const drawEmployeeCard = (
   const accentH = tier === 'staff' ? 2.5 : 4;
 
   ctx.save();
-  drawRoundedRect(ctx, x, y, CARD_W, CARD_H, 12);
+  drawRoundedRect(ctx, x, y, w, CARD_H, 12);
   ctx.clip();
   ctx.fillStyle = accentColor;
-  ctx.fillRect(x, y, CARD_W, accentH);
+  ctx.fillRect(x, y, w, accentH);
   ctx.restore();
 
   // Avatar box
@@ -266,13 +281,13 @@ const drawEmployeeCard = (
   if (tier === 'top') {
     ctx.fillStyle = '#F59E0B';
     ctx.beginPath();
-    ctx.arc(x + CARD_W - 15, y + 17, 4, 0, Math.PI * 2);
+    ctx.arc(x + w - 15, y + 17, 4, 0, Math.PI * 2);
     ctx.fill();
   }
 
   // Text block
   const textX = avX + avSize + 10;
-  const textMaxW = CARD_W - (textX - x) - (tier === 'top' ? 24 : 12);
+  const textMaxW = w - (textX - x) - (tier === 'top' ? 24 : 12);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -291,14 +306,15 @@ const drawEmployeeCard = (
     y + 31
   );
 
-  // SubUnit / Unit
+  // Bidang · Unit
+  const bidangLabel = resolveEmployeeBidang(employee);
+  const subInfo =
+    bidangLabel && bidangLabel !== employee.unitPelaksana
+      ? `${bidangLabel} · ${employee.unitPelaksana || ''}`
+      : employee.unitPelaksana || '-';
   ctx.fillStyle = '#64748B';
   ctx.font = '500 9.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-  ctx.fillText(
-    truncateText(ctx, employee.subUnit || employee.unitPelaksana || '-', textMaxW),
-    textX,
-    y + 45
-  );
+  ctx.fillText(truncateText(ctx, subInfo, textMaxW), textX, y + 45);
 
   // Bottom strip: subordinate count or supervisor label
   const footerLineY = y + CARD_H - 22;
@@ -306,7 +322,7 @@ const drawEmployeeCard = (
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x + 12, footerLineY);
-  ctx.lineTo(x + CARD_W - 12, footerLineY);
+  ctx.lineTo(x + w - 12, footerLineY);
   ctx.stroke();
 
   if (subordinateCount > 0) {
@@ -317,7 +333,7 @@ const drawEmployeeCard = (
     const statusTag = isCollapsed ? 'Dirangkum' : 'Aktif';
     ctx.font = '700 8.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
     const tagW = ctx.measureText(statusTag).width + 12;
-    const tagX = x + CARD_W - 12 - tagW;
+    const tagX = x + w - 12 - tagW;
     drawRoundedRect(ctx, tagX, footerLineY + 3.5, tagW, 14, 4);
     ctx.fillStyle = isCollapsed ? '#FEF3C7' : '#EAF6FC';
     ctx.fill();
@@ -328,7 +344,7 @@ const drawEmployeeCard = (
     ctx.fillStyle = '#0072BC';
     ctx.font = '600 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
     ctx.fillText(
-      truncateText(ctx, `Atasan: ${supervisorName}`, CARD_W - 26),
+      truncateText(ctx, `Atasan: ${supervisorName}`, w - 26),
       x + 13,
       footerLineY + 6
     );
@@ -336,7 +352,7 @@ const drawEmployeeCard = (
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
     ctx.fillText(
-      truncateText(ctx, employee.nip && employee.nip !== '-' ? `NIP ${employee.nip}` : employee.unitPelaksana, CARD_W - 26),
+      truncateText(ctx, employee.nip && employee.nip !== '-' ? `NIP ${employee.nip}` : employee.unitPelaksana, w - 26),
       x + 13,
       footerLineY + 6
     );
@@ -345,26 +361,16 @@ const drawEmployeeCard = (
   ctx.restore();
 };
 
-// ---------------- Tree Layout Engine ----------------
+// ---------------- Portrait Tree Layout Engine ----------------
 
-interface LaidOutTree {
+interface PortraitTreeLayout {
   node: ExportOrgTreeNode;
   tier: CardTier;
   isCollapsed: boolean;
-  width: number;
+  depth: number;
+  maxRight: number;
   height: number;
-  /** Offset of THIS node's card left relative to its own bounding box left */
-  cardX: number;
-  cardY: number;
-  /** Offset of THIS node's bounding box left relative to its parent's bounding box left */
-  boxOffsetX: number;
-  layoutMode: 'standard' | 'leaf-grid';
-  children: LaidOutTree[];
-  /** Relative placements for children (used in leaf-grid mode) */
-  gridColumns?: number;
-  gridColOffsets?: number[];
-  gridColSpines?: number[];
-  gridCardPositions?: Array<{ child: ExportOrgTreeNode; x: number; y: number; tier: CardTier }>;
+  children: PortraitTreeLayout[];
 }
 
 const computeTierForDepth = (node: ExportOrgTreeNode, depth: number): CardTier => {
@@ -375,271 +381,114 @@ const computeTierForDepth = (node: ExportOrgTreeNode, depth: number): CardTier =
   return 'staff';
 };
 
-const measureTree = (
+const measurePortraitTree = (
   node: ExportOrgTreeNode,
   depth: number,
   collapsedNodes: Set<string>
-): LaidOutTree => {
+): PortraitTreeLayout => {
   const tier = computeTierForDepth(node, depth);
   const isCollapsed = collapsedNodes.has(node.key);
   const visibleChildren = isCollapsed ? [] : node.children;
+  const selfRight = depth * TREE_INDENT_X + TREE_CARD_W;
 
   if (visibleChildren.length === 0) {
     return {
       node,
       tier,
       isCollapsed,
-      width: CARD_W,
+      depth,
+      maxRight: selfRight,
       height: CARD_H,
-      cardX: 0,
-      cardY: 0,
-      boxOffsetX: 0,
-      layoutMode: 'standard',
       children: [],
     };
   }
 
-  const allChildrenAreLeaves = visibleChildren.every(
-    (c) => c.children.length === 0 || collapsedNodes.has(c.key)
+  const measuredChildren = visibleChildren.map((c) =>
+    measurePortraitTree(c, depth + 1, collapsedNodes)
   );
-
-  // Use clean multi-column vertical-bus grid when a node has > 6 direct leaf children
-  if (allChildrenAreLeaves && visibleChildren.length > 6) {
-    const n = visibleChildren.length;
-    const cols = n <= 8 ? 2 : n <= 15 ? 3 : 4;
-    const rows = Math.ceil(n / cols);
-    const colWidth = GRID_COL_SPINE_GUTTER + CARD_W;
-    const gridTotalW = cols * colWidth + (cols - 1) * H_GAP;
-    const totalW = Math.max(CARD_W, gridTotalW);
-    const gridLeft = (totalW - gridTotalW) / 2;
-
-    const gridColOffsets: number[] = [];
-    const gridColSpines: number[] = [];
-    for (let c = 0; c < cols; c++) {
-      const colStart = gridLeft + c * (colWidth + H_GAP);
-      gridColSpines.push(colStart + 6);
-      gridColOffsets.push(colStart + GRID_COL_SPINE_GUTTER);
-    }
-
-    const startY = CARD_H + V_GAP;
-    const gridCardPositions: Array<{ child: ExportOrgTreeNode; x: number; y: number; tier: CardTier }> = [];
-    visibleChildren.forEach((child, idx) => {
-      const col = idx % cols;
-      const row = Math.floor(idx / cols);
-      gridCardPositions.push({
-        child,
-        x: gridColOffsets[col],
-        y: startY + row * (CARD_H + GRID_ROW_GAP),
-        tier: computeTierForDepth(child, depth + 1),
-      });
-    });
-
-    const totalH = startY + rows * CARD_H + Math.max(0, rows - 1) * GRID_ROW_GAP;
-
-    return {
-      node,
-      tier,
-      isCollapsed,
-      width: totalW,
-      height: totalH,
-      cardX: (totalW - CARD_W) / 2,
-      cardY: 0,
-      boxOffsetX: 0,
-      layoutMode: 'leaf-grid',
-      children: [],
-      gridColumns: cols,
-      gridColOffsets,
-      gridColSpines,
-      gridCardPositions,
-    };
-  }
-
-  // Standard hierarchical tree layout
-  const measuredChildren = visibleChildren.map((c) => measureTree(c, depth + 1, collapsedNodes));
-  const childrenSpanW =
-    measuredChildren.reduce((sum, c) => sum + c.width, 0) +
-    Math.max(0, measuredChildren.length - 1) * H_GAP;
-
-  const totalW = Math.max(CARD_W, childrenSpanW);
-  const childrenStartOffset = (totalW - childrenSpanW) / 2;
-
-  // Position child bounding boxes horizontally inside this node's bounding box
-  let cursorX = childrenStartOffset;
-  let maxChildH = 0;
-  measuredChildren.forEach((c) => {
-    c.boxOffsetX = cursorX;
-    cursorX += c.width + H_GAP;
-    if (c.height > maxChildH) maxChildH = c.height;
-  });
-
-  // Center parent over first & last child card centers
-  const firstChild = measuredChildren[0];
-  const lastChild = measuredChildren[measuredChildren.length - 1];
-  const firstCenter = firstChild.boxOffsetX + firstChild.cardX + CARD_W / 2;
-  const lastCenter = lastChild.boxOffsetX + lastChild.cardX + CARD_W / 2;
-  const desiredParentCenter = (firstCenter + lastCenter) / 2;
-  const clampedParentX = Math.max(0, Math.min(totalW - CARD_W, desiredParentCenter - CARD_W / 2));
+  const maxRight = Math.max(selfRight, ...measuredChildren.map((c) => c.maxRight));
+  const childrenTotalH =
+    measuredChildren.reduce((sum, c) => sum + c.height, 0) +
+    Math.max(0, measuredChildren.length - 1) * TREE_V_GAP;
 
   return {
     node,
     tier,
     isCollapsed,
-    width: totalW,
-    height: CARD_H + V_GAP + maxChildH,
-    cardX: clampedParentX,
-    cardY: 0,
-    boxOffsetX: 0,
-    layoutMode: 'standard',
+    depth,
+    maxRight,
+    height: CARD_H + TREE_V_GAP + childrenTotalH,
     children: measuredChildren,
   };
 };
 
-const drawLaidOutTree = (
+const drawPortraitTree = (
   ctx: CanvasRenderingContext2D,
-  layout: LaidOutTree,
-  boxLeftX: number,
-  boxTopY: number,
+  layout: PortraitTreeLayout,
+  rootOriginX: number,
+  curY: number,
   photoMap: Map<string, HTMLImageElement>
 ) => {
-  const absCardX = boxLeftX + layout.cardX;
-  const absCardY = boxTopY + layout.cardY;
+  const cardX = rootOriginX + layout.depth * TREE_INDENT_X;
+  const cardY = curY;
+  const parentBottomY = cardY + CARD_H;
 
-  const parentCenterX = absCardX + CARD_W / 2;
-  const parentBottomY = absCardY + CARD_H;
-
-  // Draw connector lines behind cards
-  ctx.strokeStyle = '#72C8F1';
-  ctx.lineWidth = 1.6;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-
-  if (layout.layoutMode === 'leaf-grid' && layout.gridCardPositions && layout.gridColSpines) {
-    const bridgeY = parentBottomY + V_GAP / 2;
-    const cols = layout.gridColumns || 1;
-
-    // Vertical stem down from parent
-    ctx.beginPath();
-    ctx.moveTo(parentCenterX, parentBottomY);
-    ctx.lineTo(parentCenterX, bridgeY);
-    ctx.stroke();
-
-    const minSpineX = boxLeftX + layout.gridColSpines[0];
-    const maxSpineX = boxLeftX + layout.gridColSpines[cols - 1];
-    const horizontalMin = Math.min(parentCenterX, minSpineX);
-    const horizontalMax = Math.max(parentCenterX, maxSpineX);
-
-    if (horizontalMax > horizontalMin) {
-      ctx.beginPath();
-      ctx.moveTo(horizontalMin, bridgeY);
-      ctx.lineTo(horizontalMax, bridgeY);
-      ctx.stroke();
-    }
-
-    // Per-column vertical spine & horizontal ticks into each card
-    for (let c = 0; c < cols; c++) {
-      const colItems = layout.gridCardPositions.filter((_, idx) => idx % cols === c);
-      if (colItems.length === 0) continue;
-      const spineX = boxLeftX + layout.gridColSpines[c];
-      const lastItem = colItems[colItems.length - 1];
-      const lastMidY = boxTopY + lastItem.y + CARD_H / 2;
-
-      ctx.beginPath();
-      ctx.moveTo(spineX, bridgeY);
-      ctx.lineTo(spineX, lastMidY);
-      ctx.stroke();
-
-      colItems.forEach((item) => {
-        const cardLeftX = boxLeftX + item.x;
-        const midY = boxTopY + item.y + CARD_H / 2;
-        ctx.beginPath();
-        ctx.moveTo(spineX, midY);
-        ctx.lineTo(cardLeftX, midY);
-        ctx.stroke();
-      });
-    }
-
-    // Draw parent card + grid child cards
-    drawEmployeeCard(
-      ctx,
-      {
-        employee: layout.node.employee,
-        x: absCardX,
-        y: absCardY,
-        tier: layout.tier,
-        isVirtual: layout.node.isVirtual,
-        subordinateCount: layout.node.children.length,
-        isCollapsed: layout.isCollapsed,
-      },
-      photoMap
-    );
-
-    layout.gridCardPositions.forEach((item) => {
-      drawEmployeeCard(
-        ctx,
-        {
-          employee: item.child.employee,
-          x: boxLeftX + item.x,
-          y: boxTopY + item.y,
-          tier: item.tier,
-          isVirtual: item.child.isVirtual,
-          subordinateCount: item.child.children.length,
-          isCollapsed: item.child.children.length > 0,
-        },
-        photoMap
-      );
-    });
-    return;
-  }
-
+  const childPlacements: Array<{ child: PortraitTreeLayout; topY: number; midY: number }> = [];
   if (layout.children.length > 0) {
-    const midY = parentBottomY + V_GAP / 2;
-    const childTopY = parentBottomY + V_GAP;
+    let cursorY = parentBottomY + TREE_V_GAP;
+    layout.children.forEach((child) => {
+      childPlacements.push({
+        child,
+        topY: cursorY,
+        midY: cursorY + CARD_H / 2,
+      });
+      cursorY += child.height + TREE_V_GAP;
+    });
 
-    // Stem down from parent
+    const spineX = cardX + TREE_SPINE_INSET_X;
+    const lastChildMidY = childPlacements[childPlacements.length - 1].midY;
+
+    ctx.strokeStyle = '#72C8F1';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Continuous vertical trunk from parent card down to last direct child center
     ctx.beginPath();
-    ctx.moveTo(parentCenterX, parentBottomY);
-    ctx.lineTo(parentCenterX, midY);
+    ctx.moveTo(spineX, parentBottomY);
+    ctx.lineTo(spineX, lastChildMidY);
     ctx.stroke();
 
-    const childCenters = layout.children.map(
-      (c) => boxLeftX + c.boxOffsetX + c.cardX + CARD_W / 2
-    );
-    const minX = Math.min(parentCenterX, ...childCenters);
-    const maxX = Math.max(parentCenterX, ...childCenters);
-
-    if (maxX > minX) {
+    // Horizontal branch elbows into each direct child card
+    childPlacements.forEach((item) => {
+      const childCardLeftX = rootOriginX + item.child.depth * TREE_INDENT_X;
       ctx.beginPath();
-      ctx.moveTo(minX, midY);
-      ctx.lineTo(maxX, midY);
-      ctx.stroke();
-    }
-
-    childCenters.forEach((cx) => {
-      ctx.beginPath();
-      ctx.moveTo(cx, midY);
-      ctx.lineTo(cx, childTopY);
+      ctx.moveTo(spineX, item.midY);
+      ctx.lineTo(childCardLeftX, item.midY);
       ctx.stroke();
     });
   }
 
-  // Draw current card
+  // Draw current node card
   drawEmployeeCard(
     ctx,
     {
       employee: layout.node.employee,
-      x: absCardX,
-      y: absCardY,
+      x: cardX,
+      y: cardY,
+      cardWidth: TREE_CARD_W,
       tier: layout.tier,
       isVirtual: layout.node.isVirtual,
+      isVacant: layout.node.isVacantNode,
       subordinateCount: layout.node.children.length,
       isCollapsed: layout.isCollapsed,
     },
     photoMap
   );
 
-  // Recurse into children
-  layout.children.forEach((child) => {
-    drawLaidOutTree(ctx, child, boxLeftX + child.boxOffsetX, boxTopY + CARD_H + V_GAP, photoMap);
+  // Recurse vertically down into children
+  childPlacements.forEach((item) => {
+    drawPortraitTree(ctx, item.child, rootOriginX, item.topY, photoMap);
   });
 };
 
@@ -685,17 +534,38 @@ const drawCorporateHeader = (
   ctx.font = '800 10.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
   ctx.fillText('PT PLN NUSANTARA POWER UNIT PEMBANGKITAN KAPUAS', titleStartX, 22);
 
-  ctx.fillStyle = '#173B65';
-  ctx.font = '900 20px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
-  ctx.fillText('STRUKTUR ORGANISASI', titleStartX, 38);
+  const unitHeading =
+    opts.selectedUnit === 'ALL' || opts.selectedUnit === 'OVERVIEW'
+      ? 'STRUKTUR ORGANISASI'
+      : `STRUKTUR ORGANISASI — ${opts.selectedUnit.toUpperCase()}`;
 
-  const unitLabel = opts.selectedUnit === 'ALL' ? 'Semua Unit Pelaksana' : opts.selectedUnit;
-  const modeLabel = opts.viewMode === 'tree' ? 'Bagan Atasan Langsung' : 'Level Jabatan';
-  const searchNote = opts.searchTerm.trim() ? `  •  Filter: "${opts.searchTerm.trim()}"` : '';
+  ctx.fillStyle = '#173B65';
+  ctx.font = '900 18.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+  ctx.fillText(truncateText(ctx, unitHeading, Math.max(360, canvasW - titleStartX - 230)), titleStartX, 38);
+
+  const unitLabel =
+    opts.selectedUnit === 'ALL' || opts.selectedUnit === 'OVERVIEW'
+      ? 'Seluruh Unit Kerja UP Kapuas'
+      : opts.selectedUnit;
+  const modeLabel =
+    opts.viewMode === 'tree'
+      ? 'Bagan Hierarki'
+      : opts.viewMode === 'bidang'
+      ? 'Kelompok Bidang'
+      : 'Level Jabatan';
+  const bidangNote =
+    opts.selectedBidang && opts.selectedBidang !== 'ALL' ? `  •  ${opts.selectedBidang}` : '';
+  const jabatanNote =
+    opts.selectedJabatan && opts.selectedJabatan !== 'ALL' ? `  •  ${opts.selectedJabatan}` : '';
+  const searchNote = opts.searchTerm.trim() ? `  •  Cari: "${opts.searchTerm.trim()}"` : '';
   ctx.fillStyle = '#64748B';
   ctx.font = '600 11px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
   ctx.fillText(
-    `${unitLabel}  •  Mode: ${modeLabel}  •  ${opts.totalPersonnel} Personel (${opts.linkedCount} Tersinkron Atasan)${searchNote}`,
+    truncateText(
+      ctx,
+      `${unitLabel}  •  ${modeLabel}  •  ${opts.totalPersonnel} Personel (${opts.linkedCount} Tersinkron Atasan)${bidangNote}${jabatanNote}${searchNote}`,
+      Math.max(360, canvasW - titleStartX - 230)
+    ),
     titleStartX,
     66
   );
@@ -770,6 +640,8 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   const allEmployees: Employee[] =
     opts.viewMode === 'tree'
       ? [...collectAllEmployeesFromTree(opts.structuredRoots), ...opts.unlinkedEmployees]
+      : opts.viewMode === 'bidang'
+      ? (opts.bidangGroups || []).flatMap((g) => g.employees)
       : [
           ...opts.tierHierarchy.managers,
           ...opts.tierHierarchy.asmans,
@@ -788,30 +660,35 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   });
 
   // 1. Measure logical dimensions depending on viewMode
-  let logicalBodyW = 1040;
+  let logicalBodyW = 820;
   let logicalBodyH = 400;
 
-  interface RootRow {
-    items: LaidOutTree[];
-    width: number;
-    height: number;
-  }
-
-  const rootRows: RootRow[] = [];
-  const ROOT_H_GAP = 48;
-  const ROOT_V_GAP = 56;
+  let measuredRoots: PortraitTreeLayout[] = [];
+  let maxRootWidth = 0;
+  const ROOT_V_GAP = 32;
   let treeAreaH = 0;
 
-  // Unlinked grid layout metrics (Tree mode)
-  const unlinkedCols = 4;
+  // Unlinked grid layout metrics (Tree mode — max 3 columns to preserve Portrait proportions)
+  const unlinkedCols = Math.min(3, Math.max(1, opts.unlinkedEmployees.length));
   const unlinkedRows = Math.ceil(opts.unlinkedEmployees.length / unlinkedCols);
-  const unlinkedGridW = unlinkedCols * CARD_W + (unlinkedCols - 1) * H_GAP;
+  const unlinkedGridW = unlinkedCols * CARD_W + Math.max(0, unlinkedCols - 1) * H_GAP;
   const unlinkedSectionH =
     opts.unlinkedEmployees.length > 0
       ? 64 + unlinkedRows * CARD_H + Math.max(0, unlinkedRows - 1) * GRID_ROW_GAP + 28
       : 0;
 
-  // Tiers mode layout metrics
+  // Vacant slots layout metrics (Tree mode)
+  const vacantSlots = opts.vacantSlots || [];
+  const vacantCols = Math.min(3, Math.max(1, vacantSlots.length));
+  const vacantRows = Math.ceil(vacantSlots.length / vacantCols);
+  const vacantGridW = vacantCols * CARD_W + Math.max(0, vacantCols - 1) * H_GAP;
+  const VACANT_CARD_H = 66;
+  const vacantSectionH =
+    vacantSlots.length > 0
+      ? 58 + vacantRows * VACANT_CARD_H + Math.max(0, vacantRows - 1) * 14 + 24
+      : 0;
+
+  // Tiers / Bidang mode layout metrics
   interface TierSection {
     label: string;
     tier: CardTier;
@@ -825,39 +702,52 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   const TIER_SECTION_GAP = 40;
 
   if (opts.viewMode === 'tree') {
-    const measuredRoots = opts.structuredRoots.map((root) =>
-      measureTree(root, 0, opts.collapsedNodes)
+    measuredRoots = opts.structuredRoots.map((root) =>
+      measurePortraitTree(root, 0, opts.collapsedNodes)
     );
 
-    let currentRow: RootRow = { items: [], width: 0, height: 0 };
-    measuredRoots.forEach((m) => {
-      const nextWidth =
-        currentRow.items.length === 0 ? m.width : currentRow.width + ROOT_H_GAP + m.width;
-      if (currentRow.items.length > 0 && nextWidth > MAX_ROW_WIDTH) {
-        rootRows.push(currentRow);
-        currentRow = { items: [m], width: m.width, height: m.height };
-      } else {
-        currentRow.items.push(m);
-        currentRow.width = nextWidth;
-        currentRow.height = Math.max(currentRow.height, m.height);
-      }
-    });
-    if (currentRow.items.length > 0) rootRows.push(currentRow);
-
-    const maxRootRowW = rootRows.reduce((mx, r) => Math.max(mx, r.width), 0);
+    maxRootWidth = measuredRoots.reduce((mx, r) => Math.max(mx, r.maxRight), 0);
     treeAreaH =
-      rootRows.reduce((sum, r) => sum + r.height, 0) +
-      Math.max(0, rootRows.length - 1) * ROOT_V_GAP;
+      measuredRoots.reduce((sum, r) => sum + r.height, 0) +
+      Math.max(0, measuredRoots.length - 1) * ROOT_V_GAP;
 
     logicalBodyW = Math.max(
-      1040,
-      maxRootRowW,
-      opts.unlinkedEmployees.length > 0 ? unlinkedGridW : 0
+      820,
+      maxRootWidth,
+      opts.unlinkedEmployees.length > 0 ? unlinkedGridW + 48 : 0,
+      vacantSlots.length > 0 ? vacantGridW + 48 : 0
     );
     logicalBodyH =
       treeAreaH +
-      (treeAreaH > 0 && unlinkedSectionH > 0 ? 44 : 0) +
-      unlinkedSectionH;
+      (treeAreaH > 0 && unlinkedSectionH > 0 ? 36 : 0) +
+      unlinkedSectionH +
+      (vacantSectionH > 0 && (treeAreaH > 0 || unlinkedSectionH > 0) ? 28 : 0) +
+      vacantSectionH;
+  } else if (opts.viewMode === 'bidang') {
+    (opts.bidangGroups || [])
+      .filter((g) => g.employees.length > 0)
+      .forEach((g) => {
+        const accent = getBidangAccent(g.bidang);
+        const cols = Math.min(TIER_COLS, g.employees.length);
+        const rows = Math.ceil(g.employees.length / TIER_COLS);
+        tierSections.push({
+          label: `${g.bidang} (${g.employees.length} Personel)`,
+          tier: 'mid',
+          accentHex: accent.barHex,
+          employees: g.employees,
+          cols,
+          rows,
+        });
+      });
+
+    const maxCols = tierSections.reduce((mx, s) => Math.max(mx, Math.min(TIER_COLS, s.employees.length)), 1);
+    const neededGridW = maxCols * CARD_W + Math.max(0, maxCols - 1) * H_GAP;
+    logicalBodyW = Math.max(1080, neededGridW);
+
+    logicalBodyH = tierSections.reduce((sum, s, idx) => {
+      const secH = 34 + s.rows * CARD_H + Math.max(0, s.rows - 1) * GRID_ROW_GAP;
+      return sum + secH + (idx > 0 ? TIER_SECTION_GAP : 0);
+    }, 0);
   } else {
     const rawTiers: Array<{ label: string; tier: CardTier; accentHex: string; list: Employee[] }> = [
       {
@@ -954,20 +844,17 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   let curY = HEADER_H + 36;
 
   if (opts.viewMode === 'tree') {
-    rootRows.forEach((row) => {
-      let rowCursorX = (logicalW - row.width) / 2;
-      row.items.forEach((rootLayout) => {
-        drawLaidOutTree(ctx, rootLayout, rowCursorX, curY, photoMap);
-        rowCursorX += rootLayout.width + ROOT_H_GAP;
-      });
-      curY += row.height + ROOT_V_GAP;
+    const treeOriginX = (logicalW - Math.max(TREE_CARD_W, maxRootWidth)) / 2;
+    measuredRoots.forEach((rootLayout) => {
+      drawPortraitTree(ctx, rootLayout, treeOriginX, curY, photoMap);
+      curY += rootLayout.height + ROOT_V_GAP;
     });
 
     if (opts.unlinkedEmployees.length > 0) {
-      if (rootRows.length > 0) {
-        curY += 16;
+      if (measuredRoots.length > 0) {
+        curY += 4;
       }
-      const boxW = Math.max(unlinkedGridW + 48, 860);
+      const boxW = Math.max(unlinkedGridW + 48, Math.min(logicalBodyW, 820));
       const boxX = (logicalW - boxW) / 2;
       const boxH = unlinkedSectionH;
 
@@ -983,7 +870,7 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText(
-        `Pegawai Belum Terhubung ke Atasan (${opts.unlinkedEmployees.length})`,
+        `Personel Penempatan Bidang / Belum Terhubung Atasan (${opts.unlinkedEmployees.length})`,
         boxX + 24,
         curY + 20
       );
@@ -1006,6 +893,67 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
           },
           photoMap
         );
+      });
+      curY += boxH;
+    }
+
+    if (vacantSlots.length > 0) {
+      if (measuredRoots.length > 0 || opts.unlinkedEmployees.length > 0) {
+        curY += 24;
+      }
+      const boxW = Math.max(vacantGridW + 48, Math.min(logicalBodyW, 820));
+      const boxX = (logicalW - boxW) / 2;
+      const boxH = vacantSectionH;
+
+      drawRoundedRect(ctx, boxX, curY, boxW, boxH, 14);
+      ctx.fillStyle = '#FFFBEB';
+      ctx.fill();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#B45309';
+      ctx.font = '800 12.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText(
+        `Penanda Jabatan Struktural Belum Terisi (${vacantSlots.length})`,
+        boxX + 24,
+        curY + 18
+      );
+
+      const gridLeft = boxX + (boxW - vacantGridW) / 2;
+      const gridTop = curY + 48;
+      vacantSlots.forEach((slot, idx) => {
+        const col = idx % vacantCols;
+        const row = Math.floor(idx / vacantCols);
+        const cx = gridLeft + col * (CARD_W + H_GAP);
+        const cy = gridTop + row * (VACANT_CARD_H + 14);
+
+        drawRoundedRect(ctx, cx, cy, CARD_W, VACANT_CARD_H, 10);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
+        ctx.setLineDash([4, 3]);
+        ctx.strokeStyle = '#FCD34D';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#B45309';
+        ctx.font = '800 9px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+        ctx.fillText('JABATAN KOSONG / BELUM TERISI', cx + 12, cy + 11);
+
+        ctx.fillStyle = '#173B65';
+        ctx.font = '800 11px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+        ctx.fillText(truncateText(ctx, slot.title, CARD_W - 24), cx + 12, cy + 26);
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = '500 9.5px "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+        ctx.fillText(truncateText(ctx, slot.bidang, CARD_W - 24), cx + 12, cy + 43);
       });
     }
   } else {
@@ -1064,12 +1012,80 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
 
   drawCorporateFooter(ctx, logicalW, logicalH);
 
-  // 3. Trigger File Download
+  // 3. Trigger File Download or Print
   const dateSlug = new Date().toISOString().slice(0, 10);
+  const printUnitLabel = (
+    opts.selectedUnit === 'ALL' || opts.selectedUnit === 'OVERVIEW'
+      ? 'Seluruh Unit Kerja UP Kapuas'
+      : opts.selectedUnit
+  ).replace(/[<>&"']/g, '');
   const unitSlug = (opts.selectedUnit === 'ALL' ? 'Semua-Unit' : opts.selectedUnit)
     .replace(/[^a-zA-Z0-9-_]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  const baseName = `Struktur-Organisasi-UP-Kapuas-${unitSlug || 'All'}-${dateSlug}`;
+  const baseName = `Struktur-Organisasi-${unitSlug || 'UP-Kapuas'}-${dateSlug}`;
+
+  if (opts.format === 'print') {
+    const imgDataUrl = canvas.toDataURL('image/png');
+    const isPortrait = opts.viewMode === 'tree' || logicalH > logicalW;
+    await new Promise<void>((resolve) => {
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      iframe.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(iframe);
+
+      const doc = iframe.contentWindow?.document;
+      if (!doc) {
+        document.body.removeChild(iframe);
+        resolve();
+        return;
+      }
+
+      doc.open();
+      doc.write(`<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Cetak Struktur Organisasi - ${printUnitLabel}</title>
+    <style>
+      @page { size: ${isPortrait ? 'A4 portrait' : 'A4 landscape'}; margin: 8mm; }
+      html, body { margin: 0; padding: 0; background: #fff; text-align: center; }
+      img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    </style>
+  </head>
+  <body>
+    <img src="${imgDataUrl}" alt="Struktur Organisasi ${printUnitLabel}" />
+  </body>
+</html>`);
+      doc.close();
+
+      let cleaned = false;
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        setTimeout(() => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+          resolve();
+        }, 400);
+      };
+
+      iframe.onload = () => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } finally {
+          cleanup();
+        }
+      };
+
+      setTimeout(cleanup, 4000);
+    });
+    return;
+  }
 
   if (opts.format === 'png') {
     const blob = await new Promise<Blob>((resolve, reject) => {
@@ -1090,8 +1106,8 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     return;
   }
 
-  // PDF Export: A3-proportioned page preserving exact aspect ratio so chart fills cleanly without distortion
-  const isLandscape = logicalW >= logicalH;
+  // PDF Export: Portrait A4-width sheet with proportional height for vertical Bagan Atasan, landscape A3-proportioned for wide views
+  const isLandscape = opts.viewMode === 'tree' ? false : logicalW >= logicalH;
   const maxLongEdgeMm = 420; // A3 long edge
   const minShortEdgeMm = 210;
   let pageW: number;
@@ -1101,8 +1117,8 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
     pageW = maxLongEdgeMm;
     pageH = Math.max(minShortEdgeMm, Math.round((logicalH / logicalW) * pageW));
   } else {
-    pageH = maxLongEdgeMm;
-    pageW = Math.max(minShortEdgeMm, Math.round((logicalW / logicalH) * pageH));
+    pageW = minShortEdgeMm; // A4 Portrait width (210mm) preserves readable card scale on tall trees
+    pageH = Math.max(297, Math.round((logicalH / logicalW) * pageW));
   }
 
   const doc = new jsPDF({
@@ -1125,7 +1141,7 @@ export const exportOrgChart = async (opts: ExportOrgChartOptions): Promise<void>
   const drawW = logicalW * fitScale;
   const drawH = logicalH * fitScale;
   const drawX = (pageW - drawW) / 2;
-  const drawY = (pageH - drawH) / 2;
+  const drawY = !isLandscape && drawH < availH * 0.85 ? marginMm : (pageH - drawH) / 2;
 
   const imgDataUrl = canvas.toDataURL('image/png');
   doc.addImage(imgDataUrl, 'PNG', drawX, drawY, drawW, drawH, undefined, 'FAST');

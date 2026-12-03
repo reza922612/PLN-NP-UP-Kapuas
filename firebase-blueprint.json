@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -1008,6 +1008,52 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["settingId", "videoUrl", "landingTitle", "landingSubtitle", "loginTitle", "loginDescription", "updatedByUid", "updatedAt"]
+    },
+    "OrgStructureConfig": {
+      "title": "OrgStructureConfig",
+      "description": "Per-unit dynamic organization chart configuration, custom position categories, node hierarchy, and display overrides separated from official employee records",
+      "type": "object",
+      "properties": {
+        "unitCode": { "type": "string", "enum": ["UPKS", "ULSR", "ULST", "ULKP", "ULSS"] },
+        "unitId": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "mode": { "type": "string", "enum": ["employee_data", "custom_structure"] },
+        "categories": { "type": "array" },
+        "nodes": { "type": "array" },
+        "excludedEmployeeIds": { "type": "array" },
+        "version": { "type": "number" },
+        "lastChangeSummary": { "type": "string", "maxLength": 500 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "updatedByEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "unitCode", "unitId", "mode", "categories", "nodes", "excludedEmployeeIds",
+        "version", "updatedByUid", "updatedByName", "updatedByEmail", "createdAt", "updatedAt"
+      ]
+    },
+    "OrgStructureRevision": {
+      "title": "OrgStructureRevision",
+      "description": "Immutable revision history and rollback snapshot for per-unit organization structure edits",
+      "type": "object",
+      "properties": {
+        "revisionId": { "type": "string", "maxLength": 128 },
+        "unitCode": { "type": "string", "enum": ["UPKS", "ULSR", "ULST", "ULKP", "ULSS"] },
+        "unitId": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "version": { "type": "number" },
+        "actionType": { "type": "string", "enum": ["CREATE", "UPDATE", "SYNC", "ROLLBACK"] },
+        "changeSummary": { "type": "string", "maxLength": 500 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "snapshot": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "revisionId", "unitCode", "unitId", "version", "actionType", "changeSummary",
+        "actorUid", "actorName", "actorEmail", "snapshot", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1162,6 +1208,14 @@
     "atk_stock_ledger/{ledgerId}": {
       "schema": "AtkStockLedger",
       "description": "Immutable ATK stock card movement ledger"
+    },
+    "org_structures/{unitCode}": {
+      "schema": "OrgStructureConfig",
+      "description": "Independent organization chart configuration per unit (UPKS, ULSR, ULST, ULKP, ULSS)"
+    },
+    "org_structure_revisions/{revisionId}": {
+      "schema": "OrgStructureRevision",
+      "description": "Immutable audit trail and rollback snapshots for organization chart changes"
     }
   }
 }

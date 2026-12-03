@@ -56,12 +56,6 @@ const MutationCorrectionModal: React.FC<MutationCorrectionModalProps> = ({
     [unitKerjaBaru]
   );
 
-  useEffect(() => {
-    if (!availableBidangOptions.includes(bidangBaru)) {
-      setBidangBaru(availableBidangOptions[0] || '');
-    }
-  }, [availableBidangOptions, bidangBaru]);
-
   if (!mutation) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -71,17 +65,17 @@ const MutationCorrectionModal: React.FC<MutationCorrectionModalProps> = ({
       setErrorMsg('Alasan koreksi wajib diisi untuk pencatatan jejak audit.');
       return;
     }
-    if (!jabatanBaru.trim() || !nomorSk.trim() || !effectiveDate || !tanggalSk) {
-      setErrorMsg('Pastikan Jabatan Baru, Nomor SK, Tanggal SK, dan Tanggal Efektif terisi.');
+    if (!nomorSk.trim() || !effectiveDate || !tanggalSk) {
+      setErrorMsg('Pastikan Nomor SK, Tanggal SK, dan Tanggal Efektif terisi.');
       return;
     }
 
     setSaving(true);
     try {
       await onCorrect(mutation, {
-        jabatanBaru: jabatanBaru.trim(),
-        bidangBaru: bidangBaru.trim(),
-        unitKerjaBaru: unitKerjaBaru.trim(),
+        jabatanBaru: jabatanBaru.trim() || mutation.jabatanBaru,
+        bidangBaru: bidangBaru.trim() || mutation.bidangBaru,
+        unitKerjaBaru: unitKerjaBaru.trim() || mutation.unitKerjaBaru,
         statusKepegawaianBaru: statusBaru,
         entitasEksternal: mutation.jenisMutasi === 'Eksternal' ? entitasEksternal.trim() : null,
         effectiveDate,
@@ -153,46 +147,51 @@ const MutationCorrectionModal: React.FC<MutationCorrectionModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Unit Kerja Tujuan
+                Unit Kerja Tujuan (Opsional)
               </label>
-              <select
+              <input
+                type="text"
+                list="correction-unit-list"
                 value={unitKerjaBaru}
                 onChange={(e) => setUnitKerjaBaru(e.target.value)}
+                placeholder={mutation.unitKerjaBaru}
                 className="w-full px-3.5 py-2 bg-[#F4F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-              >
+              />
+              <datalist id="correction-unit-list">
                 {MUTATION_UNIT_KERJA_OPTIONS.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
+                  <option key={u} value={u} />
                 ))}
-              </select>
+              </datalist>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Bidang Tujuan
+                Bidang Tujuan (Opsional)
               </label>
-              <select
+              <input
+                type="text"
+                list="correction-bidang-list"
                 value={bidangBaru}
                 onChange={(e) => setBidangBaru(e.target.value)}
+                placeholder={mutation.bidangBaru}
                 className="w-full px-3.5 py-2 bg-[#F4F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-              >
+              />
+              <datalist id="correction-bidang-list">
                 {availableBidangOptions.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
+                  <option key={b} value={b} />
                 ))}
-              </select>
+              </datalist>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Jabatan Baru
+                Jabatan Baru (Opsional)
               </label>
               <input
                 type="text"
                 value={jabatanBaru}
                 onChange={(e) => setJabatanBaru(e.target.value)}
+                placeholder={mutation.jabatanBaru}
                 className="w-full px-3.5 py-2 bg-[#F4F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
               />
             </div>

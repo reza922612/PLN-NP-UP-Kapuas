@@ -153,7 +153,8 @@ export type ActivityEntityType =
   | 'publikasi'
   | 'vehicle'
   | 'letter_number'
-  | 'atk';
+  | 'atk'
+  | 'org_structure';
 
 export interface ActivityLog {
   id?: string;
@@ -950,6 +951,76 @@ export interface CompanyProfileVideoConfig {
   updatedByUid?: string;
   updatedByName?: string | null;
   updatedAt?: any;
+}
+
+export type OrgStructureMode = 'employee_data' | 'custom_structure';
+export type OrgPositionStatus = 'Terisi' | 'Kosong' | 'Nonaktif';
+
+export interface OrgPositionCategoryItem {
+  id: string;
+  label: string;
+  tierRank: 0 | 1 | 2 | 3;
+  isDefault?: boolean;
+}
+
+export interface OrgStructureNodeItem {
+  nodeId: string;
+  unitId: SppdUnitWork;
+  positionTitle: string;
+  categoryId: string;
+  categoryLabel: string;
+  tierRank: 0 | 1 | 2 | 3;
+  bidang: string;
+  status: OrgPositionStatus;
+  employeeId?: string | null;
+  displayName: string;
+  nip?: string | null;
+  photoUrl?: string | null;
+  refJabatanResmi?: string | null;
+  refBidangResmi?: string | null;
+  refUnitResmi?: string | null;
+  parentNodeId?: string | null;
+  externalCoordinatorLabel?: string | null;
+  sortOrder: number;
+  allowDuplicateEmployee?: boolean;
+  notes?: string | null;
+}
+
+export interface OrgStructureConfig {
+  id?: string;
+  unitCode: 'UPKS' | 'ULSR' | 'ULST' | 'ULKP' | 'ULSS';
+  unitId: SppdUnitWork;
+  mode: OrgStructureMode;
+  categories: OrgPositionCategoryItem[];
+  nodes: OrgStructureNodeItem[];
+  excludedEmployeeIds: string[];
+  version: number;
+  lastChangeSummary?: string | null;
+  updatedByUid: string;
+  updatedByName: string;
+  updatedByEmail: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface OrgStructureRevision {
+  id?: string;
+  revisionId: string;
+  unitCode: 'UPKS' | 'ULSR' | 'ULST' | 'ULKP' | 'ULSS';
+  unitId: SppdUnitWork;
+  version: number;
+  actionType: 'CREATE' | 'UPDATE' | 'SYNC' | 'ROLLBACK';
+  changeSummary: string;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  snapshot: {
+    mode: OrgStructureMode;
+    categories: OrgPositionCategoryItem[];
+    nodes: OrgStructureNodeItem[];
+    excludedEmployeeIds: string[];
+  };
+  createdAt: any;
 }
 
 

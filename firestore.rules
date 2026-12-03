@@ -260,7 +260,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
              data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -1928,6 +1928,140 @@ service cloud.firestore {
                         canConfirmAtkTransferItemWrite(incoming().referenceId)
                       )
                     );
+      allow update, delete: if false;
+    }
+
+    // 25. Dynamic Organization Structure Configurations & Immutable Revision History
+    function isValidOrgUnitCode(unitCode) {
+      return unitCode in ['UPKS', 'ULSR', 'ULST', 'ULKP', 'ULSS'];
+    }
+
+    function isValidOrgUnitId(unitId) {
+      return unitId in [
+        'UP Kapuas',
+        'ULPLTD Sei Raya',
+        'ULPLTG/D Siantan',
+        'ULPLTD Ketapang',
+        'ULPLTD Sanggau dan Sintang'
+      ];
+    }
+
+    function isValidOrgCategoryList(categories) {
+      return categories is list &&
+             categories.size() > 0 &&
+             categories.size() <= 40 &&
+             categories[0] is map &&
+             categories[0].id is string && categories[0].id.size() > 0 && categories[0].id.size() <= 64 &&
+             categories[0].label is string && categories[0].label.size() > 0 && categories[0].label.size() <= 128 &&
+             categories[0].tierRank is int && categories[0].tierRank >= 0 && categories[0].tierRank <= 3;
+    }
+
+    function isValidOrgNodeList(nodes) {
+      return nodes is list &&
+             nodes.size() <= 500 &&
+             (nodes.size() == 0 || (
+               nodes[0] is map &&
+               nodes[0].nodeId is string && nodes[0].nodeId.size() > 0 && nodes[0].nodeId.size() <= 128 &&
+               nodes[0].positionTitle is string && nodes[0].positionTitle.size() <= 256 &&
+               nodes[0].categoryId is string && nodes[0].categoryId.size() <= 64 &&
+               nodes[0].categoryLabel is string && nodes[0].categoryLabel.size() <= 128 &&
+               nodes[0].tierRank is int && nodes[0].tierRank >= 0 && nodes[0].tierRank <= 3 &&
+               nodes[0].bidang is string && nodes[0].bidang.size() <= 256 &&
+               nodes[0].status in ['Terisi', 'Kosong', 'Nonaktif'] &&
+               nodes[0].displayName is string && nodes[0].displayName.size() <= 256 &&
+               nodes[0].sortOrder is number
+             ));
+    }
+
+    function isValidExcludedIdList(excluded) {
+      return excluded is list &&
+             excluded.size() <= 500 &&
+             (excluded.size() == 0 || (excluded[0] is string && excluded[0].size() <= 128));
+    }
+
+    function isValidOrgStructureConfig(data, unitCode) {
+      return data.keys().hasAll([
+               'unitCode', 'unitId', 'mode', 'categories', 'nodes', 'excludedEmployeeIds',
+               'version', 'updatedByUid', 'updatedByName', 'updatedByEmail', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'unitCode', 'unitId', 'mode', 'categories', 'nodes', 'excludedEmployeeIds',
+               'version', 'lastChangeSummary', 'updatedByUid', 'updatedByName', 'updatedByEmail',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.unitCode == unitCode &&
+             isValidOrgUnitCode(unitCode) &&
+             isValidOrgUnitId(data.unitId) &&
+             data.mode in ['employee_data', 'custom_structure'] &&
+             isValidOrgCategoryList(data.categories) &&
+             isValidOrgNodeList(data.nodes) &&
+             isValidExcludedIdList(data.excludedEmployeeIds) &&
+             data.version is int && data.version >= 1 && data.version <= 100000 &&
+             (!('lastChangeSummary' in data) || data.lastChangeSummary == null || (data.lastChangeSummary is string && data.lastChangeSummary.size() <= 500)) &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.updatedByEmail is string && data.updatedByEmail.size() > 0 && data.updatedByEmail.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /org_structures/{unitCode} {
+      allow get: if isValidId(unitCode) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(unitCode) && isAdmin() &&
+                    isValidOrgStructureConfig(incoming(), unitCode) &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(unitCode) && isAdmin() &&
+                    isValidOrgStructureConfig(incoming(), unitCode) &&
+                    incoming().unitCode == existing().unitCode &&
+                    incoming().unitId == existing().unitId &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(unitCode) && hasRole('super_admin');
+    }
+
+    function isValidOrgStructureSnapshot(snapshot) {
+      return snapshot is map &&
+             snapshot.keys().hasAll(['mode', 'categories', 'nodes', 'excludedEmployeeIds']) &&
+             snapshot.keys().hasOnly(['mode', 'categories', 'nodes', 'excludedEmployeeIds']) &&
+             snapshot.mode in ['employee_data', 'custom_structure'] &&
+             isValidOrgCategoryList(snapshot.categories) &&
+             isValidOrgNodeList(snapshot.nodes) &&
+             isValidExcludedIdList(snapshot.excludedEmployeeIds);
+    }
+
+    function isValidOrgStructureRevision(data, revisionId) {
+      return data.keys().hasAll([
+               'revisionId', 'unitCode', 'unitId', 'version', 'actionType', 'changeSummary',
+               'actorUid', 'actorName', 'actorEmail', 'snapshot', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'revisionId', 'unitCode', 'unitId', 'version', 'actionType', 'changeSummary',
+               'actorUid', 'actorName', 'actorEmail', 'snapshot', 'createdAt'
+             ]) &&
+             data.revisionId == revisionId &&
+             isValidOrgUnitCode(data.unitCode) &&
+             isValidOrgUnitId(data.unitId) &&
+             data.version is int && data.version >= 1 && data.version <= 100000 &&
+             data.actionType in ['CREATE', 'UPDATE', 'SYNC', 'ROLLBACK'] &&
+             data.changeSummary is string && data.changeSummary.size() > 0 && data.changeSummary.size() <= 500 &&
+             data.actorUid is string && data.actorUid.size() > 0 && data.actorUid.size() <= 128 &&
+             data.actorName is string && data.actorName.size() > 0 && data.actorName.size() <= 256 &&
+             data.actorEmail is string && data.actorEmail.size() > 0 && data.actorEmail.size() <= 256 &&
+             isValidOrgStructureSnapshot(data.snapshot) &&
+             data.createdAt is timestamp;
+    }
+
+    match /org_structure_revisions/{revisionId} {
+      allow get: if isValidId(revisionId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(revisionId) && isAdmin() &&
+                    isValidOrgStructureRevision(incoming(), revisionId) &&
+                    incoming().actorUid == request.auth.uid &&
+                    incoming().createdAt == request.time;
       allow update, delete: if false;
     }
   }
