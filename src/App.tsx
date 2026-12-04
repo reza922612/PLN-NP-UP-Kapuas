@@ -33,6 +33,7 @@ import LetterNumberManagement from './components/letter/LetterNumberManagement';
 import MutationManagement from './components/employee/MutationManagement';
 import AtkManagement from './components/atk/AtkManagement';
 import FtkIdealModule from './components/ftk/FtkIdealModule';
+import WlaModule from './components/wla/WlaModule';
 import LandingPage from './components/public/LandingPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
@@ -57,6 +58,7 @@ const TAB_TITLES: Record<string, string> = {
   certifications: 'Data Sertifikasi',
   'org-structure': 'Struktur Organisasi',
   'ftk-ideal': 'FTK Ideal Pegawai & Workforce Planning',
+  wla: 'Work Load Analysis (WLA)',
   'knowledge-sharing': 'Knowledge Sharing Forum',
   cop: 'Community Of Practice',
   inovasi: 'Inovasi Pegawai',
@@ -329,6 +331,8 @@ const MainApp: React.FC = () => {
         return <OrgStructure onSelectEmployee={(emp) => setSelectedEmployee(emp)} />;
       case 'ftk-ideal':
         return <FtkIdealModule employees={employees} />;
+      case 'wla':
+        return <WlaModule employees={employees} />;
       case 'activity-log':
         return <ActivityLog />;
       case 'settings':

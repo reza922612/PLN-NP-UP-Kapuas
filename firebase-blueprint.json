@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -1199,6 +1199,173 @@
         "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
         "actorUid", "actorName", "actorEmail", "createdAt"
       ]
+    },
+    "WlaStudy": {
+      "title": "WlaStudy",
+      "description": "Work Load Analysis (WLA) study header with version tracking and Draft/Review/Final governance",
+      "type": "object",
+      "properties": {
+        "studyId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 256 },
+        "tahunKajian": { "type": "number" },
+        "versiKajian": { "type": "string", "maxLength": 32 },
+        "versionNumber": { "type": "number" },
+        "status": { "type": "string", "enum": ["Draft", "Review", "Final"] },
+        "picPenyusun": { "type": "string", "maxLength": 256 },
+        "reviewer": { "type": "string", "maxLength": 256 },
+        "tanggalKajian": { "type": "string", "format": "date", "maxLength": 32 },
+        "catatanPerubahan": { "type": "string", "maxLength": 1000 },
+        "parentStudyId": { "type": "string", "maxLength": 128 },
+        "unitScopeLabel": { "type": "string", "maxLength": 256 },
+        "finalizedByUid": { "type": "string", "maxLength": 128 },
+        "finalizedByName": { "type": "string", "maxLength": 256 },
+        "finalizedAt": { "type": "string", "maxLength": 64 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "studyId", "title", "tahunKajian", "versiKajian", "versionNumber", "status",
+        "picPenyusun", "tanggalKajian", "unitScopeLabel",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "WlaWorkTimeParams": {
+      "title": "WlaWorkTimeParams",
+      "description": "Effective working time simulation parameters (SIMULASI) per WLA study",
+      "type": "object",
+      "properties": {
+        "paramId": { "type": "string", "maxLength": 128 },
+        "studyId": { "type": "string", "maxLength": 128 },
+        "tahunKajian": { "type": "number" },
+        "hariKerjaPertahun": { "type": "number" },
+        "cutiTahunan": { "type": "number" },
+        "cutiBesar": { "type": "number" },
+        "hariLiburNasional": { "type": "number" },
+        "estimasiSppdDinasLuar": { "type": "number" },
+        "upacaraNasional": { "type": "number" },
+        "kegiatanRutinPerusahaan": { "type": "number" },
+        "kelonggaranPribadiPct": { "type": "number" },
+        "jamKerjaPerHari": { "type": "number" },
+        "menitKerjaPerHari": { "type": "number" },
+        "metodePembulatan": { "type": "string", "enum": ["ceil", "round", "floor", "threshold_05"] },
+        "catatanSimulasi": { "type": "string", "maxLength": 1000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "paramId", "studyId", "tahunKajian", "hariKerjaPertahun", "cutiTahunan", "cutiBesar",
+        "hariLiburNasional", "estimasiSppdDinasLuar", "upacaraNasional", "kegiatanRutinPerusahaan",
+        "kelonggaranPribadiPct", "jamKerjaPerHari", "menitKerjaPerHari", "metodePembulatan",
+        "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "WlaActivity": {
+      "title": "WlaActivity",
+      "description": "Work Load Analysis master activity record per unit, bidang, subbidang, and position",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string", "maxLength": 128 },
+        "studyId": { "type": "string", "maxLength": 128 },
+        "dedupeKey": { "type": "string", "maxLength": 320 },
+        "nomorUrut": { "type": "number" },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "subBidang": { "type": "string", "maxLength": 256 },
+        "namaJabatan": { "type": "string", "maxLength": 256 },
+        "jenjangJabatan": { "type": "string", "maxLength": 128 },
+        "positionGrade": { "type": "string", "maxLength": 64 },
+        "uraianJabatan": { "type": "string", "maxLength": 1000 },
+        "targetKinerja": { "type": "string", "maxLength": 500 },
+        "namaAktivitas": { "type": "string", "maxLength": 500 },
+        "frekuensiPerTahun": { "type": "number" },
+        "satuanPekerjaan": { "type": "string", "maxLength": 128 },
+        "waktuMenit": { "type": "number" },
+        "jumlahPersonelDibutuhkan": { "type": "number" },
+        "hasilKerjaOutput": { "type": "string", "maxLength": 500 },
+        "totalWorkhourMenit": { "type": "number" },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "isActive": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "activityId", "studyId", "dedupeKey", "nomorUrut", "unitKerja", "bidang", "subBidang",
+        "namaJabatan", "jenjangJabatan", "positionGrade", "uraianJabatan", "targetKinerja",
+        "namaAktivitas", "frekuensiPerTahun", "satuanPekerjaan", "waktuMenit",
+        "jumlahPersonelDibutuhkan", "hasilKerjaOutput", "totalWorkhourMenit", "isActive",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "WlaRiskItem": {
+      "title": "WlaRiskItem",
+      "description": "Workload risk analysis and non-headcount / staffing mitigation plan (Analisa Resiko)",
+      "type": "object",
+      "properties": {
+        "riskId": { "type": "string", "maxLength": 128 },
+        "studyId": { "type": "string", "maxLength": 128 },
+        "nomorUrut": { "type": "number" },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "namaJabatan": { "type": "string", "maxLength": 256 },
+        "risikoBebanKerja": { "type": "string", "maxLength": 500 },
+        "penyebabRisiko": { "type": "string", "maxLength": 800 },
+        "dampak": { "type": "string", "maxLength": 800 },
+        "mitigasi": { "type": "string", "maxLength": 1000 },
+        "kategoriMitigasi": { "type": "string", "enum": ["Redistribusi Beban Kerja", "Otomatisasi & Digitalisasi", "Perbaikan Proses Kerja", "Pengaturan Shift / Kerja", "Penambahan / Pemenuhan SDM", "Pelatihan & Pengembangan Kompetensi"] },
+        "pic": { "type": "string", "maxLength": 256 },
+        "statusMitigasi": { "type": "string", "enum": ["Belum Dimulai", "Dalam Proses", "Selesai", "Pemantauan Berkala"] },
+        "likelihood": { "type": "number" },
+        "impact": { "type": "number" },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["Rendah", "Sedang", "Tinggi", "Ekstrem"] },
+        "keterangan": { "type": "string", "maxLength": 1000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "riskId", "studyId", "nomorUrut", "unitKerja", "bidang", "namaJabatan",
+        "risikoBebanKerja", "penyebabRisiko", "dampak", "mitigasi", "kategoriMitigasi",
+        "pic", "statusMitigasi", "likelihood", "impact", "riskScore", "riskLevel",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "WlaAuditLog": {
+      "title": "WlaAuditLog",
+      "description": "Immutable audit trail for WLA study parameters, activities, risks, version cloning, and FTK approvals",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 128 },
+        "studyId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "IMPORT", "STATUS_CHANGE", "VERSION_CLONE", "FTK_SYNC", "PARAMS"] },
+        "entityType": { "type": "string", "enum": ["study", "activity", "worktime_params", "risk", "bulk_import", "ftk_sync"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 256 },
+        "changeSummary": { "type": "string", "maxLength": 512 },
+        "beforeDataJson": { "type": "string", "maxLength": 16000 },
+        "afterDataJson": { "type": "string", "maxLength": 16000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
+        "actorUid", "actorName", "actorEmail", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1381,6 +1548,26 @@
     "ftk_audit_logs/{auditId}": {
       "schema": "FtkAuditLog",
       "description": "Immutable audit trail for FTK Ideal and Workforce Planning"
+    },
+    "wla_studies/{studyId}": {
+      "schema": "WlaStudy",
+      "description": "WLA study headers, versions, and Draft/Review/Final lifecycle states"
+    },
+    "wla_worktime_params/{paramId}": {
+      "schema": "WlaWorkTimeParams",
+      "description": "Effective working time simulation parameters per WLA study"
+    },
+    "wla_activities/{activityId}": {
+      "schema": "WlaActivity",
+      "description": "Master WLA workload activity items per unit, bidang, and jabatan"
+    },
+    "wla_risk_analyses/{riskId}": {
+      "schema": "WlaRiskItem",
+      "description": "Workload risk analysis and mitigation records"
+    },
+    "wla_audit_logs/{auditId}": {
+      "schema": "WlaAuditLog",
+      "description": "Immutable audit trail for Work Load Analysis"
     }
   }
 }

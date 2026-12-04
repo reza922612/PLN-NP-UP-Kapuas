@@ -260,7 +260,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
              data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -2317,6 +2317,320 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create: if isValidId(auditId) && isAdmin() &&
                     isValidFtkAuditLog(incoming(), auditId);
+      allow update, delete: if false;
+    }
+
+    // 27. Work Load Analysis (WLA) Module
+    function isValidWlaUnit(unitKerja) {
+      return unitKerja in [
+        'UP Kapuas',
+        'ULPLTD Sei Raya',
+        'ULPLTG/D Siantan',
+        'ULPLTD Ketapang',
+        'ULPLTD Sanggau dan Sintang'
+      ];
+    }
+
+    function isValidWlaStudy(data, studyId) {
+      return data.keys().hasAll([
+               'studyId', 'title', 'tahunKajian', 'versiKajian', 'versionNumber', 'status',
+               'picPenyusun', 'tanggalKajian', 'unitScopeLabel',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'studyId', 'title', 'tahunKajian', 'versiKajian', 'versionNumber', 'status',
+               'picPenyusun', 'reviewer', 'tanggalKajian', 'catatanPerubahan', 'parentStudyId',
+               'unitScopeLabel', 'finalizedByUid', 'finalizedByName', 'finalizedAt',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.studyId == studyId &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 256 &&
+             data.tahunKajian is int && data.tahunKajian >= 2024 && data.tahunKajian <= 2050 &&
+             data.versiKajian is string && data.versiKajian.size() > 0 && data.versiKajian.size() <= 32 &&
+             data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000 &&
+             data.status in ['Draft', 'Review', 'Final'] &&
+             data.picPenyusun is string && data.picPenyusun.size() > 0 && data.picPenyusun.size() <= 256 &&
+             (!('reviewer' in data) || data.reviewer == null || (data.reviewer is string && data.reviewer.size() <= 256)) &&
+             data.tanggalKajian is string && data.tanggalKajian.size() > 0 && data.tanggalKajian.size() <= 32 &&
+             (!('catatanPerubahan' in data) || data.catatanPerubahan == null || (data.catatanPerubahan is string && data.catatanPerubahan.size() <= 1000)) &&
+             (!('parentStudyId' in data) || data.parentStudyId == null || isValidId(data.parentStudyId)) &&
+             data.unitScopeLabel is string && data.unitScopeLabel.size() > 0 && data.unitScopeLabel.size() <= 256 &&
+             (!('finalizedByUid' in data) || data.finalizedByUid == null || (data.finalizedByUid is string && data.finalizedByUid.size() <= 128)) &&
+             (!('finalizedByName' in data) || data.finalizedByName == null || (data.finalizedByName is string && data.finalizedByName.size() <= 256)) &&
+             (!('finalizedAt' in data) || data.finalizedAt == null || (data.finalizedAt is string && data.finalizedAt.size() <= 64)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function canModifyWlaStudyChildrenAfter(studyId) {
+      return existsAfter(/databases/$(database)/documents/wla_studies/$(studyId)) && (
+        getAfter(/databases/$(database)/documents/wla_studies/$(studyId)).data.status != 'Final' ||
+        hasRole('super_admin')
+      );
+    }
+
+    function canModifyWlaStudyChildrenExisting(studyId) {
+      return exists(/databases/$(database)/documents/wla_studies/$(studyId)) && (
+        get(/databases/$(database)/documents/wla_studies/$(studyId)).data.status != 'Final' ||
+        hasRole('super_admin')
+      );
+    }
+
+    match /wla_studies/{studyId} {
+      allow get: if isValidId(studyId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(studyId) && isAdmin() &&
+                    isValidWlaStudy(incoming(), studyId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(studyId) && isAdmin() &&
+                    isValidWlaStudy(incoming(), studyId) &&
+                    (existing().status != 'Final' || hasRole('super_admin')) &&
+                    incoming().studyId == existing().studyId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByName == existing().createdByName &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(studyId) && isAdmin() &&
+                    (existing().status != 'Final' || hasRole('super_admin'));
+    }
+
+    function isValidWlaWorkTimeParams(data, paramId) {
+      return data.keys().hasAll([
+               'paramId', 'studyId', 'tahunKajian', 'hariKerjaPertahun', 'cutiTahunan', 'cutiBesar',
+               'hariLiburNasional', 'estimasiSppdDinasLuar', 'upacaraNasional', 'kegiatanRutinPerusahaan',
+               'kelonggaranPribadiPct', 'jamKerjaPerHari', 'menitKerjaPerHari', 'metodePembulatan',
+               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'paramId', 'studyId', 'tahunKajian', 'hariKerjaPertahun', 'cutiTahunan', 'cutiBesar',
+               'hariLiburNasional', 'estimasiSppdDinasLuar', 'upacaraNasional', 'kegiatanRutinPerusahaan',
+               'kelonggaranPribadiPct', 'jamKerjaPerHari', 'menitKerjaPerHari', 'metodePembulatan',
+               'catatanSimulasi', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.paramId == paramId &&
+             isValidId(data.studyId) &&
+             data.tahunKajian is int && data.tahunKajian >= 2024 && data.tahunKajian <= 2050 &&
+             data.hariKerjaPertahun is number && data.hariKerjaPertahun > 0 && data.hariKerjaPertahun <= 366 &&
+             data.cutiTahunan is number && data.cutiTahunan >= 0 && data.cutiTahunan <= 100 &&
+             data.cutiBesar is number && data.cutiBesar >= 0 && data.cutiBesar <= 100 &&
+             data.hariLiburNasional is number && data.hariLiburNasional >= 0 && data.hariLiburNasional <= 100 &&
+             data.estimasiSppdDinasLuar is number && data.estimasiSppdDinasLuar >= 0 && data.estimasiSppdDinasLuar <= 200 &&
+             data.upacaraNasional is number && data.upacaraNasional >= 0 && data.upacaraNasional <= 60 &&
+             data.kegiatanRutinPerusahaan is number && data.kegiatanRutinPerusahaan >= 0 && data.kegiatanRutinPerusahaan <= 120 &&
+             data.kelonggaranPribadiPct is number && data.kelonggaranPribadiPct >= 0 && data.kelonggaranPribadiPct <= 50 &&
+             data.jamKerjaPerHari is number && data.jamKerjaPerHari > 0 && data.jamKerjaPerHari <= 24 &&
+             data.menitKerjaPerHari is number && data.menitKerjaPerHari > 0 && data.menitKerjaPerHari <= 1440 &&
+             data.metodePembulatan in ['ceil', 'round', 'floor', 'threshold_05'] &&
+             (!('catatanSimulasi' in data) || data.catatanSimulasi == null || (data.catatanSimulasi is string && data.catatanSimulasi.size() <= 1000)) &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /wla_worktime_params/{paramId} {
+      allow get: if isValidId(paramId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(paramId) && isAdmin() &&
+                    isValidWlaWorkTimeParams(incoming(), paramId) &&
+                    canModifyWlaStudyChildrenAfter(incoming().studyId) &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(paramId) && isAdmin() &&
+                    isValidWlaWorkTimeParams(incoming(), paramId) &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId) &&
+                    incoming().paramId == existing().paramId &&
+                    incoming().studyId == existing().studyId &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(paramId) && isAdmin() &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId);
+    }
+
+    function isValidWlaActivity(data, activityId) {
+      return data.keys().hasAll([
+               'activityId', 'studyId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
+               'namaJabatan', 'jenjangJabatan', 'positionGrade', 'uraianJabatan', 'targetKinerja',
+               'namaAktivitas', 'frekuensiPerTahun', 'satuanPekerjaan', 'waktuMenit',
+               'jumlahPersonelDibutuhkan', 'hasilKerjaOutput', 'totalWorkhourMenit', 'isActive',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'activityId', 'studyId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
+               'namaJabatan', 'jenjangJabatan', 'positionGrade', 'uraianJabatan', 'targetKinerja',
+               'namaAktivitas', 'frekuensiPerTahun', 'satuanPekerjaan', 'waktuMenit',
+               'jumlahPersonelDibutuhkan', 'hasilKerjaOutput', 'totalWorkhourMenit', 'keterangan',
+               'isActive', 'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.activityId == activityId &&
+             isValidId(data.studyId) &&
+             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 320 &&
+             data.nomorUrut is number && data.nomorUrut >= 0 && data.nomorUrut <= 100000 &&
+             isValidWlaUnit(data.unitKerja) &&
+             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
+             data.subBidang is string && data.subBidang.size() <= 256 &&
+             data.namaJabatan is string && data.namaJabatan.size() > 0 && data.namaJabatan.size() <= 256 &&
+             data.jenjangJabatan is string && data.jenjangJabatan.size() > 0 && data.jenjangJabatan.size() <= 128 &&
+             data.positionGrade is string && data.positionGrade.size() <= 64 &&
+             data.uraianJabatan is string && data.uraianJabatan.size() <= 1000 &&
+             data.targetKinerja is string && data.targetKinerja.size() <= 500 &&
+             data.namaAktivitas is string && data.namaAktivitas.size() > 0 && data.namaAktivitas.size() <= 500 &&
+             data.frekuensiPerTahun is number && data.frekuensiPerTahun >= 0 && data.frekuensiPerTahun <= 1000000 &&
+             data.satuanPekerjaan is string && data.satuanPekerjaan.size() > 0 && data.satuanPekerjaan.size() <= 128 &&
+             data.waktuMenit is number && data.waktuMenit >= 0 && data.waktuMenit <= 100000 &&
+             data.jumlahPersonelDibutuhkan is number && data.jumlahPersonelDibutuhkan >= 0 && data.jumlahPersonelDibutuhkan <= 500 &&
+             data.hasilKerjaOutput is string && data.hasilKerjaOutput.size() <= 500 &&
+             data.totalWorkhourMenit is number && data.totalWorkhourMenit >= 0 &&
+             (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 1000)) &&
+             data.isActive is bool &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /wla_activities/{activityId} {
+      allow get: if isValidId(activityId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(activityId) && isAdmin() &&
+                    isValidWlaActivity(incoming(), activityId) &&
+                    canModifyWlaStudyChildrenAfter(incoming().studyId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(activityId) && isAdmin() &&
+                    isValidWlaActivity(incoming(), activityId) &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId) &&
+                    incoming().activityId == existing().activityId &&
+                    incoming().studyId == existing().studyId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByName == existing().createdByName &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(activityId) && isAdmin() &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId);
+    }
+
+    function isValidWlaRisk(data, riskId) {
+      return data.keys().hasAll([
+               'riskId', 'studyId', 'nomorUrut', 'unitKerja', 'bidang', 'namaJabatan',
+               'risikoBebanKerja', 'penyebabRisiko', 'dampak', 'mitigasi', 'kategoriMitigasi',
+               'pic', 'statusMitigasi', 'likelihood', 'impact', 'riskScore', 'riskLevel',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'riskId', 'studyId', 'nomorUrut', 'unitKerja', 'bidang', 'namaJabatan',
+               'risikoBebanKerja', 'penyebabRisiko', 'dampak', 'mitigasi', 'kategoriMitigasi',
+               'pic', 'statusMitigasi', 'likelihood', 'impact', 'riskScore', 'riskLevel',
+               'keterangan', 'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.riskId == riskId &&
+             isValidId(data.studyId) &&
+             data.nomorUrut is number && data.nomorUrut >= 0 && data.nomorUrut <= 100000 &&
+             isValidWlaUnit(data.unitKerja) &&
+             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
+             data.namaJabatan is string && data.namaJabatan.size() > 0 && data.namaJabatan.size() <= 256 &&
+             data.risikoBebanKerja is string && data.risikoBebanKerja.size() > 0 && data.risikoBebanKerja.size() <= 500 &&
+             data.penyebabRisiko is string && data.penyebabRisiko.size() <= 800 &&
+             data.dampak is string && data.dampak.size() <= 800 &&
+             data.mitigasi is string && data.mitigasi.size() > 0 && data.mitigasi.size() <= 1000 &&
+             data.kategoriMitigasi in [
+               'Redistribusi Beban Kerja',
+               'Otomatisasi & Digitalisasi',
+               'Perbaikan Proses Kerja',
+               'Pengaturan Shift / Kerja',
+               'Penambahan / Pemenuhan SDM',
+               'Pelatihan & Pengembangan Kompetensi'
+             ] &&
+             data.pic is string && data.pic.size() > 0 && data.pic.size() <= 256 &&
+             data.statusMitigasi in ['Belum Dimulai', 'Dalam Proses', 'Selesai', 'Pemantauan Berkala'] &&
+             data.likelihood is int && data.likelihood >= 1 && data.likelihood <= 5 &&
+             data.impact is int && data.impact >= 1 && data.impact <= 5 &&
+             data.riskScore is int && data.riskScore >= 1 && data.riskScore <= 25 &&
+             data.riskLevel in ['Rendah', 'Sedang', 'Tinggi', 'Ekstrem'] &&
+             (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 1000)) &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdByName is string && data.createdByName.size() > 0 && data.createdByName.size() <= 256 &&
+             data.updatedByUid is string && data.updatedByUid.size() > 0 && data.updatedByUid.size() <= 128 &&
+             data.updatedByName is string && data.updatedByName.size() > 0 && data.updatedByName.size() <= 256 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /wla_risk_analyses/{riskId} {
+      allow get: if isValidId(riskId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(riskId) && isAdmin() &&
+                    isValidWlaRisk(incoming(), riskId) &&
+                    canModifyWlaStudyChildrenAfter(incoming().studyId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(riskId) && isAdmin() &&
+                    isValidWlaRisk(incoming(), riskId) &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId) &&
+                    incoming().riskId == existing().riskId &&
+                    incoming().studyId == existing().studyId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdByName == existing().createdByName &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(riskId) && isAdmin() &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId);
+    }
+
+    function isValidWlaAuditLog(data, auditId) {
+      return data.keys().hasAll([
+               'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
+               'changeSummary', 'actorUid', 'actorName', 'actorEmail', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'auditId', 'studyId', 'action', 'entityType', 'entityId', 'entityLabel',
+               'changeSummary', 'beforeDataJson', 'afterDataJson',
+               'actorUid', 'actorName', 'actorEmail', 'createdAt'
+             ]) &&
+             data.auditId == auditId &&
+             (!('studyId' in data) || data.studyId == null || isValidId(data.studyId)) &&
+             data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'STATUS_CHANGE', 'VERSION_CLONE', 'FTK_SYNC', 'PARAMS'] &&
+             data.entityType in ['study', 'activity', 'worktime_params', 'risk', 'bulk_import', 'ftk_sync'] &&
+             data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
+             data.entityLabel is string && data.entityLabel.size() > 0 && data.entityLabel.size() <= 256 &&
+             data.changeSummary is string && data.changeSummary.size() > 0 && data.changeSummary.size() <= 512 &&
+             (!('beforeDataJson' in data) || data.beforeDataJson == null || (data.beforeDataJson is string && data.beforeDataJson.size() <= 16000)) &&
+             (!('afterDataJson' in data) || data.afterDataJson == null || (data.afterDataJson is string && data.afterDataJson.size() <= 16000)) &&
+             data.actorUid is string && data.actorUid == request.auth.uid &&
+             data.actorName is string && data.actorName.size() > 0 && data.actorName.size() <= 256 &&
+             data.actorEmail is string && data.actorEmail.size() > 0 && data.actorEmail.size() <= 256 &&
+             data.createdAt == request.time;
+    }
+
+    match /wla_audit_logs/{auditId} {
+      allow get: if isValidId(auditId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(auditId) && isAdmin() &&
+                    isValidWlaAuditLog(incoming(), auditId);
       allow update, delete: if false;
     }
   }

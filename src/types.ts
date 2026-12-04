@@ -156,7 +156,8 @@ export type ActivityEntityType =
   | 'atk'
   | 'org_structure'
   | 'ftk_ideal'
-  | 'workforce_planning';
+  | 'workforce_planning'
+  | 'wla';
 
 export interface ActivityLog {
   id?: string;
@@ -1140,6 +1141,164 @@ export interface FtkAuditLogEntry {
   auditId: string;
   action: FtkAuditAction;
   entityType: FtkAuditEntityType;
+  entityId: string;
+  entityLabel: string;
+  changeSummary: string;
+  beforeDataJson?: string | null;
+  afterDataJson?: string | null;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  createdAt: any;
+}
+
+export type WlaStudyStatus = 'Draft' | 'Review' | 'Final';
+export type WlaRoundingMode = 'ceil' | 'round' | 'floor' | 'threshold_05';
+export type WlaRiskLevel = 'Rendah' | 'Sedang' | 'Tinggi' | 'Ekstrem';
+export type WlaMitigationStatus =
+  | 'Belum Dimulai'
+  | 'Dalam Proses'
+  | 'Selesai'
+  | 'Pemantauan Berkala';
+export type WlaMitigationCategory =
+  | 'Redistribusi Beban Kerja'
+  | 'Otomatisasi & Digitalisasi'
+  | 'Perbaikan Proses Kerja'
+  | 'Pengaturan Shift / Kerja'
+  | 'Penambahan / Pemenuhan SDM'
+  | 'Pelatihan & Pengembangan Kompetensi';
+
+export interface WlaStudy {
+  id?: string;
+  studyId: string;
+  title: string;
+  tahunKajian: number;
+  versiKajian: string;
+  versionNumber: number;
+  status: WlaStudyStatus;
+  picPenyusun: string;
+  reviewer?: string | null;
+  tanggalKajian: string;
+  catatanPerubahan?: string | null;
+  parentStudyId?: string | null;
+  unitScopeLabel: string;
+  finalizedByUid?: string | null;
+  finalizedByName?: string | null;
+  finalizedAt?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface WlaWorkTimeParams {
+  id?: string;
+  paramId: string;
+  studyId: string;
+  tahunKajian: number;
+  hariKerjaPertahun: number;
+  cutiTahunan: number;
+  cutiBesar: number;
+  hariLiburNasional: number;
+  estimasiSppdDinasLuar: number;
+  upacaraNasional: number;
+  kegiatanRutinPerusahaan: number;
+  kelonggaranPribadiPct: number;
+  jamKerjaPerHari: number;
+  menitKerjaPerHari: number;
+  metodePembulatan: WlaRoundingMode;
+  catatanSimulasi?: string | null;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface WlaActivity {
+  id?: string;
+  activityId: string;
+  studyId: string;
+  dedupeKey: string;
+  nomorUrut: number;
+  unitKerja: SppdUnitWork;
+  bidang: string;
+  subBidang: string;
+  namaJabatan: string;
+  jenjangJabatan: string;
+  positionGrade: string;
+  uraianJabatan: string;
+  targetKinerja: string;
+  namaAktivitas: string;
+  frekuensiPerTahun: number;
+  satuanPekerjaan: string;
+  waktuMenit: number;
+  jumlahPersonelDibutuhkan: number;
+  hasilKerjaOutput: string;
+  totalWorkhourMenit: number;
+  keterangan?: string | null;
+  isActive: boolean;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface WlaRiskItem {
+  id?: string;
+  riskId: string;
+  studyId: string;
+  nomorUrut: number;
+  unitKerja: SppdUnitWork;
+  bidang: string;
+  namaJabatan: string;
+  risikoBebanKerja: string;
+  penyebabRisiko: string;
+  dampak: string;
+  mitigasi: string;
+  kategoriMitigasi: WlaMitigationCategory;
+  pic: string;
+  statusMitigasi: WlaMitigationStatus;
+  likelihood: number;
+  impact: number;
+  riskScore: number;
+  riskLevel: WlaRiskLevel;
+  keterangan?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type WlaAuditAction =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'IMPORT'
+  | 'STATUS_CHANGE'
+  | 'VERSION_CLONE'
+  | 'FTK_SYNC'
+  | 'PARAMS';
+
+export type WlaAuditEntityType =
+  | 'study'
+  | 'activity'
+  | 'worktime_params'
+  | 'risk'
+  | 'bulk_import'
+  | 'ftk_sync';
+
+export interface WlaAuditLogEntry {
+  id?: string;
+  auditId: string;
+  studyId?: string | null;
+  action: WlaAuditAction;
+  entityType: WlaAuditEntityType;
   entityId: string;
   entityLabel: string;
   changeSummary: string;

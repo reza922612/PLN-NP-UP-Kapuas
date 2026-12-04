@@ -26,6 +26,7 @@ import {
   ArrowLeftRight,
   Package,
   Target,
+  Gauge,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import SimapLogo from '../common/SimapLogo';
@@ -74,6 +75,7 @@ const Sidebar: React.FC<SidebarProps> = ({
         { id: 'certifications', label: 'Data Sertifikasi', icon: Award },
         { id: 'org-structure', label: 'Struktur Organisasi', icon: ShieldCheck },
         { id: 'ftk-ideal', label: 'FTK Ideal Pegawai', icon: Target },
+        { id: 'wla', label: 'Work Load Analysis', icon: Gauge },
       ],
     },
     {
