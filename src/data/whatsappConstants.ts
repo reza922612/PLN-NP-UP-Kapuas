@@ -58,9 +58,9 @@ export function toWaMeLink(recipientPhone: string, message: string): string {
 }
 
 export function resolveApiBaseUrl(): string {
-  const raw = String((import.meta as any).env?.VITE_API_BASE_URL || '').trim();
-  if (!raw) return '';
-  return raw.replace(/\/+$/, '');
+  // The frontend and Express API run on the same domain.
+  // Do not prepend VITE_API_BASE_URL, which previously added an invalid prefix.
+  return '';
 }
 
 export function buildApiUrl(apiPath: string): string {
