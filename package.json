@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "start": "node server.ts",
-    "build": "vite build",
-    "preview": "NODE_ENV=production node server.ts",
-    "clean": "rm -rf dist",
+    "start": "node build/server.js",
+    "build": "vite build && npm run build:server",
+    "build:server": "tsc server.ts --target ES2022 --module NodeNext --moduleResolution NodeNext --esModuleInterop --skipLibCheck --outDir build",
+    "preview": "NODE_ENV=production node build/server.js",
+    "clean": "rm -rf dist build",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
