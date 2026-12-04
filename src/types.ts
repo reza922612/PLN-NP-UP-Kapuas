@@ -157,7 +157,8 @@ export type ActivityEntityType =
   | 'org_structure'
   | 'ftk_ideal'
   | 'workforce_planning'
-  | 'wla';
+  | 'wla'
+  | 'tad';
 
 export interface ActivityLog {
   id?: string;
@@ -1309,6 +1310,119 @@ export interface WlaAuditLogEntry {
   actorEmail: string;
   createdAt: any;
 }
+
+export type TadUnitName =
+  | 'UP Kapuas'
+  | 'ULPLTD Sei Raya'
+  | 'ULPLTG/D Siantan'
+  | 'ULPLTD Ketapang'
+  | 'ULPLTD Sanggau dan Sintang';
+
+export type TadVendorName =
+  | 'PT PLN Paguntaka Cahaya Nusantara'
+  | 'PT Mitra Karya Prima'
+  | 'PT Sinar Timur Utama Raya'
+  | 'PT Cipta Jasa Selaras';
+
+export type TadReligion =
+  | 'Islam'
+  | 'Kristen'
+  | 'Katolik'
+  | 'Hindu'
+  | 'Buddha'
+  | 'Konghucu'
+  | 'Lainnya';
+
+export type TadEducationLevel =
+  | 'SD'
+  | 'SMP'
+  | 'SMA / SMK'
+  | 'D1'
+  | 'D2'
+  | 'D3'
+  | 'D4'
+  | 'S1'
+  | 'S2'
+  | 'S3'
+  | 'Lainnya';
+
+export interface TadCertificationItem {
+  certId: string;
+  namaSertifikasi?: string | null;
+  nomorSertifikat?: string | null;
+  lembagaPenerbit?: string | null;
+  tanggalTerbit?: string | null;
+  tanggalKedaluwarsa?: string | null;
+  fileUrl?: string | null;
+  fileName?: string | null;
+  keterangan?: string | null;
+}
+
+export interface TadEmployee {
+  id?: string;
+  tadId: string;
+  nama?: string | null;
+  nid?: string | null;
+  jabatan?: string | null;
+  unitKerja?: TadUnitName | string | null;
+  lokasiPembangkit?: string | null;
+  perusahaan?: TadVendorName | string | null;
+  logoPerusahaanUrl?: string | null;
+  agama?: TadReligion | string | null;
+  alamatLengkap?: string | null;
+  tempatLahir?: string | null;
+  tanggalLahir?: string | null;
+  tanggalMasukKerja?: string | null;
+  nomorKtp?: string | null;
+  nomorNpwp?: string | null;
+  email?: string | null;
+  pendidikanTerakhir?: TadEducationLevel | string | null;
+  fotoUrl?: string | null;
+  riwayatSertifikasi?: TadCertificationItem[];
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface TadVendorMaster {
+  id?: string;
+  vendorId: string;
+  namaPerusahaan: string;
+  kodeVendor?: string | null;
+  logoUrl?: string | null;
+  alamat?: string | null;
+  kontakPic?: string | null;
+  nomorTelepon?: string | null;
+  email?: string | null;
+  isActive: boolean;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type TadAuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'VENDOR_LOGO';
+export type TadAuditEntityType = 'tad_employee' | 'tad_vendor';
+
+export interface TadAuditLogEntry {
+  id?: string;
+  auditId: string;
+  action: TadAuditAction;
+  entityType: TadAuditEntityType;
+  entityId: string;
+  entityLabel: string;
+  changeSummary: string;
+  beforeDataJson?: string | null;
+  afterDataJson?: string | null;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  createdAt: any;
+}
+
 
 
 

@@ -26,7 +26,10 @@ export type FileCategory =
   | 'mutation_doc'
   | 'atk_nota'
   | 'atk_transfer'
-  | 'company_profile_media';
+  | 'company_profile_media'
+  | 'tad_photo'
+  | 'tad_vendor_logo'
+  | 'tad_cert';
 
 export interface UploadFileSmartOptions {
   file: File | Blob;

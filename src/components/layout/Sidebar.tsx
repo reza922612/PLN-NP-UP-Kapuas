@@ -27,6 +27,7 @@ import {
   Package,
   Target,
   Gauge,
+  UserCheck,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import SimapLogo from '../common/SimapLogo';
@@ -67,6 +68,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       items: [
         { id: 'employees', label: 'Data Pegawai', icon: Users },
         { id: 'add-employee', label: 'Input Pegawai', icon: UserPlus, hidden: role === 'viewer' },
+        { id: 'tad', label: 'Data Tenaga Alih Daya', icon: UserCheck },
         { id: 'mutations', label: 'Mutasi Unit & Jabatan', icon: ArrowLeftRight },
         { id: 'sppd', label: 'Pengajuan SPPD', icon: Plane },
         { id: 'letter-numbers', label: 'Nomor Surat & BA', icon: FileCheck2 },

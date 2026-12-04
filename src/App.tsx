@@ -34,6 +34,7 @@ import MutationManagement from './components/employee/MutationManagement';
 import AtkManagement from './components/atk/AtkManagement';
 import FtkIdealModule from './components/ftk/FtkIdealModule';
 import WlaModule from './components/wla/WlaModule';
+import TadModule from './components/tad/TadModule';
 import LandingPage from './components/public/LandingPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
@@ -50,6 +51,7 @@ const TAB_TITLES: Record<string, string> = {
   analytics: 'Laporan & Analitik',
   employees: 'Data Pegawai',
   'add-employee': 'Input Pegawai Baru',
+  tad: 'Data Tenaga Alih Daya (TAD)',
   mutations: 'Mutasi Unit & Jabatan',
   sppd: 'Pengajuan SPPD',
   'letter-numbers': 'Pengajuan Nomor Surat & Berita Acara',
@@ -333,6 +335,8 @@ const MainApp: React.FC = () => {
         return <FtkIdealModule employees={employees} />;
       case 'wla':
         return <WlaModule employees={employees} />;
+      case 'tad':
+        return <TadModule />;
       case 'activity-log':
         return <ActivityLog />;
       case 'settings':

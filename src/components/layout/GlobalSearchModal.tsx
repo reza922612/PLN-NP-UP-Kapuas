@@ -26,6 +26,11 @@ const NAV_SHORTCUTS = [
   { id: 'employees', label: 'Data Pegawai', desc: 'Daftar lengkap, filter, dan ekspor CSV/Excel/PDF' },
   { id: 'add-employee', label: 'Input Pegawai', desc: 'Tambah profil pegawai baru', hideViewer: true },
   {
+    id: 'tad',
+    label: 'Data Tenaga Alih Daya (TAD)',
+    desc: 'Dashboard, data personel TAD, perusahaan penyedia, unit & lokasi pembangkit',
+  },
+  {
     id: 'mutations',
     label: 'Mutasi Unit & Jabatan',
     desc: 'Pengelolaan mutasi internal/eksternal, persetujuan SK & histori pergerakan',

@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -376,7 +376,10 @@
             "mutation_doc",
             "atk_nota",
             "atk_transfer",
-            "company_profile_media"
+            "company_profile_media",
+            "tad_photo",
+            "tad_vendor_logo",
+            "tad_cert"
           ]
         },
         "isPublic": { "type": "boolean" },
@@ -1366,6 +1369,87 @@
         "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
         "actorUid", "actorName", "actorEmail", "createdAt"
       ]
+    },
+    "TadEmployee": {
+      "title": "TadEmployee",
+      "description": "Tenaga Alih Daya (TAD) master profile with 100% optional user input fields",
+      "type": "object",
+      "properties": {
+        "tadId": { "type": "string", "maxLength": 128 },
+        "nama": { "type": "string", "maxLength": 256 },
+        "nid": { "type": "string", "maxLength": 64 },
+        "jabatan": { "type": "string", "maxLength": 256 },
+        "unitKerja": { "type": "string", "maxLength": 128 },
+        "lokasiPembangkit": { "type": "string", "maxLength": 128 },
+        "perusahaan": { "type": "string", "maxLength": 256 },
+        "logoPerusahaanUrl": { "type": "string", "maxLength": 1024 },
+        "agama": { "type": "string", "maxLength": 64 },
+        "alamatLengkap": { "type": "string", "maxLength": 1000 },
+        "tempatLahir": { "type": "string", "maxLength": 128 },
+        "tanggalLahir": { "type": "string", "maxLength": 32 },
+        "tanggalMasukKerja": { "type": "string", "maxLength": 32 },
+        "nomorKtp": { "type": "string", "maxLength": 64 },
+        "nomorNpwp": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 256 },
+        "pendidikanTerakhir": { "type": "string", "maxLength": 64 },
+        "fotoUrl": { "type": "string", "maxLength": 1024 },
+        "riwayatSertifikasi": { "type": "array" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "tadId", "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "TadVendor": {
+      "title": "TadVendor",
+      "description": "Master data Perusahaan Penyedia Tenaga Alih Daya (TAD) dan logonya",
+      "type": "object",
+      "properties": {
+        "vendorId": { "type": "string", "maxLength": 128 },
+        "namaPerusahaan": { "type": "string", "maxLength": 256 },
+        "kodeVendor": { "type": "string", "maxLength": 64 },
+        "logoUrl": { "type": "string", "maxLength": 1024 },
+        "alamat": { "type": "string", "maxLength": 512 },
+        "kontakPic": { "type": "string", "maxLength": 256 },
+        "nomorTelepon": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 256 },
+        "isActive": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "vendorId", "namaPerusahaan", "isActive", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "TadAuditLog": {
+      "title": "TadAuditLog",
+      "description": "Immutable audit trail for Tenaga Alih Daya (TAD) data and vendor logo updates",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "VENDOR_LOGO"] },
+        "entityType": { "type": "string", "enum": ["tad_employee", "tad_vendor"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 256 },
+        "changeSummary": { "type": "string", "maxLength": 512 },
+        "beforeDataJson": { "type": "string", "maxLength": 16000 },
+        "afterDataJson": { "type": "string", "maxLength": 16000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
+        "actorUid", "actorName", "actorEmail", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1568,6 +1652,18 @@
     "wla_audit_logs/{auditId}": {
       "schema": "WlaAuditLog",
       "description": "Immutable audit trail for Work Load Analysis"
+    },
+    "tad_employees/{tadId}": {
+      "schema": "TadEmployee",
+      "description": "Tenaga Alih Daya (TAD) profiles with 100% optional user input fields"
+    },
+    "tad_vendors/{vendorId}": {
+      "schema": "TadVendor",
+      "description": "TAD vendor companies and their corporate logos"
+    },
+    "tad_audit_logs/{auditId}": {
+      "schema": "TadAuditLog",
+      "description": "Immutable audit trail for TAD records and vendor logos"
     }
   }
 }
