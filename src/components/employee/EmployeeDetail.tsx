@@ -19,12 +19,14 @@ import {
   BookOpen,
   ShieldCheck,
   Briefcase,
-  BellRing,
   Users,
   ArrowLeftRight,
   Clock,
   Plus,
   ArrowRight,
+  GraduationCap,
+  ClipboardCheck,
+  FileBadge2,
 } from 'lucide-react';
 import { QRCodeSVG, QRCodeCanvas } from 'qrcode.react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
@@ -33,34 +35,52 @@ import { logActivity } from '../../lib/activityLogger';
 import { useAuth } from '../../context/AuthContext';
 import { syncPublicVerification } from '../../lib/publicVerification';
 import { formatDate, calculateAge, calculateTenure, calculatePositionTenure, cn } from '../../lib/utils';
-import { evaluateCertificationStatus } from '../../lib/certificationStatus';
 import { SectionCard } from '../common/DashboardUI';
 import { StoredImage, StoredFileLink } from '../common/StoredFileUI';
 import DocumentScannerModal from './DocumentScannerModal';
 import MutationFormModal from './MutationFormModal';
 import { useMutations } from '../../hooks/useMutations';
+import { useEmployeeHistory } from '../../hooks/useEmployeeHistory';
 import { MUTATION_STATUS_META, inferMutationTypeBadge } from '../../data/mutationConstants';
 import { resolveEmployeeLifecycleStatus } from '../../data/orgUnits';
+import EducationHistorySection from './history/EducationHistorySection';
+import TrainingHistorySection from './history/TrainingHistorySection';
+import EvaluationHistorySection from './history/EvaluationHistorySection';
+import PositionHistorySection from './history/PositionHistorySection';
+import GradeHistorySection from './history/GradeHistorySection';
+import DigitalCvSection from './history/DigitalCvSection';
+
+export type EmployeeDetailTab =
+  | 'personal'
+  | 'employment'
+  | 'education'
+  | 'training'
+  | 'evaluation'
+  | 'position'
+  | 'grade'
+  | 'cv';
 
 interface EmployeeDetailProps {
   employee: Employee;
+  allEmployees?: Employee[];
+  initialTab?: EmployeeDetailTab;
   onBack: () => void;
   onEdit?: () => void;
   onPreviewVerify?: (employeeId: string) => void;
   onUpdateEmployee?: (id: string, data: Partial<Employee>) => Promise<void>;
 }
 
-type DetailTab = 'general' | 'legal' | 'family' | 'competency' | 'mutations' | 'documents';
-
 const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
   employee,
+  allEmployees,
+  initialTab = 'personal',
   onBack,
   onEdit,
   onPreviewVerify,
   onUpdateEmployee,
 }) => {
   const { profile } = useAuth();
-  const [activeSection, setActiveSection] = useState<DetailTab>('general');
+  const [activeSection, setActiveSection] = useState<EmployeeDetailTab>(initialTab);
   const [copied, setCopied] = useState(false);
   const [syncReady, setSyncReady] = useState(false);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
@@ -74,6 +94,38 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
     enabled: Boolean(employee.id),
     employeeIdFilter: employee.id,
   });
+  const {
+    educations,
+    trainings,
+    evaluations,
+    positions,
+    grades,
+    isAdminOrSuper,
+    canViewEvaluations,
+    saveEducation,
+    deleteEducation,
+    saveTraining,
+    deleteTraining,
+    bulkImportTrainings,
+    saveEvaluation,
+    deleteEvaluation,
+    savePosition,
+    deletePosition,
+    saveGrade,
+    deleteGrade,
+    logCvExport,
+  } = useEmployeeHistory({
+    enabled: Boolean(employee.id),
+    employeeId: employee.id,
+  });
+
+  useEffect(() => {
+    if (initialTab === 'evaluation' && !canViewEvaluations) {
+      setActiveSection('personal');
+    } else {
+      setActiveSection(initialTab);
+    }
+  }, [initialTab, employee.id, canViewEvaluations]);
 
   const verificationUrl = employee.id
     ? `${window.location.origin}/?verify=${encodeURIComponent(employee.id)}`
@@ -145,17 +197,21 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
     </div>
   );
 
-  const tabs: { id: DetailTab; label: string; icon: React.ElementType }[] = [
-    { id: 'general', label: 'Informasi Umum', icon: Briefcase },
-    { id: 'legal', label: 'Pendidikan & Legal', icon: ShieldCheck },
-    { id: 'family', label: `Data Keluarga (${employee.familyMembers?.length || 0})`, icon: Users },
-    { id: 'competency', label: 'Pelatihan & Sertifikasi', icon: Award },
-    { id: 'mutations', label: `Riwayat Mutasi (${employeeMutations.length})`, icon: ArrowLeftRight },
-    { id: 'documents', label: 'Arsip Scan & Dokumen', icon: FileText },
+  const tabs: { id: EmployeeDetailTab; label: string; icon: React.ElementType }[] = [
+    { id: 'personal', label: 'Data Pribadi', icon: UserIcon },
+    { id: 'employment', label: 'Data Kepegawaian', icon: Briefcase },
+    { id: 'education', label: `History Pendidikan (${educations.length})`, icon: GraduationCap },
+    { id: 'training', label: `History Pelatihan/Pembelajaran (${trainings.length})`, icon: BookOpen },
+    ...(canViewEvaluations
+      ? [{ id: 'evaluation' as const, label: `History Penilaian Semester (${evaluations.length})`, icon: ClipboardCheck }]
+      : []),
+    { id: 'position', label: `History Jabatan (${positions.length})`, icon: ArrowLeftRight },
+    { id: 'grade', label: `History Grade (${grades.length})`, icon: Award },
+    { id: 'cv', label: 'CV / Riwayat Hidup', icon: FileBadge2 },
   ];
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-16">
+    <div className="max-w-7xl mx-auto space-y-6 pb-16">
       {/* Top Action Header */}
       <div className="corporate-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -204,6 +260,14 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveSection('cv')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] border border-[#72C8F1]/50 rounded-xl text-xs font-bold hover:bg-[#0072BC] hover:text-white transition-colors"
+          >
+            <FileBadge2 size={14} />
+            CV / Riwayat Hidup
+          </button>
           {isAdmin && employee.id && (
             <button
               type="button"
@@ -432,15 +496,102 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
             </div>
 
             <div className="p-6 sm:p-8 space-y-8">
-              {activeSection === 'general' && (
+              {activeSection === 'personal' && (
+                <>
+                  <div className="space-y-4">
+                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2">
+                      Profil Personal &amp; Kontak
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                      <InfoItem label="Nama Lengkap" value={employee.fullName} />
+                      <InfoItem label="NIP" value={employee.nip} />
+                      <InfoItem label="Tanggal Lahir" value={formatDate(employee.tanggalLahir)} />
+                      <InfoItem label="Jenis Kelamin" value={employee.jenisKelamin} />
+                      <InfoItem label="Agama" value={employee.agama} />
+                      <InfoItem label="Pendidikan Terakhir (Master)" value={employee.pendidikanTerakhir} />
+                      <InfoItem label="Email Korporat" value={employee.emailKorporat} />
+                      <InfoItem label="Nomor Telepon" value={employee.noTelepon} />
+                      <InfoItem label="Alamat Lengkap" value={employee.alamatLengkap} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-2">
+                      <ShieldCheck size={14} /> Identitas Legal &amp; Jaminan Sosial
+                    </h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                      <InfoItem label="Nomor KTP (NIK)" value={employee.noKTP} />
+                      <InfoItem label="Nomor NPWP" value={employee.noNPWP} />
+                      <InfoItem label="BPJS Kesehatan" value={employee.noBPJSKesehatan} />
+                      <InfoItem label="BPJS Ketenagakerjaan" value={employee.noBPJSKetenagakerjaan} />
+                      <InfoItem label="Nomor KPS Pegawai" value={employee.noKPS} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-2">
+                      <Users size={14} /> Data Keluarga &amp; Jaminan Kesehatan ({employee.familyMembers?.length || 0})
+                    </h4>
+                    {employee.familyMembers && employee.familyMembers.length > 0 ? (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {employee.familyMembers.map((member, idx) => (
+                          <div
+                            key={member.id || idx}
+                            className="p-4 bg-[#F4F8FB] dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 truncate">
+                                  {member.nama}
+                                </p>
+                                <p className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] mt-0.5">
+                                  {member.hubunganKeluarga} · {member.jenisKelamin}
+                                </p>
+                              </div>
+                              <span
+                                className={cn(
+                                  'px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0',
+                                  member.jaminanKesehatan === 'Dijamin'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
+                                    : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                )}
+                              >
+                                {member.jaminanKesehatan}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 text-xs">
+                              <div>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase">Tanggal Lahir</p>
+                                <p className="font-semibold text-[#173B65] dark:text-slate-200 mt-0.5">
+                                  {formatDate(member.tanggalLahir)}
+                                </p>
+                              </div>
+                              <div>
+                                <p className="text-[10px] text-slate-400 font-bold uppercase">Nomor KPS</p>
+                                <p className="font-mono font-semibold text-[#173B65] dark:text-slate-200 mt-0.5 truncate">
+                                  {member.noKPS || '-'}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400 italic py-4 text-center">
+                        Belum ada data anggota keluarga yang tercatat untuk pegawai ini.
+                      </p>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {activeSection === 'employment' && (
                 <>
                   <div className="space-y-4">
                     <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2">
                       Informasi Kepegawaian &amp; Organisasi
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                      <InfoItem label="Nama Lengkap" value={employee.fullName} />
-                      <InfoItem label="NIP" value={employee.nip} />
                       <InfoItem label="Jabatan Lengkap" value={employee.jabatanLengkap} />
                       <InfoItem
                         label="Atasan Langsung"
@@ -476,7 +627,6 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
                       Administrasi Tanggal Penting
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                      <InfoItem label="Tanggal Lahir" value={formatDate(employee.tanggalLahir)} />
                       <InfoItem label="Tanggal Masuk" value={formatDate(employee.tanggalMasuk)} />
                       <InfoItem label="Tanggal CP" value={formatDate(employee.tanggalCalonPegawai)} />
                       <InfoItem label="Tanggal Pengangkatan" value={formatDate(employee.tanggalPengangkatan)} />
@@ -489,405 +639,256 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
                       <InfoItem label="Tgl Berakhir" value={formatDate(employee.tanggalBerakhirBekerja)} />
                     </div>
                   </div>
-                </>
-              )}
 
-              {activeSection === 'legal' && (
-                <>
+                  {/* Jejak Pergerakan & Riwayat Mutasi Pegawai */}
                   <div className="space-y-4">
-                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2">
-                      Profil Personal &amp; Pendidikan
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                      <InfoItem label="Pendidikan Terakhir" value={employee.pendidikanTerakhir} />
-                      <InfoItem label="Jenis Kelamin" value={employee.jenisKelamin} />
-                      <InfoItem label="Agama" value={employee.agama} />
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2">
-                      Identitas Legal &amp; Jaminan Sosial
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                      <InfoItem label="Nomor KTP (NIK)" value={employee.noKTP} />
-                      <InfoItem label="Nomor NPWP" value={employee.noNPWP} />
-                      <InfoItem label="BPJS Kesehatan" value={employee.noBPJSKesehatan} />
-                      <InfoItem label="BPJS Ketenagakerjaan" value={employee.noBPJSKetenagakerjaan} />
-                      <InfoItem label="Nomor KPS Pegawai" value={employee.noKPS} />
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {activeSection === 'family' && (
-                <div className="space-y-4">
-                  <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-2">
-                    <Users size={14} /> Data Keluarga &amp; Jaminan Kesehatan ({employee.familyMembers?.length || 0})
-                  </h4>
-                  {employee.familyMembers && employee.familyMembers.length > 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {employee.familyMembers.map((member, idx) => (
-                        <div
-                          key={member.id || idx}
-                          className="p-4 bg-[#F4F8FB] dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800 space-y-3"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 truncate">
-                                {member.nama}
-                              </p>
-                              <p className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] mt-0.5">
-                                {member.hubunganKeluarga} · {member.jenisKelamin}
-                              </p>
-                            </div>
-                            <span
-                              className={cn(
-                                'px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0',
-                                member.jaminanKesehatan === 'Dijamin'
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
-                                  : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                              )}
-                            >
-                              {member.jaminanKesehatan}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 text-xs">
-                            <div>
-                              <p className="text-[10px] text-slate-400 font-bold uppercase">Tanggal Lahir</p>
-                              <p className="font-semibold text-[#173B65] dark:text-slate-200 mt-0.5">
-                                {formatDate(member.tanggalLahir)}
-                              </p>
-                            </div>
-                            <div>
-                              <p className="text-[10px] text-slate-400 font-bold uppercase">Nomor KPS</p>
-                              <p className="font-mono font-semibold text-[#173B65] dark:text-slate-200 mt-0.5 truncate">
-                                {member.noKPS || '-'}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-400 italic py-6 text-center">
-                      Belum ada data anggota keluarga yang tercatat untuk pegawai ini.
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {activeSection === 'competency' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-2">
-                      <BookOpen size={14} /> Riwayat Pelatihan ({employee.trainings?.length || 0})
-                    </h4>
-                    {employee.trainings && employee.trainings.length > 0 ? (
-                      <div className="space-y-2.5">
-                        {employee.trainings.map((t, i) => (
-                          <div
-                            key={i}
-                            className="p-3.5 bg-[#F4F8FB] dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
-                                {t.namaPelatihan}
-                              </p>
-                              <p className="text-[11px] text-slate-400 font-medium mt-0.5">
-                                {formatDate(t.tanggalPelaksanaan)}
-                              </p>
-                            </div>
-                            {t.certificateUrl && (
-                              <StoredFileLink
-                                url={t.certificateUrl}
-                                fileName={t.namaPelatihan}
-                                className="p-2 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors shrink-0"
-                                title="Lihat Dokumen Pelatihan"
-                              >
-                                <FileText size={14} />
-                              </StoredFileLink>
-                            )}
-                          </div>
-                        ))}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+                      <div>
+                        <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider flex items-center gap-2">
+                          <ArrowLeftRight size={14} /> Jejak Pergerakan &amp; Riwayat Mutasi Pegawai ({employeeMutations.length})
+                        </h4>
+                        <p className="text-[11px] text-slate-400 font-medium mt-0.5 font-mono">
+                          Penelusuran permanen NIP {employee.nip} · Penempatan Saat Ini: {employee.unitPelaksana}
+                        </p>
                       </div>
-                    ) : (
-                      <p className="text-xs text-slate-400 italic py-4">
-                        Belum ada riwayat pelatihan tercatat.
-                      </p>
-                    )}
-                  </div>
+                      {isAdmin && employee.id && (
+                        <button
+                          type="button"
+                          onClick={() => setIsMutationModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] text-white text-xs font-bold hover:bg-[#173B65] transition-colors shrink-0"
+                        >
+                          <Plus size={14} />
+                          Ajukan Mutasi
+                        </button>
+                      )}
+                    </div>
 
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2 flex items-center gap-2">
-                      <Award size={14} /> Sertifikasi ({employee.certifications?.length || 0})
-                    </h4>
-                    {employee.certifications && employee.certifications.length > 0 ? (
-                      <div className="space-y-2.5">
-                        {employee.certifications.map((c, i) => {
-                          const { statusType, daysLeft } = evaluateCertificationStatus(c.masaBerlaku);
-                          const isExpiringSoon = statusType === 'warning';
+                    {employeeMutations.length > 0 ? (
+                      <div className="relative pl-6 space-y-5 before:content-[''] before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-700">
+                        {employeeMutations.map((mut) => {
+                          const statusMeta =
+                            MUTATION_STATUS_META[mut.status] ||
+                            MUTATION_STATUS_META['Menunggu Persetujuan'];
+                          const effYear = (mut.effectiveDate || '').slice(0, 4) || '-';
                           return (
-                            <div
-                              key={i}
-                              className={
-                                isExpiringSoon
-                                  ? 'p-3.5 bg-red-50/70 dark:bg-red-950/30 rounded-xl border border-red-300 dark:border-red-800/80 border-l-4 border-l-red-500 flex items-center justify-between gap-3'
-                                  : 'p-3.5 bg-[#F4F8FB] dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3'
-                              }
-                            >
-                              <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
-                                    {c.namaSertifikasi}
-                                  </p>
-                                  {isExpiringSoon && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-extrabold shrink-0">
-                                      <BellRing size={10} />
-                                      {daysLeft === 0 ? 'Berakhir Hari Ini' : `H-${daysLeft} ≤ 30 Hari`}
+                            <div key={mut.id} className="relative">
+                              <span
+                                className={cn(
+                                  'absolute -left-6 top-1.5 w-5 h-5 rounded-full border-2 border-white dark:border-[#0E1A2E] flex items-center justify-center shadow-xs',
+                                  mut.status === 'Diterapkan'
+                                    ? 'bg-emerald-500 text-white'
+                                    : mut.status === 'Ditolak'
+                                    ? 'bg-red-500 text-white'
+                                    : 'bg-[#0072BC] text-white'
+                                )}
+                              >
+                                <Clock size={10} />
+                              </span>
+
+                              <div className="p-4 rounded-2xl bg-[#F4F8FB] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div>
+                                    <p className="text-xs font-extrabold text-[#173B65] dark:text-white">
+                                      {effYear} – {mut.unitKerjaBaru} – {mut.jabatanBaru}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                      Efektif: <strong>{formatDate(mut.effectiveDate)}</strong> ·{' '}
+                                      {inferMutationTypeBadge(mut.jenisMutasi, mut.arahMutasi)} ·{' '}
+                                      {mut.kategoriMutasi}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={cn(
+                                      'px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0',
+                                      statusMeta.badgeClass
+                                    )}
+                                  >
+                                    {statusMeta.label}
+                                  </span>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] bg-white dark:bg-[#0E1A2E] p-3 rounded-xl border border-slate-100 dark:border-slate-800">
+                                  <div className="space-y-0.5">
+                                    <p className="text-[10px] font-bold uppercase text-slate-400">
+                                      Sebelumnya
+                                    </p>
+                                    <p className="font-semibold text-slate-600 dark:text-slate-300">
+                                      {mut.jabatanSebelumnya}
+                                    </p>
+                                    <p className="text-slate-400">
+                                      {mut.unitKerjaSebelumnya} · {mut.bidangSebelumnya}
+                                    </p>
+                                  </div>
+                                  <div className="space-y-0.5">
+                                    <p className="text-[10px] font-bold uppercase text-[#0072BC] dark:text-[#72C8F1] flex items-center gap-1">
+                                      <ArrowRight size={11} /> Penempatan Baru
+                                    </p>
+                                    <p className="font-bold text-[#173B65] dark:text-slate-100">
+                                      {mut.jabatanBaru}
+                                    </p>
+                                    <p className="text-[#0072BC] dark:text-[#72C8F1] font-medium">
+                                      {mut.unitKerjaBaru} · {mut.bidangBaru}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                                  <div className="space-x-2">
+                                    <span className="font-mono font-bold text-[#173B65] dark:text-slate-200">
+                                      SK: {mut.nomorSk}
                                     </span>
+                                    <span>· Tgl SK: {formatDate(mut.tanggalSk)}</span>
+                                    <span>· Diproses: {mut.approvedByName || mut.createdByName}</span>
+                                  </div>
+                                  {mut.dokumenPendukung?.url && (
+                                    <StoredFileLink
+                                      url={mut.dokumenPendukung.url}
+                                      fileName={mut.dokumenPendukung.name}
+                                      className="inline-flex items-center gap-1 text-[#0072BC] dark:text-[#72C8F1] font-bold hover:underline"
+                                    >
+                                      <FileText size={12} />
+                                      Dokumen SK
+                                    </StoredFileLink>
                                   )}
                                 </div>
-                                <p
-                                  className={
-                                    isExpiringSoon
-                                      ? 'text-[11px] text-red-600 dark:text-red-400 font-semibold mt-0.5'
-                                      : 'text-[11px] text-slate-400 font-medium mt-0.5'
-                                  }
-                                >
-                                  Terbit: {formatDate(c.tanggalPelaksanaan)} · Berlaku: {formatDate(c.masaBerlaku)}
-                                </p>
                               </div>
-                              {c.certificateUrl && (
-                                <StoredFileLink
-                                  url={c.certificateUrl}
-                                  fileName={c.namaSertifikasi}
-                                  className="p-2 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors shrink-0"
-                                  title="Lihat Sertifikat"
-                                >
-                                  <FileText size={14} />
-                                </StoredFileLink>
-                              )}
                             </div>
                           );
                         })}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-400 italic py-4">
-                        Belum ada riwayat sertifikasi tercatat.
-                      </p>
+                      <div className="p-5 rounded-2xl bg-[#F4F8FB] dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-center">
+                        <p className="text-xs font-bold text-[#173B65] dark:text-slate-200">
+                          Belum ada riwayat perpindahan / mutasi tercatat untuk NIP {employee.nip}
+                        </p>
+                      </div>
                     )}
                   </div>
-                </div>
-              )}
 
-              {activeSection === 'mutations' && (
-                <div className="space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-                    <div>
-                      <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider flex items-center gap-2">
-                        <ArrowLeftRight size={14} /> Jejak Pergerakan &amp; Riwayat Mutasi Pegawai
+                  {/* Arsip Scan & Digital Dossier */}
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                      <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider">
+                        Dokumen Fisik Terpindai ({employee.scannedDocuments?.length || 0})
                       </h4>
-                      <p className="text-[11px] text-slate-400 font-medium mt-0.5 font-mono">
-                        Penelusuran permanen NIP {employee.nip} · Penempatan Saat Ini: {employee.unitPelaksana}
-                      </p>
+                      {isAdmin && employee.id && (
+                        <button
+                          type="button"
+                          onClick={() => setIsScannerOpen(true)}
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
+                        >
+                          <ScanLine size={13} />
+                          + Pindai Baru
+                        </button>
+                      )}
                     </div>
-                    {isAdmin && employee.id && (
-                      <button
-                        type="button"
-                        onClick={() => setIsMutationModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] text-white text-xs font-bold hover:bg-[#173B65] transition-colors shrink-0"
-                      >
-                        <Plus size={14} />
-                        Ajukan Mutasi
-                      </button>
-                    )}
-                  </div>
 
-                  {employeeMutations.length > 0 ? (
-                    <div className="relative pl-6 space-y-5 before:content-[''] before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-700">
-                      {employeeMutations.map((mut) => {
-                        const statusMeta =
-                          MUTATION_STATUS_META[mut.status] ||
-                          MUTATION_STATUS_META['Menunggu Persetujuan'];
-                        const effYear = (mut.effectiveDate || '').slice(0, 4) || '-';
-                        return (
-                          <div key={mut.id} className="relative">
-                            <span
-                              className={cn(
-                                'absolute -left-6 top-1.5 w-5 h-5 rounded-full border-2 border-white dark:border-[#0E1A2E] flex items-center justify-center shadow-xs',
-                                mut.status === 'Diterapkan'
-                                  ? 'bg-emerald-500 text-white'
-                                  : mut.status === 'Ditolak'
-                                  ? 'bg-red-500 text-white'
-                                  : 'bg-[#0072BC] text-white'
-                              )}
+                    {employee.scannedDocuments && employee.scannedDocuments.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        {employee.scannedDocuments.map((docItem, idx) => (
+                          <div
+                            key={docItem.id || idx}
+                            className="p-3.5 bg-[#F4F8FB] dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center gap-3.5"
+                          >
+                            <StoredFileLink
+                              url={docItem.fileUrl}
+                              fileName={docItem.title}
+                              className="w-12 h-12 rounded-xl bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 flex items-center justify-center"
                             >
-                              <Clock size={10} />
-                            </span>
-
-                            <div className="p-4 rounded-2xl bg-[#F4F8FB] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div>
-                                  <p className="text-xs font-extrabold text-[#173B65] dark:text-white">
-                                    {effYear} – {mut.unitKerjaBaru} – {mut.jabatanBaru}
-                                  </p>
-                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                                    Efektif: <strong>{formatDate(mut.effectiveDate)}</strong> ·{' '}
-                                    {inferMutationTypeBadge(mut.jenisMutasi, mut.arahMutasi)} ·{' '}
-                                    {mut.kategoriMutasi}
-                                  </p>
-                                </div>
-                                <span
-                                  className={cn(
-                                    'px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0',
-                                    statusMeta.badgeClass
-                                  )}
-                                >
-                                  {statusMeta.label}
-                                </span>
-                              </div>
-
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] bg-white dark:bg-[#0E1A2E] p-3 rounded-xl border border-slate-100 dark:border-slate-800">
-                                <div className="space-y-0.5">
-                                  <p className="text-[10px] font-bold uppercase text-slate-400">
-                                    Sebelumnya
-                                  </p>
-                                  <p className="font-semibold text-slate-600 dark:text-slate-300">
-                                    {mut.jabatanSebelumnya}
-                                  </p>
-                                  <p className="text-slate-400">
-                                    {mut.unitKerjaSebelumnya} · {mut.bidangSebelumnya}
-                                  </p>
-                                </div>
-                                <div className="space-y-0.5">
-                                  <p className="text-[10px] font-bold uppercase text-[#0072BC] dark:text-[#72C8F1] flex items-center gap-1">
-                                    <ArrowRight size={11} /> Penempatan Baru
-                                  </p>
-                                  <p className="font-bold text-[#173B65] dark:text-slate-100">
-                                    {mut.jabatanBaru}
-                                  </p>
-                                  <p className="text-[#0072BC] dark:text-[#72C8F1] font-medium">
-                                    {mut.unitKerjaBaru} · {mut.bidangBaru}
-                                  </p>
-                                  {mut.entitasEksternal && (
-                                    <p className="text-amber-600 dark:text-amber-400 font-semibold">
-                                      Entitas: {mut.entitasEksternal}
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-                                <div className="space-x-2">
-                                  <span className="font-mono font-bold text-[#173B65] dark:text-slate-200">
-                                    SK: {mut.nomorSk}
-                                  </span>
-                                  <span>· Tgl SK: {formatDate(mut.tanggalSk)}</span>
-                                  <span>
-                                    · Diproses: {mut.approvedByName || mut.createdByName}
-                                  </span>
-                                </div>
-                                {mut.dokumenPendukung?.url && (
-                                  <StoredFileLink
-                                    url={mut.dokumenPendukung.url}
-                                    fileName={mut.dokumenPendukung.name}
-                                    className="inline-flex items-center gap-1 text-[#0072BC] dark:text-[#72C8F1] font-bold hover:underline"
-                                  >
-                                    <FileText size={12} />
-                                    Dokumen SK
-                                  </StoredFileLink>
-                                )}
-                              </div>
+                              <StoredImage
+                                src={docItem.fileUrl}
+                                alt={docItem.title}
+                                className="w-full h-full object-cover"
+                                fallback={<FileText size={16} className="text-[#0072BC]" />}
+                              />
+                            </StoredFileLink>
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <span className="inline-block px-2 py-0.5 rounded bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] text-[10px] font-bold">
+                                {docItem.category}
+                              </span>
+                              <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
+                                {docItem.title}
+                              </p>
+                              <p className="text-[10px] text-slate-400 font-medium">
+                                Scan: {formatDate(docItem.scannedAt)}
+                              </p>
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="p-6 rounded-2xl bg-[#F4F8FB] dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-center space-y-2">
-                      <p className="text-xs font-bold text-[#173B65] dark:text-slate-200">
-                        Belum ada riwayat perpindahan / mutasi tercatat untuk NIP {employee.nip}
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400 italic py-4 text-center">
+                        Belum ada dokumen fisik yang dipindai melalui kamera.
                       </p>
-                      <p className="text-[11px] text-slate-400">
-                        Penempatan saat ini: {employee.unitPelaksana} · {employee.jabatanLengkap}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeSection === 'documents' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-                    <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider">
-                      Dokumen Fisik Terpindai ({employee.scannedDocuments?.length || 0})
-                    </h4>
-                    {isAdmin && employee.id && (
-                      <button
-                        type="button"
-                        onClick={() => setIsScannerOpen(true)}
-                        className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline"
-                      >
-                        <ScanLine size={13} />
-                        + Pindai Baru
-                      </button>
                     )}
                   </div>
+                </>
+              )}
 
-                  {employee.scannedDocuments && employee.scannedDocuments.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {employee.scannedDocuments.map((docItem, idx) => (
-                        <div
-                          key={docItem.id || idx}
-                          className="p-3.5 bg-[#F4F8FB] dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center gap-3.5 hover:border-[#0072BC]/40 transition-colors"
-                        >
-                          <StoredFileLink
-                            url={docItem.fileUrl}
-                            fileName={docItem.title}
-                            className="w-14 h-14 rounded-xl bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 overflow-hidden shrink-0 flex items-center justify-center"
-                          >
-                            <StoredImage
-                              src={docItem.fileUrl}
-                              alt={docItem.title}
-                              className="w-full h-full object-cover"
-                              fallback={<FileText size={18} className="text-[#0072BC]" />}
-                            />
-                          </StoredFileLink>
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <span className="inline-block px-2 py-0.5 rounded bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] text-[10px] font-bold">
-                              {docItem.category}
-                            </span>
-                            <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
-                              {docItem.title}
-                            </p>
-                            {docItem.notes && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                                {docItem.notes}
-                              </p>
-                            )}
-                            <p className="text-[10px] text-slate-400 font-medium">
-                              Scan: {formatDate(docItem.scannedAt)}
-                            </p>
-                          </div>
-                          <a
-                            href={docItem.fileUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="p-2 rounded-xl bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors shrink-0"
-                            title="Buka Hasil Scan"
-                          >
-                            <ExternalLink size={14} />
-                          </a>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-400 italic py-6 text-center">
-                      Belum ada dokumen fisik yang dipindai melalui kamera.
-                    </p>
-                  )}
-                </div>
+              {activeSection === 'education' && (
+                <EducationHistorySection
+                  employee={employee}
+                  records={educations}
+                  canManage={isAdminOrSuper}
+                  onSave={saveEducation}
+                  onDelete={deleteEducation}
+                />
+              )}
+
+              {activeSection === 'training' && (
+                <TrainingHistorySection
+                  employee={employee}
+                  allEmployees={allEmployees}
+                  records={trainings}
+                  canManage={isAdminOrSuper}
+                  onSave={saveTraining}
+                  onDelete={deleteTraining}
+                  onBulkImport={isAdminOrSuper ? bulkImportTrainings : undefined}
+                />
+              )}
+
+              {activeSection === 'evaluation' && (
+                <EvaluationHistorySection
+                  employee={employee}
+                  records={evaluations}
+                  canManage={isAdminOrSuper}
+                  canView={canViewEvaluations}
+                  onSave={saveEvaluation}
+                  onDelete={deleteEvaluation}
+                />
+              )}
+
+              {activeSection === 'position' && (
+                <PositionHistorySection
+                  employee={employee}
+                  records={positions}
+                  canManage={isAdminOrSuper}
+                  onSave={savePosition}
+                  onDelete={deletePosition}
+                />
+              )}
+
+              {activeSection === 'grade' && (
+                <GradeHistorySection
+                  employee={employee}
+                  records={grades}
+                  canManage={isAdminOrSuper}
+                  onSave={saveGrade}
+                  onDelete={deleteGrade}
+                />
+              )}
+
+              {activeSection === 'cv' && (
+                <DigitalCvSection
+                  employee={employee}
+                  educations={educations}
+                  trainings={trainings}
+                  evaluations={evaluations}
+                  positions={positions}
+                  grades={grades}
+                  canViewEvaluations={canViewEvaluations}
+                  onLogCvExport={logCvExport}
+                />
               )}
             </div>
           </div>

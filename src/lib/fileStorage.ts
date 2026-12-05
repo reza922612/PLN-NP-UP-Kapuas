@@ -33,7 +33,12 @@ export type FileCategory =
   | 'land_cert'
   | 'land_legal'
   | 'land_support'
-  | 'land_scan';
+  | 'land_scan'
+  | 'emp_education_doc'
+  | 'emp_training_cert'
+  | 'emp_evaluation_doc'
+  | 'emp_position_sk'
+  | 'emp_grade_sk';
 
 export interface UploadFileSmartOptions {
   file: File | Blob;

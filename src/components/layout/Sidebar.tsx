@@ -102,7 +102,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       group: 'Aset & Sistem',
       items: [
         { id: 'land-records', label: 'Data Pertanahan', icon: MapPin },
-        { id: 'units', label: 'Data Pembangkit', icon: Building2, hidden: role !== 'super_admin' },
+        { id: 'units', label: 'Peta & Data Pembangkit', icon: Building2, hidden: role !== 'admin' && role !== 'super_admin' },
         { id: 'broadcasts', label: 'Pengumuman Broadcast', icon: Megaphone, hidden: role !== 'admin' && role !== 'super_admin' },
         { id: 'activity-log', label: 'Activity Log', icon: History },
         { id: 'settings', label: 'Pengaturan', icon: Settings },

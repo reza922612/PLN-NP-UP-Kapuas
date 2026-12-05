@@ -40,6 +40,7 @@ import SimapLogo from '../common/SimapLogo';
 import ThemeToggle from '../common/ThemeToggle';
 import { StoredFileLink, StoredImage } from '../common/StoredFileUI';
 import LandingInfographic from './LandingInfographic';
+import PowerNetworkMapSection from './PowerNetworkMapSection';
 import UnitLocationMap from './UnitLocationMap';
 import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import { usePublicStats } from '../../hooks/usePublicStats';
@@ -283,12 +284,12 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
     },
     {
       id: 'qa-units',
-      title: 'Monitoring Unit & Mesin',
-      description: 'Pantau kapasitas DMN, beban puncak, jenis mesin, serta peta unit layanan UP Kapuas.',
-      actionLabel: 'Lihat Unit',
+      title: 'Peta & Monitoring Pembangkit',
+      description: 'Jelajahi peta interaktif Kalimantan Barat, DMN, beban puncak, serta profil unit pembangkit UP Kapuas.',
+      actionLabel: 'Buka Peta Pembangkit',
       icon: Building2,
       accentBg: 'bg-pln-cyan text-white',
-      onClick: () => scrollToSection('#unit-layanan'),
+      onClick: () => scrollToSection('#peta-pembangkit'),
     },
     {
       id: 'qa-verify',
@@ -422,8 +423,8 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
             {[
               { label: 'Quick Access', target: '#quick-access' },
               { label: 'Infografis', target: '#infografis' },
+              { label: 'Peta Pembangkit', target: '#peta-pembangkit' },
               { label: 'Unit Layanan', target: '#unit-layanan' },
-              { label: 'KSF & Inovasi', target: '#knowledge' },
               { label: 'Informasi', target: '#informasi' },
             ].map((nav) => (
               <a
@@ -597,6 +598,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
               {[
                 { label: 'Quick Access', target: '#quick-access' },
                 { label: 'Infografis Data', target: '#infografis' },
+                { label: 'Peta Pembangkit Kalbar', target: '#peta-pembangkit' },
                 { label: 'Unit Layanan UP Kapuas', target: '#unit-layanan' },
                 { label: 'Knowledge Sharing & Inovasi', target: '#knowledge' },
                 { label: 'Berita & Agenda', target: '#informasi' },
@@ -946,6 +948,9 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
         onRefresh={refreshStats}
         onLoginClick={onStart}
       />
+
+      {/* Interactive Kalimantan Barat Power Generation Network Map */}
+      <PowerNetworkMapSection />
 
       {/* Service Unit Profiles: Sei Raya, Siantan, Ketapang, Sanggau & Sintang */}
       <section id="unit-layanan" className="py-24 px-6">
@@ -1723,6 +1728,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 {[
                   { label: 'Quick Access Layanan', target: '#quick-access' },
                   { label: 'Infografis Data Aktual', target: '#infografis' },
+                  { label: 'Peta Pembangkit Kalbar', target: '#peta-pembangkit' },
                   { label: 'Profil Unit UP Kapuas', target: '#unit-layanan' },
                   { label: 'Knowledge Sharing & Inovasi', target: '#knowledge' },
                   { label: 'Berita & Agenda', target: '#informasi' },

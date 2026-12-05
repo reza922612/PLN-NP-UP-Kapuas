@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record", "employee_history", "power_plant"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -1540,6 +1540,215 @@
         "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
         "actorUid", "actorName", "actorEmail", "createdAt"
       ]
+    },
+    "EmployeeEducationHistory": {
+      "title": "EmployeeEducationHistory",
+      "description": "Riwayat pendidikan formal pegawai terhubung via employeeId dan NIP",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "namaPegawai": { "type": "string", "maxLength": 256 },
+        "jenjangPendidikan": { "type": "string", "maxLength": 64 },
+        "namaInstitusi": { "type": "string", "maxLength": 256 },
+        "jurusan": { "type": "string", "maxLength": 256 },
+        "kotaLokasi": { "type": "string", "maxLength": 128 },
+        "tahunMasuk": { "type": "string", "maxLength": 16 },
+        "tahunLulus": { "type": "string", "maxLength": 16 },
+        "statusPendidikan": { "type": "string", "maxLength": 64 },
+        "gelarPendidikan": { "type": "string", "maxLength": 64 },
+        "nomorIjazah": { "type": "string", "maxLength": 128 },
+        "keterangan": { "type": "string", "maxLength": 512 },
+        "ijazahUrl": { "type": "string", "maxLength": 1024 },
+        "ijazahName": { "type": "string", "maxLength": 256 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "employeeId", "nip", "namaPegawai", "jenjangPendidikan", "namaInstitusi", "createdByUid", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "EmployeeTrainingHistory": {
+      "title": "EmployeeTrainingHistory",
+      "description": "Riwayat pelatihan dan pembelajaran pegawai dengan 19 field standar diklat",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "dedupeKey": { "type": "string", "maxLength": 512 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "nama": { "type": "string", "maxLength": 256 },
+        "updl": { "type": "string", "maxLength": 256 },
+        "jnspermintaandiklat": { "type": "string", "maxLength": 128 },
+        "kodeJudul": { "type": "string", "maxLength": 128 },
+        "namaJudul": { "type": "string", "maxLength": 300 },
+        "jnspenyelenggaraandiklat": { "type": "string", "maxLength": 128 },
+        "rTglMulai": { "type": "string", "maxLength": 32 },
+        "rTglSelesai": { "type": "string", "maxLength": 32 },
+        "unitLevel1": { "type": "string", "maxLength": 256 },
+        "kehadiran": { "type": "string", "maxLength": 64 },
+        "statusRealisasi": { "type": "string", "maxLength": 64 },
+        "nilai": { "type": "string", "maxLength": 32 },
+        "gradeNilai": { "type": "string", "maxLength": 32 },
+        "kelulusan": { "type": "string", "maxLength": 64 },
+        "kodeSertifikat": { "type": "string", "maxLength": 128 },
+        "tglPenyelesaian": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 256 },
+        "personelArea": { "type": "string", "maxLength": 256 },
+        "attachmentUrl": { "type": "string", "maxLength": 1024 },
+        "attachmentName": { "type": "string", "maxLength": 256 },
+        "sourceType": { "type": "string", "enum": ["manual", "import"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "employeeId", "dedupeKey", "nip", "nama", "namaJudul", "createdByUid", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "EmployeeEvaluationHistory": {
+      "title": "EmployeeEvaluationHistory",
+      "description": "Riwayat penilaian kinerja semester pegawai dengan kontrol akses sensitif",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "namaPegawai": { "type": "string", "maxLength": 256 },
+        "unitKerja": { "type": "string", "maxLength": 256 },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "tahunPenilaian": { "type": "number" },
+        "semester": { "type": "string", "enum": ["Semester 1", "Semester 2"] },
+        "periodePenilaian": { "type": "string", "maxLength": 128 },
+        "nilaiPenilaian": { "type": "number" },
+        "predikat": { "type": "string", "maxLength": 64 },
+        "gradePenilaian": { "type": "string", "maxLength": 64 },
+        "statusPenilaian": { "type": "string", "maxLength": 64 },
+        "pejabatPenilai": { "type": "string", "maxLength": 256 },
+        "atasanPenilai": { "type": "string", "maxLength": 256 },
+        "catatan": { "type": "string", "maxLength": 1000 },
+        "tanggalPenilaian": { "type": "string", "maxLength": 32 },
+        "dokumenUrl": { "type": "string", "maxLength": 1024 },
+        "dokumenName": { "type": "string", "maxLength": 256 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "employeeId", "nip", "namaPegawai", "tahunPenilaian", "semester", "nilaiPenilaian", "predikat", "createdByUid", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "EmployeePositionHistory": {
+      "title": "EmployeePositionHistory",
+      "description": "Riwayat perjalanan jabatan pegawai",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "namaPegawai": { "type": "string", "maxLength": 256 },
+        "jabatan": { "type": "string", "maxLength": 256 },
+        "unitKerja": { "type": "string", "maxLength": 256 },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "subbidang": { "type": "string", "maxLength": 256 },
+        "lokasiPembangkit": { "type": "string", "maxLength": 256 },
+        "levelJabatan": { "type": "string", "maxLength": 128 },
+        "tanggalMulai": { "type": "string", "maxLength": 32 },
+        "tanggalSelesai": { "type": "string", "maxLength": 32 },
+        "isActivePosition": { "type": "boolean" },
+        "atasanLangsung": { "type": "string", "maxLength": 256 },
+        "nomorSk": { "type": "string", "maxLength": 128 },
+        "tanggalSk": { "type": "string", "maxLength": 32 },
+        "jenisPerubahan": { "type": "string", "maxLength": 64 },
+        "keterangan": { "type": "string", "maxLength": 512 },
+        "dokumenSkUrl": { "type": "string", "maxLength": 1024 },
+        "dokumenSkName": { "type": "string", "maxLength": 256 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "employeeId", "nip", "namaPegawai", "jabatan", "unitKerja", "tanggalMulai", "jenisPerubahan", "createdByUid", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "EmployeeGradeHistory": {
+      "title": "EmployeeGradeHistory",
+      "description": "Riwayat perubahan grade pegawai",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "namaPegawai": { "type": "string", "maxLength": 256 },
+        "grade": { "type": "string", "maxLength": 64 },
+        "gradeSebelumnya": { "type": "string", "maxLength": 64 },
+        "gradeBaru": { "type": "string", "maxLength": 64 },
+        "tanggalEfektif": { "type": "string", "maxLength": 32 },
+        "tanggalPerubahan": { "type": "string", "maxLength": 32 },
+        "jenisPerubahan": { "type": "string", "maxLength": 64 },
+        "nomorSk": { "type": "string", "maxLength": 128 },
+        "keterangan": { "type": "string", "maxLength": 512 },
+        "isCurrentGrade": { "type": "boolean" },
+        "dokumenUrl": { "type": "string", "maxLength": 1024 },
+        "dokumenName": { "type": "string", "maxLength": 256 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "employeeId", "nip", "namaPegawai", "grade", "gradeBaru", "tanggalEfektif", "jenisPerubahan", "createdByUid", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "EmployeeHistoryAuditLog": {
+      "title": "EmployeeHistoryAuditLog",
+      "description": "Immutable audit log riwayat kompetensi, import, dan ekspor CV digital pegawai",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "IMPORT", "CV_EXPORT"] },
+        "entityType": { "type": "string", "enum": ["education", "training", "evaluation", "position", "grade", "cv_digital"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "nip": { "type": "string", "maxLength": 64 },
+        "entityLabel": { "type": "string", "maxLength": 256 },
+        "changeSummary": { "type": "string", "maxLength": 512 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auditId", "action", "entityType", "entityId", "employeeId", "nip", "entityLabel", "changeSummary", "actorUid", "actorName", "actorEmail", "createdAt"]
+    },
+    "PowerPlant": {
+      "title": "PowerPlant",
+      "description": "Power generation plant node displayed on the interactive Kalbar network map and managed by SIMAP Admin",
+      "type": "object",
+      "properties": {
+        "plantId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\\\-]+$" },
+        "namaPembangkit": { "type": "string", "maxLength": 200 },
+        "unitLayanan": { "type": "string", "maxLength": 200 },
+        "sistemKelistrikan": { "type": "string", "maxLength": 128 },
+        "jenisPembangkit": { "type": "string", "maxLength": 32 },
+        "dmnKw": { "type": "number" },
+        "bebanPuncakKw": { "type": "number" },
+        "alamat": { "type": "string", "maxLength": 512 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "showOnLanding": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["plantId", "namaPembangkit", "unitLayanan", "sistemKelistrikan", "jenisPembangkit", "dmnKw", "bebanPuncakKw", "alamat", "latitude", "longitude", "showOnLanding", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1766,6 +1975,34 @@
     "land_audit_logs/{auditId}": {
       "schema": "LandAuditLog",
       "description": "Immutable audit trail modul Data Pertanahan UP Kapuas"
+    },
+    "employee_educations/{recordId}": {
+      "schema": "EmployeeEducationHistory",
+      "description": "Riwayat pendidikan formal pegawai SIMAP"
+    },
+    "employee_trainings/{recordId}": {
+      "schema": "EmployeeTrainingHistory",
+      "description": "Riwayat pelatihan dan pembelajaran pegawai SIMAP (19 kolom diklat)"
+    },
+    "employee_evaluations/{recordId}": {
+      "schema": "EmployeeEvaluationHistory",
+      "description": "Riwayat penilaian semester pegawai SIMAP dengan pembatasan akses RBAC"
+    },
+    "employee_positions/{recordId}": {
+      "schema": "EmployeePositionHistory",
+      "description": "Riwayat jabatan pegawai SIMAP"
+    },
+    "employee_grades/{recordId}": {
+      "schema": "EmployeeGradeHistory",
+      "description": "Riwayat perubahan grade pegawai SIMAP"
+    },
+    "employee_history_audit_logs/{auditId}": {
+      "schema": "EmployeeHistoryAuditLog",
+      "description": "Immutable audit trail modul History Pegawai & Generator CV Digital"
+    },
+    "power_plants/{plantId}": {
+      "schema": "PowerPlant",
+      "description": "Lokasi unit pembangkit UP Kapuas untuk peta interaktif Landing Page dan pengelolaan admin"
     }
   }
 }

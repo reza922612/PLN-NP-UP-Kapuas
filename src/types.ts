@@ -159,7 +159,37 @@ export type ActivityEntityType =
   | 'workforce_planning'
   | 'wla'
   | 'tad'
-  | 'land_record';
+  | 'land_record'
+  | 'employee_history'
+  | 'power_plant';
+
+export type PowerPlantSystem =
+  | 'Sistem Khatulistiwa'
+  | 'Sistem Ketapang'
+  | 'Sistem Putussibau'
+  | string;
+
+export type PowerPlantType = 'PLTD' | 'PLTG' | string;
+
+export interface PowerPlantNode {
+  id?: string;
+  plantId: string;
+  namaPembangkit: string;
+  unitLayanan: string;
+  sistemKelistrikan: PowerPlantSystem;
+  jenisPembangkit: PowerPlantType;
+  dmnKw: number;
+  bebanPuncakKw: number;
+  alamat: string;
+  latitude: number;
+  longitude: number;
+  showOnLanding: boolean;
+  sortOrder?: number;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
 
 export interface ActivityLog {
   id?: string;
@@ -1529,6 +1559,242 @@ export interface LandAuditLogEntry {
   actorEmail: string;
   createdAt: any;
 }
+
+// --- Employee Competency History & Digital CV Types ---
+
+export type EducationLevel =
+  | 'TK'
+  | 'SD'
+  | 'SMP'
+  | 'SMA'
+  | 'SMK'
+  | 'Sederajat'
+  | 'Diploma'
+  | 'D1'
+  | 'D2'
+  | 'D3'
+  | 'D4'
+  | 'S1'
+  | 'S2'
+  | 'S3'
+  | 'Pendidikan lainnya';
+
+export type EducationStatus = 'Lulus' | 'Sedang Menempuh' | 'Tidak Selesai';
+
+export interface EmployeeEducationHistory {
+  id?: string;
+  recordId: string;
+  employeeId: string;
+  nip: string;
+  namaPegawai: string;
+  jenjangPendidikan: EducationLevel | string;
+  namaInstitusi: string;
+  jurusan?: string | null;
+  kotaLokasi?: string | null;
+  tahunMasuk: string;
+  tahunLulus?: string | null;
+  statusPendidikan: EducationStatus | string;
+  gelarPendidikan?: string | null;
+  nomorIjazah?: string | null;
+  keterangan?: string | null;
+  ijazahUrl?: string | null;
+  ijazahName?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface EmployeeTrainingHistory {
+  id?: string;
+  recordId: string;
+  employeeId: string;
+  dedupeKey: string;
+  // Exact 19 structured training fields
+  nip: string;
+  nama: string;
+  updl?: string | null;
+  jnspermintaandiklat?: string | null;
+  kodeJudul?: string | null;
+  namaJudul: string;
+  jnspenyelenggaraandiklat?: string | null;
+  rTglMulai?: string | null;
+  rTglSelesai?: string | null;
+  unitLevel1?: string | null;
+  kehadiran?: string | null;
+  statusRealisasi?: string | null;
+  nilai?: string | null;
+  gradeNilai?: string | null;
+  kelulusan?: string | null;
+  kodeSertifikat?: string | null;
+  tglPenyelesaian?: string | null;
+  email?: string | null;
+  personelArea?: string | null;
+  // Optional attachment & audit fields
+  attachmentUrl?: string | null;
+  attachmentName?: string | null;
+  sourceType?: 'manual' | 'import';
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type EvaluationSemester = 'Semester 1' | 'Semester 2';
+export type EvaluationStatus = 'Final' | 'Tervalidasi' | 'Review' | 'Draft';
+
+export interface EmployeeEvaluationHistory {
+  id?: string;
+  recordId: string;
+  employeeId: string;
+  nip: string;
+  namaPegawai: string;
+  unitKerja?: string | null;
+  bidang?: string | null;
+  tahunPenilaian: number;
+  semester: EvaluationSemester;
+  periodePenilaian: string;
+  nilaiPenilaian: number;
+  predikat: string;
+  gradePenilaian: string;
+  statusPenilaian: EvaluationStatus | string;
+  pejabatPenilai?: string | null;
+  atasanPenilai?: string | null;
+  catatan?: string | null;
+  tanggalPenilaian?: string | null;
+  dokumenUrl?: string | null;
+  dokumenName?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type PositionChangeType =
+  | 'Promosi'
+  | 'Mutasi'
+  | 'Rotasi'
+  | 'Penugasan'
+  | 'Perubahan Struktur Organisasi'
+  | 'Penyesuaian Jabatan'
+  | 'Lainnya';
+
+export interface EmployeePositionHistory {
+  id?: string;
+  recordId: string;
+  employeeId: string;
+  nip: string;
+  namaPegawai: string;
+  jabatan: string;
+  unitKerja: string;
+  bidang?: string | null;
+  subbidang?: string | null;
+  lokasiPembangkit?: string | null;
+  levelJabatan?: string | null;
+  tanggalMulai: string;
+  tanggalSelesai?: string | null;
+  isActivePosition?: boolean;
+  atasanLangsung?: string | null;
+  nomorSk?: string | null;
+  tanggalSk?: string | null;
+  jenisPerubahan: PositionChangeType | string;
+  keterangan?: string | null;
+  dokumenSkUrl?: string | null;
+  dokumenSkName?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type GradeChangeType =
+  | 'Kenaikan Grade'
+  | 'Penyesuaian Grade'
+  | 'Promosi Grade'
+  | 'Penetapan Awal'
+  | 'Lainnya';
+
+export interface EmployeeGradeHistory {
+  id?: string;
+  recordId: string;
+  employeeId: string;
+  nip: string;
+  namaPegawai: string;
+  grade: string;
+  gradeSebelumnya?: string | null;
+  gradeBaru: string;
+  tanggalEfektif: string;
+  tanggalPerubahan?: string | null;
+  jenisPerubahan: GradeChangeType | string;
+  nomorSk?: string | null;
+  keterangan?: string | null;
+  isCurrentGrade?: boolean;
+  dokumenUrl?: string | null;
+  dokumenName?: string | null;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type EmployeeHistoryAuditAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'IMPORT' | 'CV_EXPORT';
+export type EmployeeHistoryAuditEntityType =
+  | 'education'
+  | 'training'
+  | 'evaluation'
+  | 'position'
+  | 'grade'
+  | 'cv_digital';
+
+export interface EmployeeHistoryAuditEntry {
+  id?: string;
+  auditId: string;
+  action: EmployeeHistoryAuditAction;
+  entityType: EmployeeHistoryAuditEntityType;
+  entityId: string;
+  employeeId: string;
+  nip: string;
+  entityLabel: string;
+  changeSummary: string;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  createdAt: any;
+}
+
+export type CvPresetType =
+  | 'lengkap'
+  | 'ringkas'
+  | 'profesional'
+  | 'pelatihan'
+  | 'jabatan_grade';
+
+export interface CvSectionConfig {
+  preset: CvPresetType;
+  includePhoto: boolean;
+  includeProfilProfesional: boolean;
+  includeDataKepegawaian: boolean;
+  includePendidikan: boolean;
+  includePelatihan: boolean;
+  includeJabatan: boolean;
+  includeGrade: boolean;
+  includePenilaian: boolean;
+  includeSertifikasi: boolean;
+  includeKontakPribadi: boolean;
+  includeAlamatTtl: boolean;
+  maxTrainings?: number;
+}
+
 
 
 

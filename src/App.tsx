@@ -17,7 +17,7 @@ import { Loader2, Bell, BellRing, Settings, Menu, Search, LogOut, ShieldCheck } 
 import { Employee } from './types';
 import { motion, AnimatePresence } from 'framer-motion';
 
-import EmployeeDetail from './components/employee/EmployeeDetail';
+import EmployeeDetail, { EmployeeDetailTab } from './components/employee/EmployeeDetail';
 import UnitManagement from './components/dashboard/UnitManagement';
 import OrgStructure from './components/dashboard/OrgStructure';
 import ActivityLog from './components/dashboard/ActivityLog';
@@ -70,7 +70,7 @@ const TAB_TITLES: Record<string, string> = {
   'peraturan-direksi': 'Peraturan Direksi',
   publications: 'Berita, Pengumuman & Agenda Kegiatan TJSL',
   'land-records': 'Data Pertanahan UP Kapuas',
-  units: 'Data Pembangkit',
+  units: 'Peta & Data Pembangkit',
   broadcasts: 'Pengumuman Broadcast',
   'activity-log': 'Activity Log',
   settings: 'Pengaturan Sistem',
@@ -87,6 +87,7 @@ const MainApp: React.FC = () => {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
+  const [selectedEmployeeTab, setSelectedEmployeeTab] = useState<EmployeeDetailTab>('personal');
   const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
@@ -275,7 +276,12 @@ const MainApp: React.FC = () => {
       return (
         <EmployeeDetail
           employee={activeSelectedEmployee}
-          onBack={() => setSelectedEmployee(null)}
+          allEmployees={employees}
+          initialTab={selectedEmployeeTab}
+          onBack={() => {
+            setSelectedEmployee(null);
+            setSelectedEmployeeTab('personal');
+          }}
           onEdit={() => setEditingEmployee(activeSelectedEmployee)}
           onPreviewVerify={openPublicVerification}
           onUpdateEmployee={updateEmployee}
@@ -291,7 +297,10 @@ const MainApp: React.FC = () => {
             employees={employees}
             loading={employeesLoading}
             setActiveTab={setActiveTab}
-            onSelectEmployee={(emp) => setSelectedEmployee(emp)}
+            onSelectEmployee={(emp) => {
+              setSelectedEmployeeTab('personal');
+              setSelectedEmployee(emp);
+            }}
           />
         );
       case 'analytics':
@@ -301,7 +310,10 @@ const MainApp: React.FC = () => {
           <EmployeeList
             employees={employees}
             loading={employeesLoading}
-            onView={(emp) => setSelectedEmployee(emp)}
+            onView={(emp, tab) => {
+              setSelectedEmployeeTab(tab || 'personal');
+              setSelectedEmployee(emp);
+            }}
             onEdit={profile?.role !== 'viewer' ? (emp) => setEditingEmployee(emp) : undefined}
             onDelete={deleteEmployee}
             canDelete={profile?.role === 'super_admin'}

@@ -21,12 +21,15 @@ import {
   X,
   FileSpreadsheet,
   FileText,
+  Globe,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useUnits } from '../../hooks/useUnits';
+import { useAuth } from '../../context/AuthContext';
 import { Unit } from '../../types';
+import PowerPlantMapAdmin from './PowerPlantMapAdmin';
 import { APIProvider, Map, AdvancedMarker, Pin } from '@vis.gl/react-google-maps';
 import { uploadFileSmart } from '../../lib/fileStorage';
 import { StoredImage } from '../common/StoredFileUI';
@@ -66,6 +69,9 @@ const unitSchema = z.object({
 type UnitFormValues = z.infer<typeof unitSchema>;
 
 const UnitManagement: React.FC = () => {
+  const { profile } = useAuth();
+  const canDeleteUnit = profile?.role === 'super_admin';
+  const [activeSubTab, setActiveSubTab] = useState<'map-nodes' | 'unit-assets'>('map-nodes');
   const { units, unitStats, loading, createUnit, updateUnit, deleteUnit } = useUnits();
   const [isAdding, setIsAdding] = useState(false);
   const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
@@ -573,100 +579,140 @@ const UnitManagement: React.FC = () => {
   return (
     <div className="space-y-6 pb-20">
       <PageHeader
-        title="Data Pembangkit &amp; Unit Layanan"
-        subtitle="Monitoring kapasitas terpasang, jenis mesin, lokasi operasional, dan pemetaan geografis UP Kapuas"
+        title="Peta Visual &amp; Data Pembangkit"
+        subtitle="Kelola node peta interaktif Kalimantan Barat untuk Landing Page serta data aset mesin unit layanan UP Kapuas"
         icon={Building2}
-        badge={`${unitStats.totalUnits} Unit · ${unitStats.totalMachines} Mesin`}
+        badge={
+          activeSubTab === 'map-nodes'
+            ? 'Peta Visual Landing Page'
+            : `${unitStats.totalUnits} Unit · ${unitStats.totalMachines} Mesin`
+        }
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={loading || units.length === 0 || exportingFormat !== null}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
-              title="Export data unit dan mesin ke Excel (.xlsx)"
-            >
-              {exportingFormat === 'excel' ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <FileSpreadsheet size={15} />
-              )}
-              <span>Export Excel</span>
-            </button>
+          activeSubTab === 'unit-assets' ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={loading || units.length === 0 || exportingFormat !== null}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="Export data unit dan mesin ke Excel (.xlsx)"
+              >
+                {exportingFormat === 'excel' ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <FileSpreadsheet size={15} />
+                )}
+                <span>Export Excel</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={handleExportPDF}
-              disabled={loading || units.length === 0 || exportingFormat !== null}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#EAF6FC] dark:bg-[#0072BC]/20 border border-[#72C8F1]/40 dark:border-[#72C8F1]/30 text-[#173B65] dark:text-[#72C8F1] text-xs font-bold hover:bg-[#72C8F1]/25 transition-colors disabled:opacity-50"
-              title="Export laporan operasional unit dan mesin ke PDF"
-            >
-              {exportingFormat === 'pdf' ? (
-                <Loader2 size={15} className="animate-spin" />
-              ) : (
-                <FileText size={15} />
-              )}
-              <span>Export PDF</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleExportPDF}
+                disabled={loading || units.length === 0 || exportingFormat !== null}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#EAF6FC] dark:bg-[#0072BC]/20 border border-[#72C8F1]/40 dark:border-[#72C8F1]/30 text-[#173B65] dark:text-[#72C8F1] text-xs font-bold hover:bg-[#72C8F1]/25 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+                title="Export laporan operasional unit dan mesin ke PDF"
+              >
+                {exportingFormat === 'pdf' ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <FileText size={15} />
+                )}
+                <span>Export PDF</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (isAdding) {
-                  setIsAdding(false);
-                  setEditingUnitId(null);
-                  setPhotoPreview(null);
-                  reset();
-                } else {
-                  setEditingUnitId(null);
-                  setPhotoPreview(null);
-                  reset({
-                    namaUnitLayananPusatListrik: '',
-                    alamatLengkap: '',
-                    latitude: -1.7161,
-                    longitude: 109.5891,
-                    mesin: [
-                      {
-                        namaMesin: '',
-                        typeMesin: '',
-                        nomorSeri: '',
-                        dayaMampuNominal: 0,
-                        bebanPuncak: 0,
-                        jenisMesin: 'PLTD',
-                        sistem: 'Sistem Khatulistiwa',
-                      },
-                    ],
-                  });
-                  setIsAdding(true);
-                }
-              }}
-              className={cn(
-                'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-xs',
-                isAdding
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
-                  : 'bg-[#0072BC] text-white hover:bg-[#173B65]'
-              )}
-            >
-              {isAdding ? (
-                <>
-                  <X size={15} /> Batal
-                </>
-              ) : (
-                <>
-                  <Plus size={15} /> Tambah Unit
-                </>
-              )}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAdding) {
+                    setIsAdding(false);
+                    setEditingUnitId(null);
+                    setPhotoPreview(null);
+                    reset();
+                  } else {
+                    setEditingUnitId(null);
+                    setPhotoPreview(null);
+                    reset({
+                      namaUnitLayananPusatListrik: '',
+                      alamatLengkap: '',
+                      latitude: -1.7161,
+                      longitude: 109.5891,
+                      mesin: [
+                        {
+                          namaMesin: '',
+                          typeMesin: '',
+                          nomorSeri: '',
+                          dayaMampuNominal: 0,
+                          bebanPuncak: 0,
+                          jenisMesin: 'PLTD',
+                          sistem: 'Sistem Khatulistiwa',
+                        },
+                      ],
+                    });
+                    setIsAdding(true);
+                  }
+                }}
+                className={cn(
+                  'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-xs whitespace-nowrap shrink-0',
+                  isAdding
+                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    : 'bg-[#0072BC] text-white hover:bg-[#173B65]'
+                )}
+              >
+                {isAdding ? (
+                  <>
+                    <X size={15} /> Batal
+                  </>
+                ) : (
+                  <>
+                    <Plus size={15} /> Tambah Unit
+                  </>
+                )}
+              </button>
+            </div>
+          ) : undefined
         }
       />
 
-      {exportNotice && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex items-center gap-2.5 text-xs font-bold">
-          <CheckCircle2 size={16} className="shrink-0" />
-          <span>{exportNotice}</span>
-        </div>
-      )}
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 w-fit">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('map-nodes')}
+          className={cn(
+            'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0',
+            activeSubTab === 'map-nodes'
+              ? 'bg-[#0072BC] text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+          )}
+        >
+          <Globe size={15} />
+          <span>Peta Visual Pembangkit (Landing Page)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('unit-assets')}
+          className={cn(
+            'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap shrink-0',
+            activeSubTab === 'unit-assets'
+              ? 'bg-[#0072BC] text-white shadow-sm'
+              : 'text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+          )}
+        >
+          <Building2 size={15} />
+          <span>Data Unit Layanan &amp; Mesin</span>
+        </button>
+      </div>
+
+      {activeSubTab === 'map-nodes' ? (
+        <PowerPlantMapAdmin />
+      ) : (
+        <>
+          {exportNotice && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 flex items-center gap-2.5 text-xs font-bold">
+              <CheckCircle2 size={16} className="shrink-0" />
+              <span>{exportNotice}</span>
+            </div>
+          )}
 
       {/* Infographic Summary Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -953,14 +999,16 @@ const UnitManagement: React.FC = () => {
                         >
                           <Pencil size={15} />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteUnit(unit)}
-                          title="Hapus Unit"
-                          className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canDeleteUnit && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteUnit(unit)}
+                            title="Hapus Unit"
+                            className="p-2 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -1172,6 +1220,8 @@ const UnitManagement: React.FC = () => {
           }
         }}
       />
+        </>
+      )}
     </div>
   );
 };

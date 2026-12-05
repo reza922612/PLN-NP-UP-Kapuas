@@ -25,6 +25,8 @@ import {
   Clock,
   CheckCircle2,
   X,
+  BarChart3,
+  FileBadge2,
 } from 'lucide-react';
 import { formatDate, calculateAge, calculateTenure, cn } from '../../lib/utils';
 import { StoredImage } from '../common/StoredFileUI';
@@ -40,6 +42,10 @@ import {
 } from '../common/DashboardUI';
 import EmployeeCsvImportModal from './EmployeeCsvImportModal';
 import MutationFormModal from './MutationFormModal';
+import EmployeeHistoryDashboard from './history/EmployeeHistoryDashboard';
+import TrainingImportModal from './history/TrainingImportModal';
+import { EmployeeDetailTab } from './EmployeeDetail';
+import { useEmployeeHistory } from '../../hooks/useEmployeeHistory';
 import {
   CsvEmployeeImportRow,
   CsvImportProgress,
@@ -56,7 +62,7 @@ import { mapUnitPelaksanaToSppdUnit } from '../../data/sppdConstants';
 interface EmployeeListProps {
   employees: Employee[];
   loading?: boolean;
-  onView: (emp: Employee) => void;
+  onView: (emp: Employee, initialTab?: EmployeeDetailTab) => void;
   onEdit?: (emp: Employee) => void;
   onDelete?: (id: string) => Promise<void>;
   canDelete?: boolean;
@@ -108,7 +114,23 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
     arah: ExternalMutationDirection;
   }>({ open: false, employee: null, jenis: 'Internal', arah: 'Masuk' });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState<'directory' | 'history-dashboard'>('directory');
+  const [trainingImportOpen, setTrainingImportOpen] = useState(false);
   const itemsPerPage = 10;
+
+  const {
+    educations: allEducations,
+    trainings: allTrainings,
+    evaluations: allEvaluations,
+    positions: allPositions,
+    grades: allGrades,
+    loading: historyLoading,
+    isAdminOrSuper: canManageHistory,
+    canViewEvaluations,
+    bulkImportTrainings,
+  } = useEmployeeHistory({
+    enabled: activeView === 'history-dashboard' || trainingImportOpen,
+  });
 
   const headcount = useMemo(
     () => computeEmployeeHeadcountSummary(employees),
@@ -364,6 +386,66 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
           </button>
         </div>
       )}
+
+      {/* Sub-view Switcher: Direktori Pegawai vs Dashboard History & Kompetensi */}
+      <div className="corporate-card p-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveView('directory')}
+            className={cn(
+              'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all',
+              activeView === 'directory'
+                ? 'bg-[#0072BC] text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-[#EAF6FC] dark:hover:bg-slate-800'
+            )}
+          >
+            <Users size={14} />
+            Direktori Pegawai
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('history-dashboard')}
+            className={cn(
+              'inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all',
+              activeView === 'history-dashboard'
+                ? 'bg-[#0072BC] text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-[#EAF6FC] dark:hover:bg-slate-800'
+            )}
+          >
+            <BarChart3 size={14} />
+            Dashboard History &amp; Kompetensi Pegawai
+          </button>
+        </div>
+
+        {canManageMutations && (
+          <button
+            type="button"
+            onClick={() => setTrainingImportOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
+          >
+            <FileSpreadsheet size={14} />
+            Import Pelatihan (CSV / Excel)
+          </button>
+        )}
+      </div>
+
+      {activeView === 'history-dashboard' ? (
+        <EmployeeHistoryDashboard
+          employees={employees}
+          educations={allEducations}
+          trainings={allTrainings}
+          evaluations={allEvaluations}
+          positions={allPositions}
+          grades={allGrades}
+          canViewEvaluations={canViewEvaluations}
+          canManage={canManageHistory}
+          loading={historyLoading}
+          onOpenEmployeeHistory={(emp, tab) => onView(emp, tab || 'cv')}
+          onOpenBulkImport={canManageHistory ? () => setTrainingImportOpen(true) : undefined}
+        />
+      ) : (
+        <>
 
       {/* Real-time Headcount & Movement Summary */}
       <div className="corporate-card p-4 sm:p-5 space-y-4">
@@ -780,12 +862,21 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
-                            onClick={() => onView(emp)}
+                            onClick={() => onView(emp, 'personal')}
                             title="Lihat Profil Detail"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] font-bold text-[11px] hover:bg-[#0072BC] hover:text-white transition-colors"
                           >
                             <Eye size={13} />
                             Detail
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onView(emp, 'cv')}
+                            title="Buka Generator CV Digital"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-[#173B65] dark:text-slate-200 font-bold text-[11px] hover:bg-[#173B65] hover:text-white transition-colors"
+                          >
+                            <FileBadge2 size={13} />
+                            CV
                           </button>
                           {canManageMutations && onSubmitMutation && (
                             <button
@@ -874,6 +965,19 @@ const EmployeeList: React.FC<EmployeeListProps> = ({
           </div>
         )}
       </div>
+
+        </>
+      )}
+
+      {canManageHistory && (
+        <TrainingImportModal
+          open={trainingImportOpen}
+          onClose={() => setTrainingImportOpen(false)}
+          employees={employees}
+          existingTrainings={allTrainings}
+          onCommitImport={bulkImportTrainings}
+        />
+      )}
 
       <ConfirmDialog
         open={!!confirmDeleteEmp}
