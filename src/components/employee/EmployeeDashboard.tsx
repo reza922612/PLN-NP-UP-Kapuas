@@ -111,7 +111,7 @@ const EmployeeDashboard: React.FC = () => {
         <div className="max-w-7xl mx-auto px-6 h-18 flex items-center justify-between">
           <div className="flex items-center gap-3 sm:gap-4">
             <PlnNpLogo variant="icon" className="hidden md:block h-7 w-7 shrink-0" />
-            <SimapLogo className="h-10 sm:h-11 hidden sm:inline-flex" />
+            <SimapLogo className="h-9 sm:h-10 hidden sm:inline-flex" />
             <SimapLogo variant="icon" className="h-8 w-8 sm:hidden" />
             <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 hidden sm:block" />
             <div>

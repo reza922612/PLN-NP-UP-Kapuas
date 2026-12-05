@@ -2,11 +2,12 @@ import React, { useState } from 'react';
 import { cn } from '../../lib/utils';
 
 export const SIMAP_LOGO_ASSET_PATH =
-  '/assets/aistudio/SIMAP_Corporate_Power_Management_Logo_dcb49041.png';
+  '/assets/aistudio/simap_logo_trimmed.png';
 
 interface SimapLogoProps {
   variant?: 'horizontal' | 'icon';
   surface?: 'auto' | 'white-badge' | 'plain';
+  tone?: 'auto' | 'light' | 'dark';
   className?: string;
   imgClassName?: string;
 }
@@ -89,40 +90,31 @@ export const SimapIconMark: React.FC<{ className?: string }> = ({ className }) =
 
 const SimapLogo: React.FC<SimapLogoProps> = ({
   variant = 'horizontal',
-  surface = 'auto',
+  tone = 'auto',
   className,
   imgClassName,
 }) => {
   const [imgError, setImgError] = useState(false);
 
-  if (variant === 'icon') {
-    if (surface === 'white-badge') {
-      return (
-        <span
-          className={cn(
-            'inline-flex items-center justify-center bg-white rounded-xl p-1.5 shadow-sm border border-slate-200/70 shrink-0',
-            className
-          )}
-        >
-          <SimapIconMark className={cn('w-full h-full', imgClassName)} />
-        </span>
-      );
-    }
-    return <SimapIconMark className={className} />;
-  }
-
-  const wrapperSurfaceClass =
-    surface === 'white-badge'
-      ? 'bg-white rounded-xl px-2.5 py-1 shadow-sm border border-slate-200/60'
-      : surface === 'auto'
-        ? 'dark:bg-white dark:rounded-xl dark:px-2.5 dark:py-1 dark:shadow-sm transition-colors'
+  const darkContourFilter =
+    tone === 'dark'
+      ? '[filter:drop-shadow(0_0_1.5px_rgba(255,255,255,0.9))_drop-shadow(0_0_6px_rgba(255,255,255,0.35))]'
+      : tone === 'auto'
+        ? 'dark:[filter:drop-shadow(0_0_1.5px_rgba(255,255,255,0.9))_drop-shadow(0_0_6px_rgba(255,255,255,0.35))]'
         : '';
+
+  if (variant === 'icon') {
+    return (
+      <SimapIconMark
+        className={cn(darkContourFilter, className)}
+      />
+    );
+  }
 
   return (
     <span
       className={cn(
-        'inline-flex items-center justify-center shrink-0 select-none overflow-hidden',
-        wrapperSurfaceClass,
+        'inline-flex items-center justify-center shrink-0 select-none',
         className
       )}
     >
@@ -133,14 +125,34 @@ const SimapLogo: React.FC<SimapLogoProps> = ({
           referrerPolicy="no-referrer"
           decoding="async"
           onError={() => setImgError(true)}
-          className={cn('h-full w-auto max-w-full object-contain block', imgClassName)}
+          className={cn(
+            'h-full w-auto max-w-full object-contain block',
+            darkContourFilter,
+            imgClassName
+          )}
         />
       ) : (
         <span className="inline-flex items-center gap-2 px-1 py-0.5">
           <SimapIconMark className="h-7 w-7 shrink-0" />
           <span className="flex flex-col leading-none">
-            <span className="text-base font-black tracking-tight text-[#005DAA]">SIMAP</span>
-            <span className="text-[9px] font-bold uppercase tracking-wider text-[#0072BC]">
+            <span
+              className={cn(
+                'text-base font-black tracking-tight',
+                tone === 'dark'
+                  ? 'text-white'
+                  : 'text-[#005DAA] dark:text-white'
+              )}
+            >
+              SIMAP
+            </span>
+            <span
+              className={cn(
+                'text-[9px] font-bold uppercase tracking-wider',
+                tone === 'dark'
+                  ? 'text-[#72C8F1]'
+                  : 'text-[#0072BC] dark:text-[#72C8F1]'
+              )}
+            >
               PLN Nusantara Power UP Kapuas
             </span>
           </span>

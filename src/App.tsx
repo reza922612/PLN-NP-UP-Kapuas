@@ -35,6 +35,7 @@ import AtkManagement from './components/atk/AtkManagement';
 import FtkIdealModule from './components/ftk/FtkIdealModule';
 import WlaModule from './components/wla/WlaModule';
 import TadModule from './components/tad/TadModule';
+import LandModule from './components/land/LandModule';
 import LandingPage from './components/public/LandingPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
@@ -68,6 +69,7 @@ const TAB_TITLES: Record<string, string> = {
   regulasi: 'Data Regulasi',
   'peraturan-direksi': 'Peraturan Direksi',
   publications: 'Berita, Pengumuman & Agenda Kegiatan TJSL',
+  'land-records': 'Data Pertanahan UP Kapuas',
   units: 'Data Pembangkit',
   broadcasts: 'Pengumuman Broadcast',
   'activity-log': 'Activity Log',
@@ -337,6 +339,8 @@ const MainApp: React.FC = () => {
         return <WlaModule employees={employees} />;
       case 'tad':
         return <TadModule />;
+      case 'land-records':
+        return <LandModule />;
       case 'activity-log':
         return <ActivityLog />;
       case 'settings':

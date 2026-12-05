@@ -260,7 +260,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
              data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla', 'tad'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla', 'tad', 'land_record'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -541,7 +541,11 @@ service cloud.firestore {
                'company_profile_media',
                'tad_photo',
                'tad_vendor_logo',
-               'tad_cert'
+               'tad_cert',
+               'land_cert',
+               'land_legal',
+               'land_support',
+               'land_scan'
              ] &&
              data.isPublic is bool &&
              data.chunkCount is number && data.chunkCount >= 0 && data.chunkCount <= 120 &&
@@ -2775,6 +2779,104 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create: if isValidId(auditId) && isAdmin() &&
                     isValidTadAuditLog(incoming(), auditId);
+      allow update, delete: if false;
+    }
+
+    // 26. Data Pertanahan UP Kapuas Collections
+    function isValidLandDistrict(data, districtId) {
+      return data.keys().hasAll(['districtId', 'name', 'isActive', 'sortOrder', 'createdByName', 'updatedByName']) &&
+             data.keys().hasOnly([
+               'districtId', 'name', 'code', 'description', 'isActive', 'sortOrder',
+               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.districtId == districtId &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+             data.isActive is bool &&
+             data.sortOrder is number;
+    }
+
+    match /land_districts/{districtId} {
+      allow get: if isValidId(districtId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(districtId) && isAdmin() &&
+                    isValidLandDistrict(incoming(), districtId) &&
+                    incoming().createdByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(districtId) && isAdmin() &&
+                    isValidLandDistrict(incoming(), districtId) &&
+                    incoming().districtId == existing().districtId &&
+                    incoming().createdByUid == existing().createdByUid &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time;
+      allow delete: if isValidId(districtId) && hasRole('super_admin');
+    }
+
+    function isValidLandRecord(data, landId) {
+      return data.keys().hasAll(['landId', 'inputByName', 'updatedByName']) &&
+             data.keys().hasOnly([
+               'landId', 'distrik', 'jenisSertifikat', 'lokasiSertifikat',
+               'nomorSertifikat', 'kodeDasarHukum', 'keteranganDasarHukum',
+               'spesifikasi', 'lembaga', 'tanggalTerbit', 'tanggalBerakhir',
+               'keteranganRemark', 'waktuRemark', 'keterangan',
+               'dokumenSertifikatUrl', 'dokumenSertifikatName',
+               'dokumenDasarHukumUrl', 'dokumenDasarHukumName',
+               'dokumenPendukungUrl', 'dokumenPendukungName',
+               'fotoScanUrl', 'fotoScanName', 'documentHistory',
+               'tanggalInputData', 'inputByUid', 'inputByName',
+               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.landId == landId &&
+             (!('documentHistory' in data) || data.documentHistory == null || (data.documentHistory is list && data.documentHistory.size() <= 100));
+    }
+
+    match /land_records/{landId} {
+      allow get: if isValidId(landId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(landId) && isAdmin() &&
+                    isValidLandRecord(incoming(), landId) &&
+                    incoming().inputByUid == request.auth.uid &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().createdAt == request.time &&
+                    incoming().updatedAt == request.time;
+      allow update: if isValidId(landId) && isAdmin() &&
+                    isValidLandRecord(incoming(), landId) &&
+                    incoming().landId == existing().landId &&
+                    incoming().inputByUid == existing().inputByUid &&
+                    incoming().createdAt == existing().createdAt &&
+                    incoming().updatedByUid == request.auth.uid &&
+                    incoming().updatedAt == request.time &&
+                    (
+                      !('documentHistory' in existing()) ||
+                      existing().documentHistory == null ||
+                      ('documentHistory' in incoming() &&
+                       incoming().documentHistory is list &&
+                       incoming().documentHistory.size() >= existing().documentHistory.size())
+                    );
+      allow delete: if isValidId(landId) && isAdmin();
+    }
+
+    match /land_audit_logs/{auditId} {
+      allow get: if isValidId(auditId) && isViewer();
+      allow list: if isViewer();
+      allow create: if isValidId(auditId) && isAdmin() &&
+                    incoming().keys().hasAll([
+                      'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
+                      'changeSummary', 'actorUid', 'actorName', 'actorEmail', 'createdAt'
+                    ]) &&
+                    incoming().keys().hasOnly([
+                      'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
+                      'changeSummary', 'beforeDataJson', 'afterDataJson',
+                      'actorUid', 'actorName', 'actorEmail', 'createdAt'
+                    ]) &&
+                    incoming().auditId == auditId &&
+                    incoming().action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'DISTRICT', 'BACKUP_RESTORE'] &&
+                    incoming().entityType in ['land_record', 'land_district', 'bulk_import', 'backup_restore'] &&
+                    incoming().actorUid == request.auth.uid &&
+                    incoming().createdAt == request.time;
       allow update, delete: if false;
     }
   }

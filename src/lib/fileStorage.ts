@@ -29,7 +29,11 @@ export type FileCategory =
   | 'company_profile_media'
   | 'tad_photo'
   | 'tad_vendor_logo'
-  | 'tad_cert';
+  | 'tad_cert'
+  | 'land_cert'
+  | 'land_legal'
+  | 'land_support'
+  | 'land_scan';
 
 export interface UploadFileSmartOptions {
   file: File | Blob;

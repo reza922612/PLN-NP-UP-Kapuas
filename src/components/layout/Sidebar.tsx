@@ -28,6 +28,7 @@ import {
   Target,
   Gauge,
   UserCheck,
+  MapPin,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import SimapLogo from '../common/SimapLogo';
@@ -100,6 +101,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     {
       group: 'Aset & Sistem',
       items: [
+        { id: 'land-records', label: 'Data Pertanahan', icon: MapPin },
         { id: 'units', label: 'Data Pembangkit', icon: Building2, hidden: role !== 'super_admin' },
         { id: 'broadcasts', label: 'Pengumuman Broadcast', icon: Megaphone, hidden: role !== 'admin' && role !== 'super_admin' },
         { id: 'activity-log', label: 'Activity Log', icon: History },
@@ -135,14 +137,17 @@ const Sidebar: React.FC<SidebarProps> = ({
 
         <div
           className={cn(
-            'bg-white rounded-xl shadow-md border border-white/20 mb-3 transition-all duration-300 flex items-center justify-center',
-            collapsed ? 'p-1.5 w-11 h-11 mx-auto' : 'px-3 py-1.5 mr-6 lg:mr-0'
+            'mb-3 transition-all duration-300 flex items-center',
+            collapsed ? 'justify-center' : 'justify-start pr-8 lg:pr-0'
           )}
         >
           {collapsed ? (
-            <SimapLogo variant="icon" surface="plain" className="h-7 w-7" />
+            <SimapLogo variant="icon" tone="dark" className="h-9 w-9 mx-auto" />
           ) : (
-            <SimapLogo surface="plain" className="h-12 w-full" />
+            <SimapLogo
+              tone="dark"
+              className="h-12 w-auto max-w-full"
+            />
           )}
         </div>
 

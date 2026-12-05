@@ -292,10 +292,10 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
 
         {/* Top Corporate Identity */}
         <div className="relative z-10 flex items-center justify-between gap-4">
-          <div className="bg-white px-4 py-2 rounded-2xl shadow-lg border border-white/40 inline-flex items-center gap-3">
-            <PlnNpLogo variant="icon" className="h-7 w-7 shrink-0" />
-            <span className="h-6 w-px bg-slate-200" aria-hidden="true" />
-            <SimapLogo surface="plain" className="h-11" />
+          <div className="inline-flex items-center gap-3">
+            <PlnNpLogo variant="icon" className="h-8 w-8 shrink-0 drop-shadow-sm" />
+            <span className="h-6 w-px bg-white/25" aria-hidden="true" />
+            <SimapLogo tone="dark" className="h-11" />
           </div>
           <span className="text-xs font-semibold tracking-wider uppercase text-cyan-100/90">
             UP Kapuas · Kalimantan Barat
@@ -423,7 +423,7 @@ const Login: React.FC<LoginProps> = ({ onBack }) => {
             <div className="flex items-center gap-2.5 min-w-0">
               <PlnNpLogo variant="icon" className="h-7 w-7 shrink-0" />
               <span className="h-6 w-px bg-slate-200 dark:bg-slate-700 shrink-0" aria-hidden="true" />
-              <SimapLogo className="h-12 sm:h-14" />
+              <SimapLogo className="h-10 sm:h-11" />
             </div>
             <span className="h-1.5 w-10 shrink-0 rounded-full bg-gradient-to-r from-[#005DAA] via-[#00AEEF] to-[#F7E82E]" />
           </div>

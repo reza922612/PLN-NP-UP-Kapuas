@@ -158,7 +158,8 @@ export type ActivityEntityType =
   | 'ftk_ideal'
   | 'workforce_planning'
   | 'wla'
-  | 'tad';
+  | 'tad'
+  | 'land_record';
 
 export interface ActivityLog {
   id?: string;
@@ -1422,6 +1423,113 @@ export interface TadAuditLogEntry {
   actorEmail: string;
   createdAt: any;
 }
+
+export type LandExpiredStatus =
+  | 'AKTIF'
+  | 'AKAN BERAKHIR'
+  | 'PERLU PERHATIAN'
+  | 'SEGERA BERAKHIR'
+  | 'EXPIRED'
+  | 'BELUM DITENTUKAN';
+
+export type LandDocumentCategory =
+  | 'sertifikat'
+  | 'dasar_hukum'
+  | 'pendukung'
+  | 'foto_scan';
+
+export interface LandDocumentItem {
+  docId: string;
+  category: LandDocumentCategory;
+  fileName: string;
+  fileUrl: string;
+  fileSize?: number | null;
+  mimeType?: string | null;
+  uploadedAt: string;
+  uploadedByUid: string;
+  uploadedByName: string;
+}
+
+export interface LandDistrict {
+  id?: string;
+  districtId: string;
+  name: string;
+  code?: string | null;
+  description?: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdByUid: string;
+  createdByName: string;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export interface LandRecord {
+  id?: string;
+  landId: string;
+  distrik?: string | null;
+  jenisSertifikat?: string | null;
+  lokasiSertifikat?: string | null;
+  nomorSertifikat?: string | null;
+  kodeDasarHukum?: string | null;
+  keteranganDasarHukum?: string | null;
+  spesifikasi?: string | null;
+  lembaga?: string | null;
+  tanggalTerbit?: string | null;
+  tanggalBerakhir?: string | null;
+  keteranganRemark?: string | null;
+  waktuRemark?: string | null;
+  keterangan?: string | null;
+  dokumenSertifikatUrl?: string | null;
+  dokumenSertifikatName?: string | null;
+  dokumenDasarHukumUrl?: string | null;
+  dokumenDasarHukumName?: string | null;
+  dokumenPendukungUrl?: string | null;
+  dokumenPendukungName?: string | null;
+  fotoScanUrl?: string | null;
+  fotoScanName?: string | null;
+  documentHistory?: LandDocumentItem[];
+  tanggalInputData?: string | null;
+  inputByUid?: string | null;
+  inputByName?: string | null;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
+export type LandAuditAction =
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'IMPORT'
+  | 'DISTRICT'
+  | 'BACKUP_RESTORE';
+
+export type LandAuditEntityType =
+  | 'land_record'
+  | 'land_district'
+  | 'bulk_import'
+  | 'backup_restore';
+
+export interface LandAuditLogEntry {
+  id?: string;
+  auditId: string;
+  action: LandAuditAction;
+  entityType: LandAuditEntityType;
+  entityId: string;
+  entityLabel: string;
+  changeSummary: string;
+  beforeDataJson?: string | null;
+  afterDataJson?: string | null;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  createdAt: any;
+}
+
 
 
 

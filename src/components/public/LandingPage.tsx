@@ -414,7 +414,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           >
             <PlnNpLogo variant="icon" className="hidden sm:block h-7 w-7 shrink-0" />
             <span className="hidden sm:block h-6 w-px bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
-            <SimapLogo className="h-10 sm:h-12" />
+            <SimapLogo className="h-9 sm:h-10" />
           </a>
 
           {/* Zone 2: Primary Navigation Links */}
@@ -1667,9 +1667,9 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 pb-12 border-b border-slate-800/80">
             {/* Brand & Identity */}
             <div className="space-y-5">
-              <div className="flex flex-wrap items-center gap-3.5">
-                <SimapLogo surface="white-badge" className="h-14" />
-                <PlnNpLogo theme="dark" className="h-8 w-auto" />
+              <div className="flex flex-wrap items-center gap-4">
+                <SimapLogo tone="dark" className="h-11" />
+                <PlnNpLogo theme="dark" className="h-7 w-auto" />
               </div>
               <div className="space-y-2 text-sm text-slate-400">
                 <p className="font-semibold text-white">

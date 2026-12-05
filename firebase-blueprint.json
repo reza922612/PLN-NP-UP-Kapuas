@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -379,7 +379,11 @@
             "company_profile_media",
             "tad_photo",
             "tad_vendor_logo",
-            "tad_cert"
+            "tad_cert",
+            "land_cert",
+            "land_legal",
+            "land_support",
+            "land_scan"
           ]
         },
         "isPublic": { "type": "boolean" },
@@ -1450,6 +1454,92 @@
         "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
         "actorUid", "actorName", "actorEmail", "createdAt"
       ]
+    },
+    "LandDistrict": {
+      "title": "LandDistrict",
+      "description": "Master data Distrik pertanahan UP Kapuas yang dikelola admin",
+      "type": "object",
+      "properties": {
+        "districtId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 512 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "districtId", "name", "isActive", "sortOrder",
+        "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "LandRecord": {
+      "title": "LandRecord",
+      "description": "Data pertanahan, sertifikat, dasar hukum, masa berlaku, remark, dan riwayat dokumen UP Kapuas",
+      "type": "object",
+      "properties": {
+        "landId": { "type": "string", "maxLength": 128 },
+        "distrik": { "type": "string", "maxLength": 128 },
+        "jenisSertifikat": { "type": "string", "maxLength": 128 },
+        "lokasiSertifikat": { "type": "string", "maxLength": 512 },
+        "nomorSertifikat": { "type": "string", "maxLength": 128 },
+        "kodeDasarHukum": { "type": "string", "maxLength": 128 },
+        "keteranganDasarHukum": { "type": "string", "maxLength": 2000 },
+        "spesifikasi": { "type": "string", "maxLength": 2000 },
+        "lembaga": { "type": "string", "maxLength": 256 },
+        "tanggalTerbit": { "type": "string", "maxLength": 32 },
+        "tanggalBerakhir": { "type": "string", "maxLength": 32 },
+        "keteranganRemark": { "type": "string", "maxLength": 2000 },
+        "waktuRemark": { "type": "string", "maxLength": 64 },
+        "keterangan": { "type": "string", "maxLength": 2000 },
+        "dokumenSertifikatUrl": { "type": "string", "maxLength": 1024 },
+        "dokumenSertifikatName": { "type": "string", "maxLength": 256 },
+        "dokumenDasarHukumUrl": { "type": "string", "maxLength": 1024 },
+        "dokumenDasarHukumName": { "type": "string", "maxLength": 256 },
+        "dokumenPendukungUrl": { "type": "string", "maxLength": 1024 },
+        "dokumenPendukungName": { "type": "string", "maxLength": 256 },
+        "fotoScanUrl": { "type": "string", "maxLength": 1024 },
+        "fotoScanName": { "type": "string", "maxLength": 256 },
+        "documentHistory": { "type": "array" },
+        "tanggalInputData": { "type": "string", "maxLength": 64 },
+        "inputByUid": { "type": "string", "maxLength": 128 },
+        "inputByName": { "type": "string", "maxLength": 256 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "landId", "inputByUid", "inputByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
+    "LandAuditLog": {
+      "title": "LandAuditLog",
+      "description": "Immutable audit trail untuk perubahan data pertanahan, distrik, dan import massal",
+      "type": "object",
+      "properties": {
+        "auditId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "IMPORT", "DISTRICT", "BACKUP_RESTORE"] },
+        "entityType": { "type": "string", "enum": ["land_record", "land_district", "bulk_import", "backup_restore"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityLabel": { "type": "string", "maxLength": 256 },
+        "changeSummary": { "type": "string", "maxLength": 512 },
+        "beforeDataJson": { "type": "string", "maxLength": 16000 },
+        "afterDataJson": { "type": "string", "maxLength": 16000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "auditId", "action", "entityType", "entityId", "entityLabel", "changeSummary",
+        "actorUid", "actorName", "actorEmail", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1664,6 +1754,18 @@
     "tad_audit_logs/{auditId}": {
       "schema": "TadAuditLog",
       "description": "Immutable audit trail for TAD records and vendor logos"
+    },
+    "land_districts/{districtId}": {
+      "schema": "LandDistrict",
+      "description": "Master Distrik pertanahan UP Kapuas"
+    },
+    "land_records/{landId}": {
+      "schema": "LandRecord",
+      "description": "Data sertifikat, dasar hukum, masa berlaku, dan dokumen pertanahan UP Kapuas"
+    },
+    "land_audit_logs/{auditId}": {
+      "schema": "LandAuditLog",
+      "description": "Immutable audit trail modul Data Pertanahan UP Kapuas"
     }
   }
 }

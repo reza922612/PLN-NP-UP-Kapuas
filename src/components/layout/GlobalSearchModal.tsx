@@ -71,6 +71,11 @@ const NAV_SHORTCUTS = [
   { id: 'regulasi', label: 'Data Regulasi', desc: 'Kumpulan regulasi operasional dan ketenagalistrikan' },
   { id: 'peraturan-direksi', label: 'Peraturan Direksi', desc: 'Keputusan dan Peraturan Direksi PLN Nusantara Power' },
   { id: 'publications', label: 'Berita, Pengumuman & Agenda TJSL', desc: 'Input, edit, hapus berita, pengumuman, dan agenda kegiatan TJSL' },
+  {
+    id: 'land-records',
+    label: 'Data Pertanahan UP Kapuas',
+    desc: 'Arsip sertifikat tanah, status masa berlaku otomatis, import Excel/CSV, laporan & master distrik',
+  },
   { id: 'units', label: 'Data Pembangkit', desc: 'Unit layanan, mesin, dan pemetaan', superAdminOnly: true },
   { id: 'broadcasts', label: 'Pengumuman Broadcast', desc: 'Kirim notifikasi toast ke seluruh akun pengguna', adminOnly: true },
   { id: 'activity-log', label: 'Activity Log', desc: 'Riwayat aktivitas administratif sistem' },

@@ -144,7 +144,9 @@ const ActivityLog: React.FC = () => {
                         ? 'Nomor Surat & Berita Acara'
                         : log.entityType === 'tad'
                           ? 'Tenaga Alih Daya (TAD)'
-                          : 'Sistem',
+                          : log.entityType === 'land_record'
+                            ? 'Data Pertanahan'
+                            : 'Sistem',
         Objek: log.entityName,
         Deskripsi: log.description,
         Admin: log.actorName,
@@ -202,6 +204,8 @@ const ActivityLog: React.FC = () => {
         return { label: 'Nomor Surat & BA', icon: FileCheck2 };
       case 'tad':
         return { label: 'Tenaga Alih Daya (TAD)', icon: UserCheck };
+      case 'land_record':
+        return { label: 'Data Pertanahan', icon: Building2 };
       default:
         return { label: 'Sistem', icon: ShieldCheck };
     }
@@ -326,6 +330,7 @@ const ActivityLog: React.FC = () => {
                   <option value="vehicle" className="dark:bg-slate-900">Kendaraan Dinas</option>
                   <option value="letter_number" className="dark:bg-slate-900">Nomor Surat &amp; BA</option>
                   <option value="tad" className="dark:bg-slate-900">Tenaga Alih Daya (TAD)</option>
+                  <option value="land_record" className="dark:bg-slate-900">Data Pertanahan</option>
                   <option value="system" className="dark:bg-slate-900">Sistem</option>
                 </select>
               </div>

@@ -84,7 +84,7 @@ const PublicEmployeeVerify: React.FC<PublicEmployeeVerifyProps> = ({ employeeId,
       <header className="max-w-xl w-full mx-auto flex items-center justify-between py-2 gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <PlnNpLogo variant="icon" className="hidden sm:block h-7 w-7 shrink-0" />
-          <SimapLogo className="h-10 sm:h-11" />
+          <SimapLogo className="h-9 sm:h-10" />
         </div>
         <div className="flex items-center gap-2">
           <ThemeToggle />
