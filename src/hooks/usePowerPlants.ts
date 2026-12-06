@@ -350,7 +350,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
     error,
     isSeededInDb,
     usingFallbackData,
-    refreshPublicPlants,
+    refreshPublicPlants: fetchPublicPlants,
     seedInitialPlants,
     savePlant,
     togglePlantVisibility,
