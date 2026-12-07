@@ -14,7 +14,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { logActivity } from '../lib/activityLogger';
-import { syncPublicStats } from '../lib/publicStats';
+import { schedulePublicStatsSync, setPublicStatsUnitsCache } from '../lib/publicStats';
 import { Unit } from '../types';
 
 export const useUnits = (shouldFetch: boolean = true) => {
@@ -48,6 +48,7 @@ export const useUnits = (shouldFetch: boolean = true) => {
     const unsubscribeSnap = onSnapshot(q, (snapshot) => {
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Unit[];
       setUnits(docs);
+      setPublicStatsUnitsCache(docs);
       
       // Calculate Stats
       const stats = {
@@ -96,8 +97,8 @@ export const useUnits = (shouldFetch: boolean = true) => {
         createdAt: serverTimestamp(),
       });
       const machineCount = Array.isArray(unitData.mesin) ? unitData.mesin.length : 0;
-      await syncPublicStats();
-      await logActivity({
+      schedulePublicStatsSync();
+      void logActivity({
         action: 'CREATE',
         entityType: 'unit',
         entityId: docRef.id,
@@ -112,7 +113,7 @@ export const useUnits = (shouldFetch: boolean = true) => {
   const updateUnit = async (id: string, unitData: Partial<Unit>) => {
     try {
       const docRef = doc(db, 'units', id);
-      let unitName = unitData.namaUnitLayananPusatListrik;
+      let unitName = unitData.namaUnitLayananPusatListrik || units.find((u) => u.id === id)?.namaUnitLayananPusatListrik;
       if (!unitName) {
         const snap = await getDoc(docRef);
         if (snap.exists()) {
@@ -120,10 +121,10 @@ export const useUnits = (shouldFetch: boolean = true) => {
         }
       }
       await updateDoc(docRef, unitData);
-      await syncPublicStats();
+      schedulePublicStatsSync();
       const label = unitName || id;
       const machineCount = Array.isArray(unitData.mesin) ? unitData.mesin.length : undefined;
-      await logActivity({
+      void logActivity({
         action: 'UPDATE',
         entityType: 'unit',
         entityId: id,
@@ -140,14 +141,16 @@ export const useUnits = (shouldFetch: boolean = true) => {
   const deleteUnit = async (id: string) => {
     try {
       const docRef = doc(db, 'units', id);
-      let label = id;
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        label = (snap.data() as Unit).namaUnitLayananPusatListrik || id;
+      let label = units.find((u) => u.id === id)?.namaUnitLayananPusatListrik || id;
+      if (label === id) {
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+          label = (snap.data() as Unit).namaUnitLayananPusatListrik || id;
+        }
       }
       await deleteDoc(docRef);
-      await syncPublicStats();
-      await logActivity({
+      schedulePublicStatsSync();
+      void logActivity({
         action: 'DELETE',
         entityType: 'unit',
         entityId: id,

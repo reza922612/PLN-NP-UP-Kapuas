@@ -14,7 +14,7 @@ import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { logActivity } from '../lib/activityLogger';
 import { syncPublicVerification } from '../lib/publicVerification';
-import { syncPublicStats } from '../lib/publicStats';
+import { schedulePublicStatsSync } from '../lib/publicStats';
 import { uploadFileSmart } from '../lib/fileStorage';
 import { calculatePositionTenure } from '../lib/utils';
 import {
@@ -262,30 +262,34 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
       );
 
       if (outcome === 'applied') {
-        const refreshedEmpSnap = await getDoc(empRef);
-        if (refreshedEmpSnap.exists()) {
-          const refreshedEmp = {
-            id: refreshedEmpSnap.id,
-            ...refreshedEmpSnap.data(),
-          } as Employee;
-          await Promise.allSettled([
-            syncPublicVerification(refreshedEmpSnap.id, refreshedEmp),
-            syncPublicStats(),
-            logActivity({
-              action: 'UPDATE',
-              entityType: 'mutation',
-              entityId: mutation.id,
-              entityName: `${mutation.employeeName} (${mutation.employeeNip})`,
-              description: `Mutasi ${mutation.jenisMutasi}${
-                mutation.arahMutasi ? ` ${mutation.arahMutasi}` : ''
-              } (${mutation.kategoriMutasi}) diterapkan ke data pegawai: ${
-                mutation.unitKerjaBaru
-              } · ${mutation.jabatanBaru} (SK ${mutation.nomorSk}).`,
-            }),
-          ]);
-        }
+        void (async () => {
+          try {
+            const refreshedEmpSnap = await getDoc(empRef);
+            if (refreshedEmpSnap.exists()) {
+              const refreshedEmp = {
+                id: refreshedEmpSnap.id,
+                ...refreshedEmpSnap.data(),
+              } as Employee;
+              void syncPublicVerification(refreshedEmpSnap.id, refreshedEmp);
+            }
+          } catch {
+            // Non-blocking background verification sync
+          }
+          schedulePublicStatsSync();
+          void logActivity({
+            action: 'UPDATE',
+            entityType: 'mutation',
+            entityId: mutation.id,
+            entityName: `${mutation.employeeName} (${mutation.employeeNip})`,
+            description: `Mutasi ${mutation.jenisMutasi}${
+              mutation.arahMutasi ? ` ${mutation.arahMutasi}` : ''
+            } (${mutation.kategoriMutasi}) diterapkan ke data pegawai: ${
+              mutation.unitKerjaBaru
+            } · ${mutation.jabatanBaru} (SK ${mutation.nomorSk}).`,
+          });
+        })();
       } else if (outcome === 'scheduled') {
-        await logActivity({
+        void logActivity({
           action: 'UPDATE',
           entityType: 'mutation',
           entityId: mutation.id,
@@ -672,19 +676,23 @@ export const useMutations = (options: UseMutationsOptions = {}) => {
       });
 
       if (employeeWasUpdated) {
-        const refreshedEmpSnap = await getDoc(empRef);
-        if (refreshedEmpSnap.exists()) {
-          await Promise.allSettled([
-            syncPublicVerification(refreshedEmpSnap.id, {
-              id: refreshedEmpSnap.id,
-              ...(refreshedEmpSnap.data() as Employee),
-            }),
-            syncPublicStats(),
-          ]);
-        }
+        void (async () => {
+          try {
+            const refreshedEmpSnap = await getDoc(empRef);
+            if (refreshedEmpSnap.exists()) {
+              void syncPublicVerification(refreshedEmpSnap.id, {
+                id: refreshedEmpSnap.id,
+                ...(refreshedEmpSnap.data() as Employee),
+              });
+            }
+          } catch {
+            // Non-blocking background verification sync
+          }
+          schedulePublicStatsSync();
+        })();
       }
 
-      await logActivity({
+      void logActivity({
         action: 'UPDATE',
         entityType: 'mutation',
         entityId: mutation.id,

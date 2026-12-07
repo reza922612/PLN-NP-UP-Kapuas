@@ -95,7 +95,7 @@ const Overview: React.FC<OverviewProps> = ({
     getNextSequencePreview,
     submitLetterNumberRequest,
   } = useLetterNumbers(true);
-  const { mutationStats } = useMutations({ enabled: true, autoApplyScheduled: true });
+  const { mutationStats } = useMutations({ enabled: true, autoApplyScheduled: false });
   const { summaryKpis: atkSummaryKpis } = useAtk(true);
   const [sppdModalOpen, setSppdModalOpen] = useState(false);
   const [vehicleLoanModalOpen, setVehicleLoanModalOpen] = useState(false);

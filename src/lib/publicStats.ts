@@ -6,22 +6,66 @@ import { isEmployeeActiveInOrg } from '../data/orgUnits';
 
 export const PUBLIC_STATS_DOC_ID = 'up_kapuas';
 
+const PUBLIC_STATS_FP_KEY = 'simap_public_stats_fp_v1';
+
+let cachedEmployeesSource: Employee[] | null = null;
+let cachedUnitsSource: Unit[] | null = null;
+let syncTimer: ReturnType<typeof setTimeout> | null = null;
+let lastWrittenFingerprint: string | null = (() => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(PUBLIC_STATS_FP_KEY) : null;
+  } catch {
+    return null;
+  }
+})();
+
+export function setPublicStatsEmployeesCache(employees: Employee[]): void {
+  cachedEmployeesSource = employees;
+}
+
+export function setPublicStatsUnitsCache(units: Unit[]): void {
+  cachedUnitsSource = units;
+}
+
+export function schedulePublicStatsSync(
+  employeesInput?: Employee[],
+  unitsInput?: Unit[],
+  delayMs = 1500
+): void {
+  if (employeesInput) cachedEmployeesSource = employeesInput;
+  if (unitsInput) cachedUnitsSource = unitsInput;
+
+  if (syncTimer) {
+    clearTimeout(syncTimer);
+  }
+  syncTimer = setTimeout(() => {
+    syncTimer = null;
+    void syncPublicStats(cachedEmployeesSource || undefined, cachedUnitsSource || undefined);
+  }, delayMs);
+}
+
 export async function syncPublicStats(
   employeesInput?: Employee[],
   unitsInput?: Unit[]
 ): Promise<void> {
   try {
-    let employees = employeesInput;
-    let units = unitsInput;
+    let employees = employeesInput ?? cachedEmployeesSource ?? undefined;
+    let units = unitsInput ?? cachedUnitsSource ?? undefined;
 
     if (!employees) {
       const empSnap = await getDocs(collection(db, 'employees'));
       employees = empSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Employee));
+      cachedEmployeesSource = employees;
+    } else {
+      cachedEmployeesSource = employees;
     }
 
     if (!units) {
       const unitSnap = await getDocs(collection(db, 'units'));
       units = unitSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Unit));
+      cachedUnitsSource = units;
+    } else {
+      cachedUnitsSource = units;
     }
 
     const activeEmployees = employees.filter(isEmployeeActiveInOrg);
@@ -84,7 +128,7 @@ export async function syncPublicStats(
       };
     });
 
-    await setDoc(doc(db, 'public_stats', PUBLIC_STATS_DOC_ID), {
+    const statsPayload = {
       statId: PUBLIC_STATS_DOC_ID,
       totalEmployees,
       organicCount,
@@ -97,9 +141,29 @@ export async function syncPublicStats(
       systemBreakdown,
       machineTypeBreakdown,
       unitSummaries,
-      updatedAt: serverTimestamp(),
-    });
-    await syncEmployeeDirectory(activeEmployees);
+    };
+
+    const nextFingerprint = JSON.stringify(statsPayload);
+    const writes: Promise<unknown>[] = [];
+
+    if (nextFingerprint !== lastWrittenFingerprint) {
+      writes.push(
+        setDoc(doc(db, 'public_stats', PUBLIC_STATS_DOC_ID), {
+          ...statsPayload,
+          updatedAt: serverTimestamp(),
+        }).then(() => {
+          lastWrittenFingerprint = nextFingerprint;
+          try {
+            localStorage.setItem(PUBLIC_STATS_FP_KEY, nextFingerprint);
+          } catch {
+            // ignore storage errors
+          }
+        })
+      );
+    }
+
+    writes.push(syncEmployeeDirectory(activeEmployees));
+    await Promise.allSettled(writes);
   } catch (error) {
     try {
       handleFirestoreError(error, OperationType.WRITE, `public_stats/${PUBLIC_STATS_DOC_ID}`);

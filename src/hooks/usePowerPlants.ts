@@ -159,18 +159,10 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
     return () => unsubscribe();
   }, [mode, enabled, fetchPublicPlants]);
 
-  const getActorMeta = async () => {
+  const getActorMeta = () => {
     const u = auth.currentUser;
     if (!u) throw new Error('Sesi login admin diperlukan untuk mengubah data pembangkit.');
-    let actorName = u.displayName || u.email?.split('@')[0] || 'Administrator';
-    try {
-      const userSnap = await getDoc(doc(db, 'users', u.uid));
-      if (userSnap.exists() && userSnap.data()?.displayName) {
-        actorName = String(userSnap.data().displayName);
-      }
-    } catch {
-      // fallback to auth display name
-    }
+    const actorName = u.displayName || u.email?.split('@')[0] || 'Administrator';
     return { uid: u.uid, name: actorName.slice(0, 256) };
   };
 
@@ -186,7 +178,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
 
   const seedInitialPlants = async () => {
     try {
-      const actor = await getActorMeta();
+      const actor = getActorMeta();
       const batch = writeBatch(db);
       const existingIds = new Set(plants.map((p) => p.plantId || p.id));
 
@@ -226,7 +218,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
       await batch.commit();
       setIsSeededInDb(true);
 
-      await logActivity({
+      void logActivity({
         action: 'CREATE',
         entityType: 'power_plant',
         entityId: 'up_kapuas_initial_8',
@@ -241,7 +233,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
 
   const savePlant = async (input: PowerPlantInput, existing?: PowerPlantNode | null) => {
     try {
-      const actor = await getActorMeta();
+      const actor = getActorMeta();
       const targetId =
         existing?.plantId ||
         existing?.id ||
@@ -287,7 +279,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
         await markSeededConfig(actor.uid);
       }
 
-      await logActivity({
+      void logActivity({
         action: isEdit ? 'UPDATE' : 'CREATE',
         entityType: 'power_plant',
         entityId: targetId,
@@ -307,7 +299,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
     const id = plant.plantId || plant.id;
     if (!id) return;
     try {
-      const actor = await getActorMeta();
+      const actor = getActorMeta();
       const nextVisible = !plant.showOnLanding;
       await updateDoc(doc(db, 'power_plants', id), {
         showOnLanding: nextVisible,
@@ -315,7 +307,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
         updatedByName: actor.name,
         updatedAt: serverTimestamp(),
       });
-      await logActivity({
+      void logActivity({
         action: 'UPDATE',
         entityType: 'power_plant',
         entityId: id,
@@ -332,7 +324,7 @@ export const usePowerPlants = (mode: 'public' | 'admin' = 'public', enabled = tr
     if (!id) return;
     try {
       await deleteDoc(doc(db, 'power_plants', id));
-      await logActivity({
+      void logActivity({
         action: 'DELETE',
         entityType: 'power_plant',
         entityId: id,

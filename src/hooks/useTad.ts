@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -62,7 +63,7 @@ async function writeTadAudit(params: {
     if (!obj) return null;
     try {
       const s = JSON.stringify(obj);
-      return s.length > 15500 ? `${s.slice(0, 15500)}...` : s;
+      return s.length > 3500 ? `${s.slice(0, 3500)}...` : s;
     } catch {
       return null;
     }
@@ -148,7 +149,8 @@ export function useTad(enabled = true) {
 
     const qAudits = query(
       collection(db, 'tad_audit_logs'),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(150)
     );
     const unsubAudits = onSnapshot(
       qAudits,
@@ -255,7 +257,7 @@ export function useTad(enabled = true) {
         });
 
         const label = getTadDisplayLabel({ ...normalized, tadId });
-        await Promise.all([
+        void Promise.allSettled([
           writeTadAudit({
             action: 'UPDATE',
             entityType: 'tad_employee',
@@ -300,7 +302,7 @@ export function useTad(enabled = true) {
         });
 
         const label = getTadDisplayLabel({ ...normalized, tadId });
-        await Promise.all([
+        void Promise.allSettled([
           writeTadAudit({
             action: 'CREATE',
             entityType: 'tad_employee',
@@ -343,7 +345,7 @@ export function useTad(enabled = true) {
 
     try {
       await deleteDoc(doc(db, 'tad_employees', tadId));
-      await Promise.all([
+      void Promise.allSettled([
         writeTadAudit({
           action: 'DELETE',
           entityType: 'tad_employee',
@@ -424,7 +426,7 @@ export function useTad(enabled = true) {
         });
       }
 
-      await Promise.all([
+      void Promise.allSettled([
         writeTadAudit({
           action: 'VENDOR_LOGO',
           entityType: 'tad_vendor',

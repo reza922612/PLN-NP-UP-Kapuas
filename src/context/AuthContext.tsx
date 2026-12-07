@@ -12,6 +12,7 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { setActivityActorCache } from '../lib/activityLogger';
 import { ThemeMode, UserProfile } from '../types';
 
 export type EditableProfileFields = Partial<Pick<UserProfile, 'displayName' | 'themePreference'>>;
@@ -200,6 +201,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (user && profile) {
+      setActivityActorCache({
+        uid: user.uid,
+        displayName: profile.displayName,
+        role: profile.role,
+      });
+    } else if (!user) {
+      setActivityActorCache(null);
+    }
+  }, [user, profile]);
 
   const updateUserProfile = useCallback(
     async (updates: EditableProfileFields) => {

@@ -8,8 +8,8 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
-storage.maxUploadRetryTime = 15000;
-storage.maxOperationRetryTime = 15000;
+storage.maxUploadRetryTime = 5000;
+storage.maxOperationRetryTime = 5000;
 
 // Connectivity testing
 async function testConnection() {
@@ -45,8 +45,15 @@ export interface FirestoreErrorInfo {
 }
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errMsg = error instanceof Error ? error.message : String(error);
+  if (
+    typeof window !== 'undefined' &&
+    (errMsg.includes('resource-exhausted') || errMsg.includes('Quota limit exceeded'))
+  ) {
+    window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
+  }
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: errMsg,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,

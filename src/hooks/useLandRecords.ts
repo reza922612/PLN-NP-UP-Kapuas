@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -69,7 +70,7 @@ async function writeLandAudit(params: {
     if (!obj) return null;
     try {
       const s = JSON.stringify(obj);
-      return s.length > 15500 ? `${s.slice(0, 15500)}...` : s;
+      return s.length > 3500 ? `${s.slice(0, 3500)}...` : s;
     } catch {
       return null;
     }
@@ -171,7 +172,8 @@ export function useLandRecords(enabled = true) {
 
     const qAudits = query(
       collection(db, 'land_audit_logs'),
-      orderBy('createdAt', 'desc')
+      orderBy('createdAt', 'desc'),
+      limit(150)
     );
     const unsubAudits = onSnapshot(
       qAudits,
@@ -296,7 +298,7 @@ export function useLandRecords(enabled = true) {
         });
       }
 
-      await Promise.all([
+      void Promise.allSettled([
         writeLandAudit({
           action: 'DISTRICT',
           entityType: 'land_district',
@@ -385,7 +387,7 @@ export function useLandRecords(enabled = true) {
         });
 
         const label = getLandDisplayLabel({ ...normalized, landId });
-        await Promise.all([
+        void Promise.allSettled([
           writeLandAudit({
             action: 'UPDATE',
             entityType: 'land_record',
@@ -419,7 +421,7 @@ export function useLandRecords(enabled = true) {
         });
 
         const label = getLandDisplayLabel({ ...normalized, landId });
-        await Promise.all([
+        void Promise.allSettled([
           writeLandAudit({
             action: 'CREATE',
             entityType: 'land_record',
@@ -456,7 +458,7 @@ export function useLandRecords(enabled = true) {
 
     try {
       await deleteDoc(doc(db, 'land_records', landId));
-      await Promise.all([
+      void Promise.allSettled([
         writeLandAudit({
           action: 'DELETE',
           entityType: 'land_record',
@@ -582,7 +584,7 @@ export function useLandRecords(enabled = true) {
 
     const summaryText = `Import ${params.fileName}: ${createdCount} baru, ${updatedCount} diperbarui, ${skippedDuplicateCount} duplikat dilewati, ${failedRows.length} gagal.`;
 
-    await Promise.all([
+    void Promise.allSettled([
       writeLandAudit({
         action: 'IMPORT',
         entityType: 'bulk_import',
@@ -705,7 +707,7 @@ export function useLandRecords(enabled = true) {
     }
 
     const summary = `Restore JSON Backup (${backup.exportedAt}): ${restoredRecords} data pertanahan & ${restoredDistricts} distrik dipulihkan (${skipped} dilewati).`;
-    await Promise.all([
+    void Promise.allSettled([
       writeLandAudit({
         action: 'BACKUP_RESTORE',
         entityType: 'backup_restore',

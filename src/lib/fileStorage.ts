@@ -60,10 +60,20 @@ const INLINE_THRESHOLD_BYTES = 450 * 1024; // ~600 KB base64 -> fits safely in 1
 const CHUNK_SIZE_BYTES = 500 * 1024; // ~667 KB base64 per chunk -> < 800 KB rule limit
 const CHUNK_UPLOAD_CONCURRENCY = 6;
 const CHUNK_DOWNLOAD_BATCH = 8;
-const COMPRESSION_TIMEOUT_MS = 2500;
-const STORAGE_STALL_TIMEOUT_MS = 12000;
+const COMPRESSION_TIMEOUT_MS = 1800;
+const STORAGE_STALL_TIMEOUT_MS = 5000;
+const STORAGE_BUCKET_SESSION_KEY = 'simap_storage_bucket_ok_v1';
 
-let bucketAvailableCache: boolean | null = null;
+let bucketAvailableCache: boolean | null = (() => {
+  try {
+    const saved = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(STORAGE_BUCKET_SESSION_KEY) : null;
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+})();
 let bucketCheckPromise: Promise<boolean> | null = null;
 
 const resolvedFileCache = new Map<string, Promise<ResolvedStoredFile>>();
@@ -153,12 +163,17 @@ const isFirebaseStorageBucketAvailable = async (): Promise<boolean> => {
   const bucket = (firebaseConfig as { storageBucket?: string }).storageBucket;
   if (!bucket) {
     bucketAvailableCache = false;
+    try {
+      sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, '0');
+    } catch {
+      // ignore
+    }
     return false;
   }
 
   bucketCheckPromise = (async () => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
+    const timer = setTimeout(() => controller.abort(), 1200);
     try {
       const res = await fetch(
         `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`,
@@ -167,9 +182,19 @@ const isFirebaseStorageBucketAvailable = async (): Promise<boolean> => {
       // 404 means the Storage bucket does not exist on this Firebase project
       const exists = res.status !== 404;
       bucketAvailableCache = exists;
+      try {
+        sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, exists ? '1' : '0');
+      } catch {
+        // ignore
+      }
       return exists;
     } catch {
       bucketAvailableCache = false;
+      try {
+        sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, '0');
+      } catch {
+        // ignore
+      }
       return false;
     } finally {
       clearTimeout(timer);
@@ -460,6 +485,11 @@ export const uploadFileSmart = async (options: UploadFileSmartOptions): Promise<
       }
       // Cache unavailability and transparently fall back to Firestore storage
       bucketAvailableCache = false;
+      try {
+        sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, '0');
+      } catch {
+        // ignore
+      }
     }
   }
 

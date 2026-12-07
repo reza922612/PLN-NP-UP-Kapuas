@@ -16,7 +16,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { logActivity } from '../lib/activityLogger';
 import { deletePublicVerification, syncPublicVerification } from '../lib/publicVerification';
-import { syncPublicStats } from '../lib/publicStats';
+import { schedulePublicStatsSync, setPublicStatsEmployeesCache } from '../lib/publicStats';
 import { calculatePositionTenure } from '../lib/utils';
 import { computeEmployeeHeadcountSummary } from '../data/orgUnits';
 import { CompanyName, Employee, EmployeeStatus } from '../types';
@@ -147,6 +147,7 @@ export const useEmployees = (shouldFetch: boolean = true) => {
           ...docSnap.data(),
         })) as Employee[];
         setEmployees(docs);
+        setPublicStatsEmployeesCache(docs);
 
         const headcount = computeEmployeeHeadcountSummary(docs);
 
@@ -183,17 +184,15 @@ export const useEmployees = (shouldFetch: boolean = true) => {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await Promise.allSettled([
-        syncPublicVerification(docRef.id, employeeData),
-        syncPublicStats(),
-        logActivity({
-          action: 'CREATE',
-          entityType: 'employee',
-          entityId: docRef.id,
-          entityName: `${employeeData.fullName} (${employeeData.nip})`,
-          description: `Menambahkan pegawai baru ${employeeData.fullName} (NIP: ${employeeData.nip}) pada ${employeeData.unitPelaksana}`,
-        }),
-      ]);
+      void syncPublicVerification(docRef.id, employeeData);
+      schedulePublicStatsSync();
+      void logActivity({
+        action: 'CREATE',
+        entityType: 'employee',
+        entityId: docRef.id,
+        entityName: `${employeeData.fullName} (${employeeData.nip})`,
+        description: `Menambahkan pegawai baru ${employeeData.fullName} (NIP: ${employeeData.nip}) pada ${employeeData.unitPelaksana}`,
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'employees');
     }
@@ -202,10 +201,15 @@ export const useEmployees = (shouldFetch: boolean = true) => {
   const updateEmployee = async (id: string, employeeData: Partial<Employee>) => {
     try {
       const docRef = doc(db, 'employees', id);
-      let mergedData: Partial<Employee> = { ...employeeData };
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        mergedData = { ...(snap.data() as Employee), ...employeeData };
+      const localExisting = employees.find((e) => e.id === id);
+      let mergedData: Partial<Employee> = localExisting
+        ? { ...localExisting, ...employeeData }
+        : { ...employeeData };
+      if (!localExisting) {
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+          mergedData = { ...(snap.data() as Employee), ...employeeData };
+        }
       }
       await updateDoc(docRef, {
         ...employeeData,
@@ -214,17 +218,15 @@ export const useEmployees = (shouldFetch: boolean = true) => {
       const label = mergedData.fullName
         ? `${mergedData.fullName}${mergedData.nip ? ` (${mergedData.nip})` : ''}`
         : id;
-      await Promise.allSettled([
-        syncPublicVerification(id, mergedData),
-        syncPublicStats(),
-        logActivity({
-          action: 'UPDATE',
-          entityType: 'employee',
-          entityId: id,
-          entityName: label,
-          description: `Memperbarui data pegawai ${label}`,
-        }),
-      ]);
+      void syncPublicVerification(id, mergedData);
+      schedulePublicStatsSync();
+      void logActivity({
+        action: 'UPDATE',
+        entityType: 'employee',
+        entityId: id,
+        entityName: label,
+        description: `Memperbarui data pegawai ${label}`,
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `employees/${id}`);
     }
@@ -233,24 +235,25 @@ export const useEmployees = (shouldFetch: boolean = true) => {
   const deleteEmployee = async (id: string) => {
     try {
       const docRef = doc(db, 'employees', id);
-      let label = id;
-      const snap = await getDoc(docRef);
-      if (snap.exists()) {
-        const d = snap.data() as Employee;
-        label = `${d.fullName} (${d.nip})`;
+      const localExisting = employees.find((e) => e.id === id);
+      let label = localExisting ? `${localExisting.fullName} (${localExisting.nip})` : id;
+      if (!localExisting) {
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+          const d = snap.data() as Employee;
+          label = `${d.fullName} (${d.nip})`;
+        }
       }
       await deleteDoc(docRef);
-      await Promise.allSettled([
-        deletePublicVerification(id),
-        syncPublicStats(),
-        logActivity({
-          action: 'DELETE',
-          entityType: 'employee',
-          entityId: id,
-          entityName: label,
-          description: `Menghapus data pegawai ${label} dari sistem`,
-        }),
-      ]);
+      void deletePublicVerification(id);
+      schedulePublicStatsSync();
+      void logActivity({
+        action: 'DELETE',
+        entityType: 'employee',
+        entityId: id,
+        entityName: label,
+        description: `Menghapus data pegawai ${label} dari sistem`,
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `employees/${id}`);
     }
@@ -536,20 +539,20 @@ export const useEmployees = (shouldFetch: boolean = true) => {
       });
     }
 
-    // Sync public stats & consolidated activity log once
+    // Sync public stats & consolidated activity log in background
     if (updatedCount > 0 || createdCount > 0) {
       const createdItems = queued.filter((q) => q.mode === 'create').slice(0, 50);
-      await Promise.allSettled([
-        ...createdItems.map((c) => syncPublicVerification(c.docId, c.verifySnapshot)),
-        syncPublicStats(),
-        logActivity({
-          action: createdCount > 0 ? 'CREATE' : 'UPDATE',
-          entityType: 'employee',
-          entityId: 'bulk_spreadsheet_import',
-          entityName: `Impor Excel/CSV (${updatedCount + createdCount} Pegawai)`,
-          description: `Input massal pegawai via Excel/CSV selesai: ${createdCount} pegawai baru ditambahkan & ${updatedCount} pegawai diperbarui.`,
-        }),
-      ]);
+      void Promise.allSettled(
+        createdItems.map((c) => syncPublicVerification(c.docId, c.verifySnapshot))
+      );
+      schedulePublicStatsSync();
+      void logActivity({
+        action: createdCount > 0 ? 'CREATE' : 'UPDATE',
+        entityType: 'employee',
+        entityId: 'bulk_spreadsheet_import',
+        entityName: `Impor Excel/CSV (${updatedCount + createdCount} Pegawai)`,
+        description: `Input massal pegawai via Excel/CSV selesai: ${createdCount} pegawai baru ditambahkan & ${updatedCount} pegawai diperbarui.`,
+      });
     }
 
     return {

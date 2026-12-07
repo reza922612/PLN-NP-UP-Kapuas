@@ -16,6 +16,15 @@ export interface EmployeeDirectoryItem {
   atasanNama?: string;
 }
 
+const EMP_DIR_FP_KEY = 'simap_emp_dir_fp_v1';
+let lastDirectoryFingerprint: string | null = (() => {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(EMP_DIR_FP_KEY) : null;
+  } catch {
+    return null;
+  }
+})();
+
 export async function syncEmployeeDirectory(employees: Employee[]): Promise<void> {
   if (!Array.isArray(employees)) return;
 
@@ -36,9 +45,13 @@ export async function syncEmployeeDirectory(employees: Employee[]): Promise<void
       }));
 
     // Ensure document stays well below Firestore's 1 MiB limit
-    const estimatedBytes = JSON.stringify(items).length;
-    if (estimatedBytes > 850_000) {
-      console.warn('Employee directory payload too large to store in single doc:', estimatedBytes);
+    const serialized = JSON.stringify(items);
+    if (serialized.length > 850_000) {
+      console.warn('Employee directory payload too large to store in single doc:', serialized.length);
+      return;
+    }
+
+    if (serialized === lastDirectoryFingerprint) {
       return;
     }
 
@@ -47,6 +60,12 @@ export async function syncEmployeeDirectory(employees: Employee[]): Promise<void
       items,
       updatedAt: serverTimestamp(),
     });
+    lastDirectoryFingerprint = serialized;
+    try {
+      localStorage.setItem(EMP_DIR_FP_KEY, serialized);
+    } catch {
+      // ignore storage errors
+    }
   } catch (err) {
     console.warn('Employee directory sync skipped:', err);
   }

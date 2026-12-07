@@ -199,7 +199,7 @@ export function useEmployeeHistory(options: UseEmployeeHistoryOptions = {}) {
   }, [canReadStandardHistory, canViewEvaluations, isViewerOrHigher, employeeId]);
 
   const writeAudit = useCallback(
-    async (params: {
+    (params: {
       action: EmployeeHistoryAuditAction;
       entityType: EmployeeHistoryAuditEntityType;
       entityId: string;
@@ -207,14 +207,14 @@ export function useEmployeeHistory(options: UseEmployeeHistoryOptions = {}) {
       nip: string;
       entityLabel: string;
       changeSummary: string;
-    }) => {
-      if (!user || !profile) return;
+    }): Promise<void> => {
+      if (!user || !profile) return Promise.resolve();
       const actorName = (profile.displayName || user.email || 'Admin SIMAP').slice(0, 256);
       const actorEmail = (profile.email || user.email || 'simap@plnnp.co.id').slice(0, 256);
       const auditId = makeId('ehaudit');
 
-      try {
-        await setDoc(doc(db, 'employee_history_audit_logs', auditId), {
+      const tasks: Promise<unknown>[] = [
+        setDoc(doc(db, 'employee_history_audit_logs', auditId), {
           auditId,
           action: params.action,
           entityType: params.entityType,
@@ -227,19 +227,19 @@ export function useEmployeeHistory(options: UseEmployeeHistoryOptions = {}) {
           actorName,
           actorEmail,
           createdAt: serverTimestamp(),
-        });
-      } catch (err) {
-        console.warn('Failed to write employee_history_audit_logs:', err);
-      }
+        }).catch((err) => {
+          console.warn('Failed to write employee_history_audit_logs:', err);
+        }),
+      ];
 
       if (isAdminOrSuper && params.action !== 'CV_EXPORT') {
         const mappedAction: ActivityAction =
           params.action === 'IMPORT'
             ? 'CREATE'
             : (params.action as ActivityAction);
-        try {
-          const logId = makeId('act');
-          await setDoc(doc(db, 'activity_logs', logId), {
+        const logId = makeId('act');
+        tasks.push(
+          setDoc(doc(db, 'activity_logs', logId), {
             action: mappedAction,
             entityType: 'employee_history',
             entityId: params.entityId.slice(0, 128),
@@ -250,11 +250,14 @@ export function useEmployeeHistory(options: UseEmployeeHistoryOptions = {}) {
             actorName,
             actorRole: profile.role,
             createdAt: serverTimestamp(),
-          });
-        } catch (err) {
-          console.warn('Failed to mirror activity_logs:', err);
-        }
+          }).catch((err) => {
+            console.warn('Failed to mirror activity_logs:', err);
+          })
+        );
       }
+
+      void Promise.allSettled(tasks);
+      return Promise.resolve();
     },
     [user, profile, isAdminOrSuper]
   );

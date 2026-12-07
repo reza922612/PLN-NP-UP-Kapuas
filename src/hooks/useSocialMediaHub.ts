@@ -427,7 +427,8 @@ export const useSocialMediaHub = (
 
     const accountId = sanitizeDocId(input.accountId || input.platform);
     const ref = doc(db, 'social_media_accounts', accountId);
-    const snap = await getDoc(ref);
+    const existsInState = firestoreAccounts.some((a) => (a.id || a.accountId) === accountId);
+    const exists = existsInState ? true : (await getDoc(ref)).exists();
 
     const payload: Record<string, any> = {
       accountId,
@@ -462,7 +463,7 @@ export const useSocialMediaHub = (
     };
 
     try {
-      if (snap.exists()) {
+      if (exists) {
         await updateDoc(ref, payload);
       } else {
         await setDoc(ref, {
@@ -470,8 +471,8 @@ export const useSocialMediaHub = (
           createdAt: serverTimestamp(),
         });
       }
-      await logActivity({
-        action: snap.exists() ? 'UPDATE' : 'CREATE',
+      void logActivity({
+        action: exists ? 'UPDATE' : 'CREATE',
         entityType: 'social_media',
         entityId: accountId,
         entityName: `${input.platform} (${payload.accountName})`,
@@ -480,12 +481,12 @@ export const useSocialMediaHub = (
     } catch (err) {
       handleFirestoreError(
         err,
-        snap.exists() ? OperationType.UPDATE : OperationType.CREATE,
+        exists ? OperationType.UPDATE : OperationType.CREATE,
         `social_media_accounts/${accountId}`
       );
       throw err;
     }
-  }, []);
+  }, [firestoreAccounts]);
 
   const savePost = useCallback(async (input: SocialPostFormInput, editingId?: string) => {
     const { uid, name } = getActorMeta();
@@ -503,7 +504,10 @@ export const useSocialMediaHub = (
         `${input.accountId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
     );
     const ref = doc(db, 'social_media_posts', postId);
-    const snap = editingId ? await getDoc(ref) : null;
+    const existsInState = Boolean(
+      editingId && firestorePosts.some((p) => (p.id || p.postId) === editingId)
+    );
+    const exists = editingId ? (existsInState ? true : (await getDoc(ref)).exists()) : false;
 
     const safeEmbed = buildSafeEmbedUrl(input.platform, input.postUrl, input.embedUrl);
     const payload: Record<string, any> = {
@@ -532,9 +536,9 @@ export const useSocialMediaHub = (
     };
 
     try {
-      if (snap && snap.exists()) {
+      if (exists) {
         await updateDoc(ref, payload);
-        await logActivity({
+        void logActivity({
           action: 'UPDATE',
           entityType: 'social_media',
           entityId: postId,
@@ -546,7 +550,7 @@ export const useSocialMediaHub = (
           ...payload,
           createdAt: serverTimestamp(),
         });
-        await logActivity({
+        void logActivity({
           action: 'CREATE',
           entityType: 'social_media',
           entityId: postId,
@@ -558,12 +562,12 @@ export const useSocialMediaHub = (
     } catch (err) {
       handleFirestoreError(
         err,
-        snap?.exists() ? OperationType.UPDATE : OperationType.CREATE,
+        exists ? OperationType.UPDATE : OperationType.CREATE,
         `social_media_posts/${postId}`
       );
       throw err;
     }
-  }, []);
+  }, [firestorePosts]);
 
   const deletePost = useCallback(async (post: SocialMediaPost) => {
     const id = post.id || post.postId;

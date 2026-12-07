@@ -43,7 +43,6 @@ import EmployeeDashboard from './components/employee/EmployeeDashboard';
 import SimapLogo from './components/common/SimapLogo';
 import ThemeToggle from './components/common/ThemeToggle';
 import { useActivityLogs } from './hooks/useActivityLogs';
-import { syncPublicStats } from './lib/publicStats';
 import { extractEvaluatedCertifications } from './lib/certificationStatus';
 import { formatDistanceToNow } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
@@ -96,11 +95,17 @@ const MainApp: React.FC = () => {
   const [showGlobalSearch, setShowGlobalSearch] = useState(false);
   const [hasViewedNotifications, setHasViewedNotifications] = useState(false);
   const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+  const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(false);
 
   useEffect(() => {
     const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    const onFirestoreQuotaExceeded = () => setFirestoreQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
-    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    window.addEventListener('firestore-quota-exceeded', onFirestoreQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+      window.removeEventListener('firestore-quota-exceeded', onFirestoreQuotaExceeded);
+    };
   }, []);
 
   const isDashboardUser = !!user && !!profile && profile.role !== 'employee';
@@ -162,12 +167,6 @@ const MainApp: React.FC = () => {
   }, [isDashboardUser]);
 
   useEffect(() => {
-    if ((profile?.role === 'admin' || profile?.role === 'super_admin') && !employeesLoading) {
-      syncPublicStats(employees);
-    }
-  }, [profile?.role, employeesLoading, employees]);
-
-  useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [activeTab, selectedEmployee?.id, editingEmployee?.id]);
 
@@ -185,20 +184,40 @@ const MainApp: React.FC = () => {
     setVerifyEmployeeId(null);
   };
 
-  const quotaBanner = mapsQuotaExceeded ? (
-    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-      <span>
-        Google Maps Platform quota reached. If you are the app owner, visit{' '}
-        <a
-          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline font-semibold text-amber-950 hover:text-amber-800"
-        >
-          maps developer site
-        </a>{' '}
-        for instructions to update your account.
-      </span>
+  const quotaBanner = (mapsQuotaExceeded || firestoreQuotaExceeded) ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm space-y-1">
+      {firestoreQuotaExceeded && (
+        <div>
+          <span>
+            Kuota tulis harian gratis database Firestore telah tercapai (direset pukul 00:00 waktu Pasifik).{' '}
+            <a
+              href="https://console.firebase.google.com/project/gen-lang-client-0238691576/firestore/databases/ai-studio-ca2773a6-e680-4815-a552-5fab1e264574/data?openUpgradeDialog=true"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              Buka Firebase Console
+            </a>{' '}
+            untuk melihat atau meningkatkan kuota database.
+          </span>
+        </div>
+      )}
+      {mapsQuotaExceeded && (
+        <div>
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
     </div>
   ) : null;
 

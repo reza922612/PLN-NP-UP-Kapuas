@@ -16,6 +16,14 @@ console.error = (...args: unknown[]) => {
     window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
   }
   if (
+    msg.includes('resource-exhausted') ||
+    msg.includes('Free daily write units') ||
+    msg.includes('Free daily read units') ||
+    msg.includes('Quota limit exceeded')
+  ) {
+    window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
+  }
+  if (
     msg.includes('InvalidKeyMapError') ||
     msg.includes('ApiNotActivatedMapError') ||
     msg.includes('RefererNotAllowedMapError')
