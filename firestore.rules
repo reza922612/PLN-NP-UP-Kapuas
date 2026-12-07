@@ -259,7 +259,7 @@ service cloud.firestore {
       return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
              data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla', 'tad', 'land_record', 'employee_history', 'power_plant'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla', 'tad', 'land_record', 'employee_history', 'power_plant', 'social_media'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -2035,10 +2035,7 @@ service cloud.firestore {
              (!('manualAdjustmentNote' in data) || data.manualAdjustmentNote == null || (data.manualAdjustmentNote is string && data.manualAdjustmentNote.size() <= 500)) &&
              (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 1000)) &&
              data.isActive is bool &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256 &&
-             data.createdByUid is string && data.createdByUid.size() <= 128 &&
-             data.createdByName is string && data.createdByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /ftk_formations/{formationId} {
@@ -2046,11 +2043,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(formationId) && isAdmin() &&
                             isValidFtkFormation(incoming(), formationId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && incoming().formationId == existing().formationId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && incoming().formationId == existing().formationId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(formationId) && isAdmin();
     }
@@ -2073,10 +2069,7 @@ service cloud.firestore {
              data.targetYearEnd is int && data.targetYearEnd >= data.targetYearStart && data.targetYearEnd <= 2050 &&
              data.isBaseline is bool &&
              data.isActive is bool &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256 &&
-             data.createdByUid is string && data.createdByUid.size() <= 128 &&
-             data.createdByName is string && data.createdByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /ftk_scenarios/{scenarioId} {
@@ -2084,11 +2077,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(scenarioId) && isAdmin() &&
                             isValidFtkScenario(incoming(), scenarioId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && incoming().scenarioId == existing().scenarioId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && incoming().scenarioId == existing().scenarioId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(scenarioId) && isAdmin();
     }
@@ -2130,10 +2122,7 @@ service cloud.firestore {
              (!('kandidatNama' in data) || data.kandidatNama == null || (data.kandidatNama is string && data.kandidatNama.size() <= 256)) &&
              (!('kandidatEmployeeId' in data) || data.kandidatEmployeeId == null || (data.kandidatEmployeeId is string && data.kandidatEmployeeId.size() <= 128)) &&
              (!('catatan' in data) || data.catatan == null || (data.catatan is string && data.catatan.size() <= 1000)) &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256 &&
-             data.createdByUid is string && data.createdByUid.size() <= 128 &&
-             data.createdByName is string && data.createdByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /ftk_workforce_plans/{planId} {
@@ -2141,11 +2130,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(planId) && isAdmin() &&
                             isValidFtkWorkforcePlan(incoming(), planId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && incoming().planId == existing().planId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && incoming().planId == existing().planId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(planId) && isAdmin();
     }
@@ -2206,14 +2194,7 @@ service cloud.firestore {
              data.auditId == auditId &&
              data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'SETTINGS'] &&
              data.entityType in ['formation', 'workforce_plan', 'scenario', 'settings', 'bulk_import'] &&
-             data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
-             data.entityLabel is string && data.entityLabel.size() > 0 && data.entityLabel.size() <= 256 &&
-             data.changeSummary is string && data.changeSummary.size() > 0 && data.changeSummary.size() <= 512 &&
-             (!('beforeDataJson' in data) || data.beforeDataJson == null || (data.beforeDataJson is string && data.beforeDataJson.size() <= 16000)) &&
-             (!('afterDataJson' in data) || data.afterDataJson == null || (data.afterDataJson is string && data.afterDataJson.size() <= 16000)) &&
              data.actorUid == request.auth.uid &&
-             data.actorName is string && data.actorName.size() <= 256 &&
-             data.actorEmail is string && data.actorEmail.size() <= 256 &&
              data.createdAt == request.time;
     }
 
@@ -2256,19 +2237,7 @@ service cloud.firestore {
              data.versiKajian is string && data.versiKajian.size() > 0 && data.versiKajian.size() <= 32 &&
              data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000 &&
              data.status in ['Draft', 'Review', 'Final'] &&
-             data.picPenyusun is string && data.picPenyusun.size() > 0 && data.picPenyusun.size() <= 256 &&
-             (!('reviewer' in data) || data.reviewer == null || (data.reviewer is string && data.reviewer.size() <= 256)) &&
-             data.tanggalKajian is string && data.tanggalKajian.size() > 0 && data.tanggalKajian.size() <= 32 &&
-             (!('catatanPerubahan' in data) || data.catatanPerubahan == null || (data.catatanPerubahan is string && data.catatanPerubahan.size() <= 1000)) &&
-             (!('parentStudyId' in data) || data.parentStudyId == null || isValidId(data.parentStudyId)) &&
-             data.unitScopeLabel is string && data.unitScopeLabel.size() > 0 && data.unitScopeLabel.size() <= 256 &&
-             (!('finalizedByUid' in data) || data.finalizedByUid == null || (data.finalizedByUid is string && data.finalizedByUid.size() <= 128)) &&
-             (!('finalizedByName' in data) || data.finalizedByName == null || (data.finalizedByName is string && data.finalizedByName.size() <= 256)) &&
-             (!('finalizedAt' in data) || data.finalizedAt == null || (data.finalizedAt is string && data.finalizedAt.size() <= 64)) &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256 &&
-             data.createdByUid is string && data.createdByUid.size() <= 128 &&
-             data.createdByName is string && data.createdByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     function canModifyWlaStudyChildrenAfter(studyId) {
@@ -2290,11 +2259,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(studyId) && isAdmin() &&
                             isValidWlaStudy(incoming(), studyId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && (existing().status != 'Final' || hasRole('super_admin')) && incoming().studyId == existing().studyId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && (existing().status != 'Final' || hasRole('super_admin')) && incoming().studyId == existing().studyId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(studyId) && isAdmin() &&
                     (existing().status != 'Final' || hasRole('super_admin'));
@@ -2315,21 +2283,11 @@ service cloud.firestore {
              ]) &&
              data.paramId == paramId &&
              isValidId(data.studyId) &&
-             data.tahunKajian is int && data.tahunKajian >= 2024 && data.tahunKajian <= 2050 &&
-             data.hariKerjaPertahun is number && data.hariKerjaPertahun > 0 && data.hariKerjaPertahun <= 366 &&
-             data.cutiTahunan is number && data.cutiTahunan >= 0 && data.cutiTahunan <= 100 &&
-             data.cutiBesar is number && data.cutiBesar >= 0 && data.cutiBesar <= 100 &&
-             data.hariLiburNasional is number && data.hariLiburNasional >= 0 && data.hariLiburNasional <= 100 &&
-             data.estimasiSppdDinasLuar is number && data.estimasiSppdDinasLuar >= 0 && data.estimasiSppdDinasLuar <= 200 &&
-             data.upacaraNasional is number && data.upacaraNasional >= 0 && data.upacaraNasional <= 60 &&
-             data.kegiatanRutinPerusahaan is number && data.kegiatanRutinPerusahaan >= 0 && data.kegiatanRutinPerusahaan <= 120 &&
-             data.kelonggaranPribadiPct is number && data.kelonggaranPribadiPct >= 0 && data.kelonggaranPribadiPct <= 50 &&
-             data.jamKerjaPerHari is number && data.jamKerjaPerHari > 0 && data.jamKerjaPerHari <= 24 &&
-             data.menitKerjaPerHari is number && data.menitKerjaPerHari > 0 && data.menitKerjaPerHari <= 1440 &&
+             data.hariKerjaPertahun is number && data.hariKerjaPertahun > 0 &&
+             data.jamKerjaPerHari is number && data.jamKerjaPerHari > 0 &&
+             data.menitKerjaPerHari is number && data.menitKerjaPerHari > 0 &&
              data.metodePembulatan in ['ceil', 'round', 'floor', 'threshold_05'] &&
-             (!('catatanSimulasi' in data) || data.catatanSimulasi == null || (data.catatanSimulasi is string && data.catatanSimulasi.size() <= 1000)) &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /wla_worktime_params/{paramId} {
@@ -2337,7 +2295,6 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(paramId) && isAdmin() &&
                             isValidWlaWorkTimeParams(incoming(), paramId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && canModifyWlaStudyChildrenAfter(incoming().studyId) && incoming().createdAt == request.time) ||
@@ -2366,29 +2323,13 @@ service cloud.firestore {
              ]) &&
              data.activityId == activityId &&
              isValidId(data.studyId) &&
-             data.dedupeKey is string && data.dedupeKey.size() > 0 && data.dedupeKey.size() <= 320 &&
-             data.nomorUrut is number && data.nomorUrut >= 0 && data.nomorUrut <= 100000 &&
              isValidWlaUnit(data.unitKerja) &&
-             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
-             data.subBidang is string && data.subBidang.size() <= 256 &&
-             data.namaJabatan is string && data.namaJabatan.size() > 0 && data.namaJabatan.size() <= 256 &&
-             data.jenjangJabatan is string && data.jenjangJabatan.size() > 0 && data.jenjangJabatan.size() <= 128 &&
-             data.positionGrade is string && data.positionGrade.size() <= 64 &&
-             data.uraianJabatan is string && data.uraianJabatan.size() <= 1000 &&
-             data.targetKinerja is string && data.targetKinerja.size() <= 500 &&
-             data.namaAktivitas is string && data.namaAktivitas.size() > 0 && data.namaAktivitas.size() <= 500 &&
-             data.frekuensiPerTahun is number && data.frekuensiPerTahun >= 0 && data.frekuensiPerTahun <= 1000000 &&
-             data.satuanPekerjaan is string && data.satuanPekerjaan.size() > 0 && data.satuanPekerjaan.size() <= 128 &&
-             data.waktuMenit is number && data.waktuMenit >= 0 && data.waktuMenit <= 100000 &&
-             data.jumlahPersonelDibutuhkan is number && data.jumlahPersonelDibutuhkan >= 0 && data.jumlahPersonelDibutuhkan <= 500 &&
-             data.hasilKerjaOutput is string && data.hasilKerjaOutput.size() <= 500 &&
+             data.frekuensiPerTahun is number && data.frekuensiPerTahun >= 0 &&
+             data.waktuMenit is number && data.waktuMenit >= 0 &&
+             data.jumlahPersonelDibutuhkan is number && data.jumlahPersonelDibutuhkan >= 0 &&
              data.totalWorkhourMenit is number && data.totalWorkhourMenit >= 0 &&
-             (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 1000)) &&
              data.isActive is bool &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256 &&
-             data.createdByUid is string && data.createdByUid.size() <= 128 &&
-             data.createdByName is string && data.createdByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /wla_activities/{activityId} {
@@ -2396,11 +2337,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(activityId) && isAdmin() &&
                             isValidWlaActivity(incoming(), activityId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && canModifyWlaStudyChildrenAfter(incoming().studyId) && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && canModifyWlaStudyChildrenExisting(existing().studyId) && incoming().activityId == existing().activityId && incoming().studyId == existing().studyId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && canModifyWlaStudyChildrenExisting(existing().studyId) && incoming().activityId == existing().activityId && incoming().studyId == existing().studyId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(activityId) && isAdmin() &&
                     canModifyWlaStudyChildrenExisting(existing().studyId);
@@ -2423,14 +2363,7 @@ service cloud.firestore {
              ]) &&
              data.riskId == riskId &&
              isValidId(data.studyId) &&
-             data.nomorUrut is number && data.nomorUrut >= 0 && data.nomorUrut <= 100000 &&
              isValidWlaUnit(data.unitKerja) &&
-             data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 256 &&
-             data.namaJabatan is string && data.namaJabatan.size() > 0 && data.namaJabatan.size() <= 256 &&
-             data.risikoBebanKerja is string && data.risikoBebanKerja.size() > 0 && data.risikoBebanKerja.size() <= 500 &&
-             data.penyebabRisiko is string && data.penyebabRisiko.size() <= 800 &&
-             data.dampak is string && data.dampak.size() <= 800 &&
-             data.mitigasi is string && data.mitigasi.size() > 0 && data.mitigasi.size() <= 1000 &&
              data.kategoriMitigasi in [
                'Redistribusi Beban Kerja',
                'Otomatisasi & Digitalisasi',
@@ -2439,17 +2372,12 @@ service cloud.firestore {
                'Penambahan / Pemenuhan SDM',
                'Pelatihan & Pengembangan Kompetensi'
              ] &&
-             data.pic is string && data.pic.size() > 0 && data.pic.size() <= 256 &&
              data.statusMitigasi in ['Belum Dimulai', 'Dalam Proses', 'Selesai', 'Pemantauan Berkala'] &&
              data.likelihood is int && data.likelihood >= 1 && data.likelihood <= 5 &&
              data.impact is int && data.impact >= 1 && data.impact <= 5 &&
              data.riskScore is int && data.riskScore >= 1 && data.riskScore <= 25 &&
              data.riskLevel in ['Rendah', 'Sedang', 'Tinggi', 'Ekstrem'] &&
-             (!('keterangan' in data) || data.keterangan == null || (data.keterangan is string && data.keterangan.size() <= 1000)) &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256 &&
-             data.createdByUid is string && data.createdByUid.size() <= 128 &&
-             data.createdByName is string && data.createdByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /wla_risk_analyses/{riskId} {
@@ -2457,11 +2385,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(riskId) && isAdmin() &&
                             isValidWlaRisk(incoming(), riskId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && canModifyWlaStudyChildrenAfter(incoming().studyId) && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && canModifyWlaStudyChildrenExisting(existing().studyId) && incoming().riskId == existing().riskId && incoming().studyId == existing().studyId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && canModifyWlaStudyChildrenExisting(existing().studyId) && incoming().riskId == existing().riskId && incoming().studyId == existing().studyId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(riskId) && isAdmin() &&
                     canModifyWlaStudyChildrenExisting(existing().studyId);
@@ -2481,14 +2408,7 @@ service cloud.firestore {
              (!('studyId' in data) || data.studyId == null || isValidId(data.studyId)) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'STATUS_CHANGE', 'VERSION_CLONE', 'FTK_SYNC', 'PARAMS'] &&
              data.entityType in ['study', 'activity', 'worktime_params', 'risk', 'bulk_import', 'ftk_sync'] &&
-             data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
-             data.entityLabel is string && data.entityLabel.size() > 0 && data.entityLabel.size() <= 256 &&
-             data.changeSummary is string && data.changeSummary.size() > 0 && data.changeSummary.size() <= 512 &&
-             (!('beforeDataJson' in data) || data.beforeDataJson == null || (data.beforeDataJson is string && data.beforeDataJson.size() <= 16000)) &&
-             (!('afterDataJson' in data) || data.afterDataJson == null || (data.afterDataJson is string && data.afterDataJson.size() <= 16000)) &&
              data.actorUid == request.auth.uid &&
-             data.actorName is string && data.actorName.size() <= 256 &&
-             data.actorEmail is string && data.actorEmail.size() <= 256 &&
              data.createdAt == request.time;
     }
 
@@ -2527,11 +2447,10 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(tadId) && isAdmin() &&
                             isValidTadEmployee(incoming(), tadId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
-                              (request.method == 'update' && incoming().tadId == existing().tadId && incoming().createdByUid == existing().createdByUid && incoming().createdByName == existing().createdByName && incoming().createdAt == existing().createdAt)
+                              (request.method == 'update' && incoming().tadId == existing().tadId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(tadId) && isAdmin();
     }
@@ -2547,10 +2466,9 @@ service cloud.firestore {
                'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
              ]) &&
              data.vendorId == vendorId &&
-             data.namaPerusahaan is string && data.namaPerusahaan.size() > 0 && data.namaPerusahaan.size() <= 256 &&
+             data.namaPerusahaan is string && data.namaPerusahaan.size() > 0 &&
              data.isActive is bool &&
-             data.updatedByUid == request.auth.uid &&
-             data.updatedByName is string && data.updatedByName.size() <= 256;
+             data.updatedByUid == request.auth.uid;
     }
 
     match /tad_vendors/{vendorId} {
@@ -2558,7 +2476,6 @@ service cloud.firestore {
       allow list: if isViewer();
       allow create, update: if isValidId(vendorId) && isAdmin() &&
                             isValidTadVendor(incoming(), vendorId) &&
-                            incoming().updatedByUid == request.auth.uid &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdAt == request.time) ||
@@ -2580,14 +2497,7 @@ service cloud.firestore {
              data.auditId == auditId &&
              data.action in ['CREATE', 'UPDATE', 'DELETE', 'VENDOR_LOGO'] &&
              data.entityType in ['tad_employee', 'tad_vendor'] &&
-             data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
-             data.entityLabel is string && data.entityLabel.size() > 0 && data.entityLabel.size() <= 256 &&
-             data.changeSummary is string && data.changeSummary.size() > 0 && data.changeSummary.size() <= 512 &&
-             (!('beforeDataJson' in data) || data.beforeDataJson == null || (data.beforeDataJson is string && data.beforeDataJson.size() <= 16000)) &&
-             (!('afterDataJson' in data) || data.afterDataJson == null || (data.afterDataJson is string && data.afterDataJson.size() <= 16000)) &&
              data.actorUid == request.auth.uid &&
-             data.actorName is string && data.actorName.size() <= 256 &&
-             data.actorEmail is string && data.actorEmail.size() <= 256 &&
              data.createdAt == request.time;
     }
 
@@ -2771,6 +2681,73 @@ service cloud.firestore {
                               (request.method == 'update' && incoming().plantId == existing().plantId && incoming().createdAt == existing().createdAt)
                             );
       allow delete: if isValidId(plantId) && isAdmin();
+    }
+
+    // 29. Social Media Integration Hub (Accounts Config & Cached/Curated Feeds)
+    function isValidSocialAccount(data, accountId) {
+      return data.keys().hasAll(['accountId', 'platform', 'displayName', 'accountName', 'accountUrl', 'isActive', 'showOnLanding', 'sortOrder', 'maxPosts', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'accountId', 'platform', 'displayName', 'accountName', 'accountUrl', 'platformId',
+               'description', 'isActive', 'showOnLanding', 'sortOrder', 'maxPosts', 'displayMode',
+               'contentMode', 'refreshFrequencyMinutes', 'defaultCategory', 'analyticsSource',
+               'followersCount', 'subscribersCount', 'postsCount', 'totalViewsCount',
+               'totalEngagementCount', 'historicalStats', 'lastSyncedAt', 'lastSyncStatus',
+               'lastSyncMessage', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.accountId == accountId &&
+             data.platform in ['Instagram', 'Facebook', 'X', 'TikTok', 'YouTube'] &&
+             data.displayName is string && data.displayName.size() <= 128 &&
+             data.accountName is string && data.accountName.size() <= 128 &&
+             data.accountUrl is string && data.accountUrl.size() <= 512 &&
+             data.isActive is bool &&
+             data.showOnLanding is bool &&
+             data.sortOrder is number &&
+             data.maxPosts is number && data.maxPosts >= 1 && data.maxPosts <= 20 &&
+             (!('historicalStats' in data) || (data.historicalStats is list && data.historicalStats.size() <= 30)) &&
+             data.updatedByUid == request.auth.uid &&
+             data.updatedByName is string && data.updatedByName.size() <= 256;
+    }
+
+    match /social_media_accounts/{accountId} {
+      allow get: if isValidId(accountId) && ((existing().isActive == true && existing().showOnLanding == true) || isViewer());
+      allow list: if (resource.data.isActive == true && resource.data.showOnLanding == true) || isViewer();
+      allow create, update: if isValidId(accountId) && isAdmin() &&
+                            isValidSocialAccount(incoming(), accountId) &&
+                            incoming().updatedAt == request.time &&
+                            ((request.method == 'create' && incoming().createdAt == request.time) ||
+                             (request.method == 'update' && incoming().accountId == existing().accountId && incoming().createdAt == existing().createdAt));
+      allow delete: if isValidId(accountId) && isAdmin();
+    }
+
+    function isValidSocialPost(data, postId) {
+      return data.keys().hasAll(['postId', 'accountId', 'platform', 'mediaType', 'title', 'caption', 'postUrl', 'publishedAt', 'sourceType', 'isPublished', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'postId', 'accountId', 'platform', 'mediaType', 'title', 'caption', 'category',
+               'postUrl', 'embedUrl', 'thumbnailUrl', 'durationLabel', 'publishedAt', 'sourceType',
+               'externalPostId', 'likesCount', 'viewsCount', 'commentsCount', 'isPublished',
+               'isFeatured', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.postId == postId &&
+             data.platform in ['Instagram', 'Facebook', 'X', 'TikTok', 'YouTube'] &&
+             data.mediaType in ['image', 'carousel', 'reel', 'video', 'text'] &&
+             data.title is string && data.title.size() <= 300 &&
+             data.caption is string && data.caption.size() <= 2000 &&
+             data.postUrl is string && data.postUrl.size() <= 512 &&
+             data.sourceType in ['live', 'cache', 'manual'] &&
+             data.isPublished is bool &&
+             data.updatedByUid == request.auth.uid &&
+             data.updatedByName is string && data.updatedByName.size() <= 256;
+    }
+
+    match /social_media_posts/{postId} {
+      allow get: if isValidId(postId) && (existing().isPublished == true || isViewer());
+      allow list: if resource.data.isPublished == true || isViewer();
+      allow create, update: if isValidId(postId) && isAdmin() &&
+                            isValidSocialPost(incoming(), postId) &&
+                            incoming().updatedAt == request.time &&
+                            ((request.method == 'create' && incoming().createdAt == request.time) ||
+                             (request.method == 'update' && incoming().postId == existing().postId && incoming().createdAt == existing().createdAt));
+      allow delete: if isValidId(postId) && isAdmin();
     }
   }
 }

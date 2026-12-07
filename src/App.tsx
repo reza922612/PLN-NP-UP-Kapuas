@@ -28,6 +28,7 @@ import BroadcastManagement from './components/dashboard/BroadcastManagement';
 import BroadcastToastContainer from './components/common/BroadcastToastContainer';
 import KnowledgeGovernanceView from './components/knowledge/KnowledgeGovernanceView';
 import PublicationManagementView from './components/dashboard/PublicationManagementView';
+import SocialMediaAdminView from './components/dashboard/SocialMediaAdminView';
 import VehicleLoanManagement from './components/vehicle/VehicleLoanManagement';
 import LetterNumberManagement from './components/letter/LetterNumberManagement';
 import MutationManagement from './components/employee/MutationManagement';
@@ -69,6 +70,7 @@ const TAB_TITLES: Record<string, string> = {
   regulasi: 'Data Regulasi',
   'peraturan-direksi': 'Peraturan Direksi',
   publications: 'Berita, Pengumuman & Agenda Kegiatan TJSL',
+  'social-media': 'Social Media Integration Hub',
   'land-records': 'Data Pertanahan UP Kapuas',
   units: 'Peta & Data Pembangkit',
   broadcasts: 'Pengumuman Broadcast',
@@ -398,6 +400,12 @@ const MainApp: React.FC = () => {
       case 'publications':
         return (
           <PublicationManagementView
+            canManage={profile?.role === 'admin' || profile?.role === 'super_admin'}
+          />
+        );
+      case 'social-media':
+        return (
+          <SocialMediaAdminView
             canManage={profile?.role === 'admin' || profile?.role === 'super_admin'}
           />
         );

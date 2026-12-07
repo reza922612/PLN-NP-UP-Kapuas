@@ -689,6 +689,709 @@ async function startServer() {
     res.status(result.httpStatus).json(result.body);
   });
 
+  // --- Social Media Integration Hub Routes (Official APIs & oEmbed, SSRF-protected) ---
+  const SOCIAL_PUBLIC_CACHE: {
+    updatedAtMs: number;
+    byPlatform: Record<string, { posts: any[]; analytics: any; source: string; fetchedAt: string }>;
+  } = {
+    updatedAtMs: 0,
+    byPlatform: {},
+  };
+
+  function resolveSocialEnvStatus() {
+    return {
+      youtubeApiConfigured: Boolean((process.env.YOUTUBE_API_KEY || "").trim()),
+      youtubeRssSupported: true,
+      instagramApiConfigured: Boolean((process.env.INSTAGRAM_ACCESS_TOKEN || "").trim()),
+      facebookApiConfigured: Boolean((process.env.FACEBOOK_PAGE_ACCESS_TOKEN || "").trim()),
+      xApiConfigured: Boolean((process.env.X_BEARER_TOKEN || "").trim()),
+      tiktokApiConfigured: Boolean((process.env.TIKTOK_ACCESS_TOKEN || "").trim()),
+      oembedSupported: true,
+    };
+  }
+
+  function validateOfficialSocialUrl(
+    rawUrl: string,
+    platform?: string
+  ): { valid: true; url: string; host: string } | { valid: false; error: string } {
+    try {
+      const parsed = new URL(String(rawUrl || "").trim());
+      if (parsed.protocol !== "https:") {
+        return { valid: false, error: "URL harus menggunakan protokol HTTPS." };
+      }
+      const host = parsed.hostname.toLowerCase();
+      const allowedByPlatform: Record<string, string[]> = {
+        YouTube: ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"],
+        TikTok: ["tiktok.com", "www.tiktok.com", "vm.tiktok.com", "m.tiktok.com"],
+        X: ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"],
+        Instagram: ["instagram.com", "www.instagram.com"],
+        Facebook: ["facebook.com", "www.facebook.com", "m.facebook.com", "fb.watch"],
+      };
+      const allAllowed = Object.values(allowedByPlatform).flat();
+      const allowed = platform && allowedByPlatform[platform] ? allowedByPlatform[platform] : allAllowed;
+      if (!allowed.includes(host)) {
+        return {
+          valid: false,
+          error: `Domain URL (${host}) tidak termasuk domain resmi platform yang diizinkan.`,
+        };
+      }
+      return { valid: true, url: parsed.toString(), host };
+    } catch {
+      return { valid: false, error: "Format URL postingan media sosial tidak valid." };
+    }
+  }
+
+  function stripHtmlTags(raw: string): string {
+    return String(raw || "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function parseYouTubeIsoDuration(iso?: string): string | null {
+    if (!iso) return null;
+    const match = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+    if (!match) return null;
+    const h = Number(match[1] || 0);
+    const m = Number(match[2] || 0);
+    const s = Number(match[3] || 0);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
+  function parseYouTubeAtomFeed(xmlText: string, maxItems = 6) {
+    const entries: any[] = [];
+    const entryMatches = xmlText.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+    for (const block of entryMatches.slice(0, maxItems)) {
+      const videoId = (block.match(/<yt:videoId>([^<]+)<\/yt:videoId>/) || [])[1]?.trim() || "";
+      const title = stripHtmlTags((block.match(/<title>([^<]*)<\/title>/) || [])[1] || "");
+      const publishedAt = (block.match(/<published>([^<]+)<\/published>/) || [])[1]?.trim() || new Date().toISOString();
+      const desc = stripHtmlTags((block.match(/<media:description>([\s\S]*?)<\/media:description>/) || [])[1] || "");
+      const thumb = (block.match(/<media:thumbnail[^>]*url="([^"]+)"/) || [])[1]?.trim() || "";
+      const viewsRaw = (block.match(/<media:statistics[^>]*views="(\d+)"/) || [])[1];
+      if (!videoId || !title) continue;
+      entries.push({
+        externalPostId: `yt_${videoId}`,
+        platform: "YouTube",
+        mediaType: "video",
+        title: title.slice(0, 280),
+        caption: (desc || title).slice(0, 1800),
+        postUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1`,
+        thumbnailUrl: thumb || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        durationLabel: null,
+        publishedAt,
+        sourceType: "live",
+        viewsCount: viewsRaw ? Number(viewsRaw) : null,
+      });
+    }
+    return entries;
+  }
+
+  async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 4500) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const resp = await fetch(url, { ...init, signal: controller.signal });
+      const text = await resp.text();
+      let data: any = null;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = text;
+      }
+      return { ok: resp.ok, status: resp.status, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function syncSinglePlatform(account: {
+    accountId: string;
+    platform: string;
+    platformId?: string;
+    accountName?: string;
+    maxPosts?: number;
+  }) {
+    const maxPosts = Math.min(20, Math.max(1, Number(account.maxPosts) || 6));
+    const platformId = clampField(account.platformId, 128);
+    const nowIso = new Date().toISOString();
+
+    if (account.platform === "YouTube") {
+      const ytKey = (process.env.YOUTUBE_API_KEY || "").trim();
+      if (ytKey) {
+        const isChannelId = /^UC[a-zA-Z0-9_-]{18,30}$/.test(platformId);
+        const handleClean = platformId.startsWith("@")
+          ? platformId
+          : account.accountName?.startsWith("@")
+          ? account.accountName
+          : "";
+        const lookupParam = isChannelId
+          ? `id=${encodeURIComponent(platformId)}`
+          : handleClean
+          ? `forHandle=${encodeURIComponent(handleClean)}`
+          : "";
+        if (!lookupParam) {
+          return {
+            status: "error",
+            message: "Isi Channel ID (UC...) atau @handle YouTube pada konfigurasi akun.",
+            posts: [],
+            analytics: null,
+          };
+        }
+        const chUrl = `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&${lookupParam}&key=${encodeURIComponent(ytKey)}`;
+        const chRes = await fetchJsonWithTimeout(chUrl);
+        const chItem = chRes.ok ? chRes.data?.items?.[0] : null;
+        if (!chItem) {
+          return {
+            status: "error",
+            message: "Channel YouTube tidak ditemukan melalui YouTube Data API v3.",
+            posts: [],
+            analytics: null,
+          };
+        }
+        const uploadsId = chItem.contentDetails?.relatedPlaylists?.uploads;
+        const posts: any[] = [];
+        if (uploadsId) {
+          const plUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&playlistId=${encodeURIComponent(uploadsId)}&maxResults=${maxPosts}&key=${encodeURIComponent(ytKey)}`;
+          const plRes = await fetchJsonWithTimeout(plUrl);
+          const videoIds = (plRes.data?.items || [])
+            .map((it: any) => it?.contentDetails?.videoId)
+            .filter(Boolean);
+          let detailMap: Record<string, any> = {};
+          if (videoIds.length > 0) {
+            const vidUrl = `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics&id=${encodeURIComponent(videoIds.join(","))}&key=${encodeURIComponent(ytKey)}`;
+            const vidRes = await fetchJsonWithTimeout(vidUrl);
+            if (vidRes.ok && Array.isArray(vidRes.data?.items)) {
+              for (const v of vidRes.data.items) {
+                detailMap[v.id] = v;
+              }
+            }
+          }
+          for (const item of plRes.data?.items || []) {
+            const vid = item?.contentDetails?.videoId;
+            const sn = item?.snippet;
+            if (!vid || !sn) continue;
+            const detail = detailMap[vid];
+            posts.push({
+              externalPostId: `yt_${vid}`,
+              platform: "YouTube",
+              mediaType: "video",
+              title: String(sn.title || "Video YouTube").slice(0, 280),
+              caption: String(sn.description || sn.title || "").slice(0, 1800),
+              postUrl: `https://www.youtube.com/watch?v=${vid}`,
+              embedUrl: `https://www.youtube-nocookie.com/embed/${vid}?rel=0&modestbranding=1`,
+              thumbnailUrl:
+                sn.thumbnails?.maxres?.url ||
+                sn.thumbnails?.high?.url ||
+                sn.thumbnails?.medium?.url ||
+                `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+              durationLabel: parseYouTubeIsoDuration(detail?.contentDetails?.duration),
+              publishedAt: sn.publishedAt || nowIso,
+              sourceType: "live",
+              viewsCount: detail?.statistics?.viewCount ? Number(detail.statistics.viewCount) : null,
+              likesCount: detail?.statistics?.likeCount ? Number(detail.statistics.likeCount) : null,
+              commentsCount: detail?.statistics?.commentCount ? Number(detail.statistics.commentCount) : null,
+            });
+          }
+        }
+        const stats = chItem.statistics || {};
+        return {
+          status: "success",
+          message: `Tersinkronisasi via YouTube Data API v3 (${posts.length} video).`,
+          posts,
+          analytics: {
+            analyticsSource: "live",
+            subscribersCount: stats.hiddenSubscriberCount ? null : Number(stats.subscriberCount ?? null),
+            postsCount: Number(stats.videoCount ?? posts.length),
+            totalViewsCount: Number(stats.viewCount ?? null),
+          },
+        };
+      }
+
+      if (/^UC[a-zA-Z0-9_-]{18,30}$/.test(platformId)) {
+        const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(platformId)}`;
+        const rssRes = await fetchJsonWithTimeout(rssUrl);
+        if (rssRes.ok && typeof rssRes.data === "string") {
+          const posts = parseYouTubeAtomFeed(rssRes.data, maxPosts);
+          return {
+            status: "success",
+            message: `Tersinkronisasi via Feed Resmi YouTube (${posts.length} video terbaru).`,
+            posts,
+            analytics: null,
+          };
+        }
+        return {
+          status: "error",
+          message: "Feed resmi YouTube tidak mengembalikan data untuk Channel ID tersebut.",
+          posts: [],
+          analytics: null,
+        };
+      }
+
+      return {
+        status: "unconfigured",
+        message: "Masukkan Channel ID (UC...) untuk sync RSS resmi atau atur YOUTUBE_API_KEY di server.",
+        posts: [],
+        analytics: null,
+      };
+    }
+
+    if (account.platform === "Instagram") {
+      const igToken = (process.env.INSTAGRAM_ACCESS_TOKEN || "").trim();
+      if (!igToken || !/^\d{5,30}$/.test(platformId)) {
+        return {
+          status: "unconfigured",
+          message: !igToken
+            ? "INSTAGRAM_ACCESS_TOKEN belum dikonfigurasi pada environment server."
+            : "Isi Instagram Business User ID numerik pada konfigurasi akun.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const profileRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(platformId)}?fields=followers_count,media_count&access_token=${encodeURIComponent(igToken)}`
+      );
+      const mediaRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(platformId)}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,comments_count&limit=${maxPosts}&access_token=${encodeURIComponent(igToken)}`
+      );
+      if (!mediaRes.ok) {
+        return {
+          status: "error",
+          message: mediaRes.data?.error?.message || "Instagram Graph API mengembalikan galat.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const posts = (mediaRes.data?.data || []).map((m: any) => {
+        const cap = String(m.caption || "Publikasi Instagram UP Kapuas");
+        const firstLine = cap.split("\n")[0]?.trim() || "Publikasi Instagram";
+        const typeMap: Record<string, string> = {
+          CAROUSEL_ALBUM: "carousel",
+          VIDEO: "reel",
+          IMAGE: "image",
+        };
+        return {
+          externalPostId: `ig_${m.id}`,
+          platform: "Instagram",
+          mediaType: typeMap[m.media_type] || "image",
+          title: firstLine.slice(0, 200),
+          caption: cap.slice(0, 1800),
+          postUrl: m.permalink || "https://www.instagram.com/",
+          embedUrl: null,
+          thumbnailUrl: m.thumbnail_url || m.media_url || null,
+          durationLabel: null,
+          publishedAt: m.timestamp || nowIso,
+          sourceType: "live",
+          likesCount: typeof m.like_count === "number" ? m.like_count : null,
+          commentsCount: typeof m.comments_count === "number" ? m.comments_count : null,
+        };
+      });
+      const pr = profileRes.ok ? profileRes.data : null;
+      return {
+        status: "success",
+        message: `Tersinkronisasi via Instagram Graph API (${posts.length} konten).`,
+        posts,
+        analytics: pr
+          ? {
+              analyticsSource: "live",
+              followersCount: typeof pr.followers_count === "number" ? pr.followers_count : null,
+              postsCount: typeof pr.media_count === "number" ? pr.media_count : posts.length,
+            }
+          : null,
+      };
+    }
+
+    if (account.platform === "Facebook") {
+      const fbToken = (process.env.FACEBOOK_PAGE_ACCESS_TOKEN || "").trim();
+      if (!fbToken || !/^[a-zA-Z0-9_.-]{3,64}$/.test(platformId)) {
+        return {
+          status: "unconfigured",
+          message: !fbToken
+            ? "FACEBOOK_PAGE_ACCESS_TOKEN belum dikonfigurasi pada environment server."
+            : "Isi Facebook Page ID pada konfigurasi akun.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const pageRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(platformId)}?fields=followers_count,fan_count&access_token=${encodeURIComponent(fbToken)}`
+      );
+      const postsRes = await fetchJsonWithTimeout(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(platformId)}/posts?fields=id,message,created_time,permalink_url,full_picture&limit=${maxPosts}&access_token=${encodeURIComponent(fbToken)}`
+      );
+      if (!postsRes.ok) {
+        return {
+          status: "error",
+          message: postsRes.data?.error?.message || "Facebook Graph API mengembalikan galat.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const posts = (postsRes.data?.data || []).map((p: any) => {
+        const msg = String(p.message || "Publikasi Facebook PLN Nusantara Power");
+        return {
+          externalPostId: `fb_${p.id}`,
+          platform: "Facebook",
+          mediaType: p.full_picture ? "image" : "text",
+          title: msg.split("\n")[0].slice(0, 200) || "Publikasi Facebook",
+          caption: msg.slice(0, 1800),
+          postUrl: p.permalink_url || "https://www.facebook.com/",
+          embedUrl: null,
+          thumbnailUrl: p.full_picture || null,
+          durationLabel: null,
+          publishedAt: p.created_time || nowIso,
+          sourceType: "live",
+        };
+      });
+      const pg = pageRes.ok ? pageRes.data : null;
+      return {
+        status: "success",
+        message: `Tersinkronisasi via Facebook Graph API (${posts.length} postingan).`,
+        posts,
+        analytics: pg
+          ? {
+              analyticsSource: "live",
+              followersCount:
+                typeof pg.followers_count === "number"
+                  ? pg.followers_count
+                  : typeof pg.fan_count === "number"
+                  ? pg.fan_count
+                  : null,
+            }
+          : null,
+      };
+    }
+
+    if (account.platform === "X") {
+      const xToken = (process.env.X_BEARER_TOKEN || "").trim();
+      const username = platformId.replace(/^@/, "");
+      if (!xToken || !/^[a-zA-Z0-9_]{1,20}$/.test(username)) {
+        return {
+          status: "unconfigured",
+          message: !xToken
+            ? "X_BEARER_TOKEN belum dikonfigurasi pada environment server."
+            : "Username X tidak valid.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const userRes = await fetchJsonWithTimeout(
+        `https://api.twitter.com/2/users/by/username/${encodeURIComponent(username)}?user.fields=public_metrics`,
+        { headers: { Authorization: `Bearer ${xToken}` } }
+      );
+      const userId = userRes.data?.data?.id;
+      if (!userRes.ok || !userId) {
+        return {
+          status: "error",
+          message: userRes.data?.detail || "Gagal mengambil profil akun X via API v2.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const tweetsRes = await fetchJsonWithTimeout(
+        `https://api.twitter.com/2/users/${encodeURIComponent(userId)}/tweets?max_results=${Math.min(10, Math.max(5, maxPosts))}&tweet.fields=created_at,public_metrics&expansions=attachments.media_keys&media.fields=url,preview_image_url,type`,
+        { headers: { Authorization: `Bearer ${xToken}` } }
+      );
+      const mediaMap: Record<string, any> = {};
+      for (const m of tweetsRes.data?.includes?.media || []) {
+        mediaMap[m.media_key] = m;
+      }
+      const posts = (tweetsRes.data?.data || []).slice(0, maxPosts).map((t: any) => {
+        const firstKey = t.attachments?.media_keys?.[0];
+        const m = firstKey ? mediaMap[firstKey] : null;
+        return {
+          externalPostId: `x_${t.id}`,
+          platform: "X",
+          mediaType: m?.type === "video" ? "video" : m ? "image" : "text",
+          title: String(t.text || "").slice(0, 140),
+          caption: String(t.text || "").slice(0, 1800),
+          postUrl: `https://x.com/${username}/status/${t.id}`,
+          embedUrl: null,
+          thumbnailUrl: m?.url || m?.preview_image_url || null,
+          durationLabel: null,
+          publishedAt: t.created_at || nowIso,
+          sourceType: "live",
+          likesCount: t.public_metrics?.like_count ?? null,
+          commentsCount: t.public_metrics?.reply_count ?? null,
+        };
+      });
+      const pm = userRes.data?.data?.public_metrics;
+      return {
+        status: "success",
+        message: `Tersinkronisasi via X API v2 (${posts.length} postingan).`,
+        posts,
+        analytics: pm
+          ? {
+              analyticsSource: "live",
+              followersCount: pm.followers_count ?? null,
+              postsCount: pm.tweet_count ?? posts.length,
+            }
+          : null,
+      };
+    }
+
+    if (account.platform === "TikTok") {
+      const ttToken = (process.env.TIKTOK_ACCESS_TOKEN || "").trim();
+      if (!ttToken) {
+        return {
+          status: "unconfigured",
+          message:
+            "TIKTOK_ACCESS_TOKEN belum dikonfigurasi di server. Gunakan fitur Tambah via Link oEmbed TikTok.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const userRes = await fetchJsonWithTimeout(
+        "https://open.tiktokapis.com/v2/user/info/?fields=follower_count,likes_count,video_count",
+        { headers: { Authorization: `Bearer ${ttToken}` } }
+      );
+      const vidRes = await fetchJsonWithTimeout(
+        "https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,cover_image_url,share_url,duration,create_time,view_count,like_count,comment_count",
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${ttToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ max_count: maxPosts }),
+        }
+      );
+      if (!vidRes.ok) {
+        return {
+          status: "error",
+          message: vidRes.data?.error?.message || "TikTok Display API mengembalikan galat.",
+          posts: [],
+          analytics: null,
+        };
+      }
+      const posts = (vidRes.data?.data?.videos || []).map((v: any) => ({
+        externalPostId: `tt_${v.id}`,
+        platform: "TikTok",
+        mediaType: "reel",
+        title: String(v.title || v.video_description || "Video TikTok UP Kapuas").slice(0, 220),
+        caption: String(v.video_description || v.title || "").slice(0, 1800),
+        postUrl: v.share_url || "https://www.tiktok.com/",
+        embedUrl: v.id ? `https://www.tiktok.com/embed/v2/${v.id}` : null,
+        thumbnailUrl: v.cover_image_url || null,
+        durationLabel:
+          typeof v.duration === "number"
+            ? `${String(Math.floor(v.duration / 60)).padStart(2, "0")}:${String(v.duration % 60).padStart(2, "0")}`
+            : null,
+        publishedAt: v.create_time ? new Date(v.create_time * 1000).toISOString() : nowIso,
+        sourceType: "live",
+        viewsCount: typeof v.view_count === "number" ? v.view_count : null,
+        likesCount: typeof v.like_count === "number" ? v.like_count : null,
+        commentsCount: typeof v.comment_count === "number" ? v.comment_count : null,
+      }));
+      const u = userRes.data?.data?.user;
+      return {
+        status: "success",
+        message: `Tersinkronisasi via TikTok Display API (${posts.length} video).`,
+        posts,
+        analytics: u
+          ? {
+              analyticsSource: "live",
+              followersCount: u.follower_count ?? null,
+              postsCount: u.video_count ?? posts.length,
+              totalEngagementCount: u.likes_count ?? null,
+            }
+          : null,
+      };
+    }
+
+    return { status: "unconfigured", message: "Platform tidak dikenali.", posts: [], analytics: null };
+  }
+
+  app.get("/api/social-media/status", async (req, res) => {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: "Autentikasi pengguna tidak valid." });
+      return;
+    }
+    res.json(resolveSocialEnvStatus());
+  });
+
+  app.post("/api/social-media/resolve-oembed", async (req, res) => {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: "Autentikasi pengguna tidak valid." });
+      return;
+    }
+
+    const platform = clampField(req.body?.platform, 32);
+    const rawUrl = String(req.body?.postUrl || "").trim();
+    const check = validateOfficialSocialUrl(rawUrl, platform || undefined);
+    if (check.valid === false) {
+      res.status(400).json({ error: check.error });
+      return;
+    }
+
+    try {
+      if (platform === "YouTube" || check.host.includes("youtu")) {
+        const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(check.url)}&format=json`;
+        const oe = await fetchJsonWithTimeout(oembedUrl);
+        if (!oe.ok || !oe.data) {
+          res.status(404).json({ error: "Metadata oEmbed YouTube tidak ditemukan untuk URL ini." });
+          return;
+        }
+        const parsed = new URL(check.url);
+        const videoId =
+          parsed.hostname.toLowerCase() === "youtu.be"
+            ? parsed.pathname.replace(/^\/+/, "").split("/")[0]
+            : parsed.searchParams.get("v") ||
+              parsed.pathname.split("/").filter(Boolean).pop() ||
+              "";
+        res.json({
+          resolved: true,
+          platform: "YouTube",
+          mediaType: "video",
+          title: String(oe.data.title || "").slice(0, 280),
+          caption: `${oe.data.title || ""} — ${oe.data.author_name || "PLN Nusantara Power"}`.slice(0, 1800),
+          thumbnailUrl: oe.data.thumbnail_url || (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null),
+          embedUrl: videoId ? `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&modestbranding=1` : null,
+          externalPostId: videoId ? `yt_${videoId}` : null,
+        });
+        return;
+      }
+
+      if (platform === "TikTok" || check.host.includes("tiktok")) {
+        const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(check.url)}`;
+        const oe = await fetchJsonWithTimeout(oembedUrl);
+        if (!oe.ok || !oe.data) {
+          res.status(404).json({ error: "Metadata oEmbed TikTok tidak ditemukan untuk URL ini." });
+          return;
+        }
+        const vidId = oe.data.embed_product_id || check.url.match(/\/video\/(\d+)/)?.[1] || "";
+        res.json({
+          resolved: true,
+          platform: "TikTok",
+          mediaType: "reel",
+          title: String(oe.data.title || "Video TikTok").slice(0, 280),
+          caption: String(oe.data.title || "").slice(0, 1800),
+          thumbnailUrl: oe.data.thumbnail_url || null,
+          embedUrl: vidId ? `https://www.tiktok.com/embed/v2/${vidId}` : null,
+          externalPostId: vidId ? `tt_${vidId}` : null,
+        });
+        return;
+      }
+
+      if (platform === "X" || check.host.includes("x.com") || check.host.includes("twitter.com")) {
+        const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(check.url)}&omit_script=true`;
+        const oe = await fetchJsonWithTimeout(oembedUrl);
+        if (!oe.ok || !oe.data) {
+          res.status(404).json({ error: "Metadata oEmbed X tidak ditemukan untuk URL ini." });
+          return;
+        }
+        const cleanText = stripHtmlTags(oe.data.html || "");
+        res.json({
+          resolved: true,
+          platform: "X",
+          mediaType: "text",
+          title: `${oe.data.author_name || "PLN Nusantara Power"} di X`.slice(0, 280),
+          caption: cleanText.slice(0, 1800),
+          thumbnailUrl: null,
+          embedUrl: null,
+          externalPostId: null,
+        });
+        return;
+      }
+
+      res.json({
+        resolved: false,
+        message:
+          "URL tervalidasi aman. Meta (Instagram/Facebook) membatasi oEmbed tanpa App Token, silakan lengkapi judul/caption dan unggah thumbnail resmi secara manual atau melalui Graph API.",
+      });
+    } catch (err: any) {
+      res.status(502).json({ error: err?.message || "Gagal mengambil metadata oEmbed resmi." });
+    }
+  });
+
+  app.post("/api/social-media/sync", async (req, res) => {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: "Autentikasi pengguna tidak valid." });
+      return;
+    }
+
+    const accounts = Array.isArray(req.body?.accounts) ? req.body.accounts.slice(0, 5) : [];
+    const results: Record<string, any> = {};
+    for (const acc of accounts) {
+      const accountId = clampField(acc?.accountId, 64);
+      const platform = clampField(acc?.platform, 32);
+      if (!accountId || !platform) continue;
+      const syncRes = await syncSinglePlatform({
+        accountId,
+        platform,
+        platformId: clampField(acc?.platformId, 128),
+        accountName: clampField(acc?.accountName, 128),
+        maxPosts: Number(acc?.maxPosts) || 6,
+      });
+      results[accountId] = { ...syncRes, fetchedAt: new Date().toISOString() };
+      if (syncRes.status === "success") {
+        SOCIAL_PUBLIC_CACHE.byPlatform[accountId] = {
+          posts: syncRes.posts,
+          analytics: syncRes.analytics,
+          source: "live",
+          fetchedAt: results[accountId].fetchedAt,
+        };
+        SOCIAL_PUBLIC_CACHE.updatedAtMs = Date.now();
+      }
+    }
+
+    res.json({
+      syncedAt: new Date().toISOString(),
+      results,
+    });
+  });
+
+  app.get("/api/social-media/public-feed", async (req, res) => {
+    const ttlMs = 15 * 60 * 1000;
+    const ytChannel = clampField(req.query?.youtubeChannelId, 64);
+    const ytHandle = clampField(req.query?.youtubeHandle, 64);
+
+    if (
+      Date.now() - SOCIAL_PUBLIC_CACHE.updatedAtMs > ttlMs &&
+      ((process.env.YOUTUBE_API_KEY || "").trim() || /^UC[a-zA-Z0-9_-]{18,30}$/.test(ytChannel))
+    ) {
+      try {
+        const ytRes = await syncSinglePlatform({
+          accountId: "youtube",
+          platform: "YouTube",
+          platformId: ytChannel || ytHandle || "@PLNNusantaraPower",
+          accountName: ytHandle || "@PLNNusantaraPower",
+          maxPosts: 6,
+        });
+        if (ytRes.status === "success") {
+          SOCIAL_PUBLIC_CACHE.byPlatform.youtube = {
+            posts: ytRes.posts,
+            analytics: ytRes.analytics,
+            source: "live",
+            fetchedAt: new Date().toISOString(),
+          };
+          SOCIAL_PUBLIC_CACHE.updatedAtMs = Date.now();
+        }
+      } catch {
+        // graceful fallback to cache
+      }
+    }
+
+    res.json({
+      cachedAt: SOCIAL_PUBLIC_CACHE.updatedAtMs
+        ? new Date(SOCIAL_PUBLIC_CACHE.updatedAtMs).toISOString()
+        : null,
+      platforms: SOCIAL_PUBLIC_CACHE.byPlatform,
+    });
+  });
+
   // Ensure unmatched /api/* routes always return JSON instead of falling through to SPA HTML
   app.all("/api/*", (req, res) => {
     res.status(404).json({

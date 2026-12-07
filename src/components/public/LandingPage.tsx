@@ -10,11 +10,9 @@ import {
   ChevronRight,
   Compass,
   ExternalLink,
-  Facebook,
   FileText,
   Film,
   Globe,
-  Instagram,
   Layers,
   Lightbulb,
   Loader2,
@@ -28,25 +26,27 @@ import {
   QrCode,
   Search,
   ShieldCheck,
-  Twitter,
   Users,
   X,
-  Youtube,
   Zap,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import PlnNpLogo from '../common/PlnNpLogo';
 import SimapLogo from '../common/SimapLogo';
 import ThemeToggle from '../common/ThemeToggle';
+import { SocialPlatformIcon } from '../common/SocialPlatformIcon';
 import { StoredFileLink, StoredImage } from '../common/StoredFileUI';
 import LandingInfographic from './LandingInfographic';
 import PowerNetworkMapSection from './PowerNetworkMapSection';
+import { SocialMediaHubSection } from './SocialMediaHubSection';
 import UnitLocationMap from './UnitLocationMap';
 import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import { usePublicStats } from '../../hooks/usePublicStats';
 import { usePublicKnowledgeShowcase } from '../../hooks/useKnowledgeGovernance';
 import { usePublicPublishedPublications } from '../../hooks/usePublicPublications';
 import { useCompanyProfileVideo } from '../../hooks/useCompanyProfileVideo';
+import { useSocialMediaHub } from '../../hooks/useSocialMediaHub';
+import { sanitizeExternalHref } from '../../data/socialMediaDefaults';
 import {
   COMMAND_NOTIFICATIONS,
   SERVICE_UNIT_PROFILES,
@@ -76,6 +76,13 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
   const { ksfList, innovationList, loading: publicKnowledgeLoading } = usePublicKnowledgeShowcase();
   const { publications, loading: publicationsLoading } = usePublicPublishedPublications();
   const { config: companyVideoConfig } = useCompanyProfileVideo();
+  const {
+    accounts: socialAccounts,
+    posts: socialPosts,
+    loading: socialLoading,
+    publicFeedCachedAt,
+    refreshPublicFeedCache,
+  } = useSocialMediaHub('public', true);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
@@ -422,10 +429,10 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           <nav className="hidden lg:flex items-center gap-7 text-sm font-semibold text-slate-600 dark:text-slate-300">
             {[
               { label: 'Quick Access', target: '#quick-access' },
-              { label: 'Infografis', target: '#infografis' },
               { label: 'Peta Pembangkit', target: '#peta-pembangkit' },
               { label: 'Unit Layanan', target: '#unit-layanan' },
               { label: 'Informasi', target: '#informasi' },
+              { label: 'Media Sosial', target: '#social-hub' },
             ].map((nav) => (
               <a
                 key={nav.target}
@@ -602,6 +609,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 { label: 'Unit Layanan UP Kapuas', target: '#unit-layanan' },
                 { label: 'Knowledge Sharing & Inovasi', target: '#knowledge' },
                 { label: 'Berita & Agenda', target: '#informasi' },
+                { label: 'Social Media Hub', target: '#social-hub' },
               ].map((nav) => (
                 <button
                   key={nav.target}
@@ -1639,6 +1647,15 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
         </div>
       </section>
 
+      {/* Social Media Integration Hub Section */}
+      <SocialMediaHubSection
+        accounts={socialAccounts}
+        posts={socialPosts}
+        loading={socialLoading}
+        publicFeedCachedAt={publicFeedCachedAt}
+        onRefreshPublicFeed={refreshPublicFeedCache}
+      />
+
       {/* Conversion Banner */}
       <section className="py-20 px-6">
         <div className="max-w-7xl mx-auto rounded-3xl bg-gradient-to-br from-pln-dark via-pln-blue to-sky-600 text-white p-8 sm:p-14 flex flex-col lg:flex-row lg:items-center justify-between gap-8 relative overflow-hidden">
@@ -1732,6 +1749,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                   { label: 'Profil Unit UP Kapuas', target: '#unit-layanan' },
                   { label: 'Knowledge Sharing & Inovasi', target: '#knowledge' },
                   { label: 'Berita & Agenda', target: '#informasi' },
+                  { label: 'Social Media Hub', target: '#social-hub' },
                 ].map((link) => (
                   <li key={link.target}>
                     <a
@@ -1759,22 +1777,18 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
               </p>
               <div className="pt-2">
                 <p className="text-xs font-bold text-white mb-3">Kanal Resmi</p>
-                <div className="flex items-center gap-2.5">
-                  {[
-                    { icon: Instagram, label: 'Instagram', href: 'https://www.instagram.com/plnnusantarapower/' },
-                    { icon: Facebook, label: 'Facebook', href: 'https://www.facebook.com/plnnusantarapower/' },
-                    { icon: Youtube, label: 'YouTube', href: 'https://www.youtube.com/@PLNNusantaraPower' },
-                    { icon: Twitter, label: 'X', href: 'https://x.com/plnnusantarapwr' },
-                  ].map((social) => (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {socialAccounts.map((acc) => (
                     <a
-                      key={social.label}
-                      href={social.href}
+                      key={acc.accountId}
+                      href={sanitizeExternalHref(acc.accountUrl)}
                       target="_blank"
-                      rel="noreferrer"
-                      aria-label={social.label}
+                      rel="noopener noreferrer"
+                      aria-label={`${acc.platform} (${acc.accountName})`}
+                      title={`${acc.platform} — ${acc.accountName}`}
                       className="w-9 h-9 rounded-lg bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-400 hover:bg-pln-blue hover:text-white hover:border-pln-blue transition-colors"
                     >
-                      <social.icon size={15} />
+                      <SocialPlatformIcon platform={acc.platform} size={15} />
                     </a>
                   ))}
                 </div>

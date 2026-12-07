@@ -22,6 +22,7 @@ import {
   Plane,
   Car,
   FileCheck2,
+  Globe,
 } from 'lucide-react';
 import { format, formatDistanceToNow, isToday, subDays, isAfter } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
@@ -150,7 +151,9 @@ const ActivityLog: React.FC = () => {
                               ? 'History & Kompetensi Pegawai'
                               : log.entityType === 'power_plant'
                                 ? 'Peta Pembangkit'
-                                : 'Sistem',
+                                : log.entityType === 'social_media'
+                                  ? 'Social Media Hub'
+                                  : 'Sistem',
         Objek: log.entityName,
         Deskripsi: log.description,
         Admin: log.actorName,
@@ -214,6 +217,8 @@ const ActivityLog: React.FC = () => {
         return { label: 'History & Kompetensi', icon: Users };
       case 'power_plant':
         return { label: 'Peta Pembangkit', icon: Building2 };
+      case 'social_media':
+        return { label: 'Social Media Hub', icon: Globe };
       default:
         return { label: 'Sistem', icon: ShieldCheck };
     }

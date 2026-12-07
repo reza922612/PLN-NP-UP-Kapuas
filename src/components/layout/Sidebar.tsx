@@ -29,6 +29,7 @@ import {
   Gauge,
   UserCheck,
   MapPin,
+  Share2,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import SimapLogo from '../common/SimapLogo';
@@ -96,6 +97,12 @@ const Sidebar: React.FC<SidebarProps> = ({
       group: 'Publikasi Landing Page',
       items: [
         { id: 'publications', label: 'Berita, Pengumuman & TJSL', icon: Newspaper },
+        {
+          id: 'social-media',
+          label: 'Social Media Hub',
+          icon: Share2,
+          hidden: role !== 'admin' && role !== 'super_admin',
+        },
       ],
     },
     {

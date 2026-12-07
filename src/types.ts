@@ -161,7 +161,8 @@ export type ActivityEntityType =
   | 'tad'
   | 'land_record'
   | 'employee_history'
-  | 'power_plant';
+  | 'power_plant'
+  | 'social_media';
 
 export type PowerPlantSystem =
   | 'Sistem Khatulistiwa'
@@ -1795,10 +1796,77 @@ export interface CvSectionConfig {
   maxTrainings?: number;
 }
 
+// --- Social Media Integration Hub Types ---
 
+export type SocialMediaPlatform = 'Instagram' | 'Facebook' | 'X' | 'TikTok' | 'YouTube';
+export type SocialMediaMediaType = 'image' | 'carousel' | 'reel' | 'video' | 'text';
+export type SocialMediaDisplayMode = 'carousel' | 'grid' | 'compact';
+export type SocialMediaDataMode = 'auto_api' | 'oembed_curated' | 'manual_curated';
+export type SocialMediaSourceType = 'live' | 'cache' | 'manual';
 
+export interface SocialMediaHistoricalPoint {
+  date: string;
+  followers?: number | null;
+  views?: number | null;
+  posts?: number | null;
+}
 
+export interface SocialMediaAccount {
+  id?: string;
+  accountId: string;
+  platform: SocialMediaPlatform;
+  displayName: string;
+  accountName: string;
+  accountUrl: string;
+  platformId?: string | null;
+  description?: string | null;
+  isActive: boolean;
+  showOnLanding: boolean;
+  sortOrder: number;
+  maxPosts: number;
+  displayMode?: SocialMediaDisplayMode;
+  contentMode?: SocialMediaDataMode;
+  refreshFrequencyMinutes?: number;
+  defaultCategory?: string | null;
+  analyticsSource?: 'live' | 'cache' | 'unavailable';
+  followersCount?: number | null;
+  subscribersCount?: number | null;
+  postsCount?: number | null;
+  totalViewsCount?: number | null;
+  totalEngagementCount?: number | null;
+  historicalStats?: SocialMediaHistoricalPoint[];
+  lastSyncedAt?: string | null;
+  lastSyncStatus?: 'idle' | 'success' | 'cached_fallback' | 'error';
+  lastSyncMessage?: string | null;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
 
-
-
-
+export interface SocialMediaPost {
+  id?: string;
+  postId: string;
+  accountId: string;
+  platform: SocialMediaPlatform;
+  mediaType: SocialMediaMediaType;
+  title: string;
+  caption: string;
+  category?: string | null;
+  postUrl: string;
+  embedUrl?: string | null;
+  thumbnailUrl?: string | null;
+  durationLabel?: string | null;
+  publishedAt: string;
+  sourceType: SocialMediaSourceType;
+  externalPostId?: string | null;
+  likesCount?: number | null;
+  viewsCount?: number | null;
+  commentsCount?: number | null;
+  isPublished: boolean;
+  isFeatured?: boolean;
+  updatedByUid?: string;
+  updatedByName?: string;
+  createdAt?: any;
+  updatedAt?: any;
+}

@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record", "employee_history", "power_plant"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record", "employee_history", "power_plant", "social_media"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -1749,6 +1749,74 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["plantId", "namaPembangkit", "unitLayanan", "sistemKelistrikan", "jenisPembangkit", "dmnKw", "bebanPuncakKw", "alamat", "latitude", "longitude", "showOnLanding", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "SocialMediaAccount": {
+      "title": "SocialMediaAccount",
+      "description": "Konfigurasi akun media sosial resmi PLN Nusantara Power UP Kapuas tanpa credential sensitif",
+      "type": "object",
+      "properties": {
+        "accountId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\\\-]+$" },
+        "platform": { "type": "string", "enum": ["Instagram", "Facebook", "X", "TikTok", "YouTube"] },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "accountName": { "type": "string", "maxLength": 128 },
+        "accountUrl": { "type": "string", "maxLength": 512 },
+        "platformId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 400 },
+        "isActive": { "type": "boolean" },
+        "showOnLanding": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "maxPosts": { "type": "number" },
+        "displayMode": { "type": "string", "enum": ["carousel", "grid", "compact"] },
+        "contentMode": { "type": "string", "enum": ["auto_api", "oembed_curated", "manual_curated"] },
+        "refreshFrequencyMinutes": { "type": "number" },
+        "defaultCategory": { "type": "string", "maxLength": 64 },
+        "analyticsSource": { "type": "string", "enum": ["live", "cache", "unavailable"] },
+        "followersCount": { "type": "number" },
+        "subscribersCount": { "type": "number" },
+        "postsCount": { "type": "number" },
+        "totalViewsCount": { "type": "number" },
+        "totalEngagementCount": { "type": "number" },
+        "historicalStats": { "type": "array" },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "lastSyncStatus": { "type": "string", "enum": ["idle", "success", "cached_fallback", "error"] },
+        "lastSyncMessage": { "type": "string", "maxLength": 300 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["accountId", "platform", "displayName", "accountName", "accountUrl", "isActive", "showOnLanding", "sortOrder", "maxPosts", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "SocialMediaPost": {
+      "title": "SocialMediaPost",
+      "description": "Metadata konten feed media sosial resmi hasil sinkronisasi API, oEmbed resmi, atau kurasi admin",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\\\-]+$" },
+        "accountId": { "type": "string", "maxLength": 64 },
+        "platform": { "type": "string", "enum": ["Instagram", "Facebook", "X", "TikTok", "YouTube"] },
+        "mediaType": { "type": "string", "enum": ["image", "carousel", "reel", "video", "text"] },
+        "title": { "type": "string", "maxLength": 300 },
+        "caption": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 64 },
+        "postUrl": { "type": "string", "maxLength": 512 },
+        "embedUrl": { "type": "string", "maxLength": 512 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1024 },
+        "durationLabel": { "type": "string", "maxLength": 32 },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "sourceType": { "type": "string", "enum": ["live", "cache", "manual"] },
+        "externalPostId": { "type": "string", "maxLength": 128 },
+        "likesCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "isPublished": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "accountId", "platform", "mediaType", "title", "caption", "postUrl", "publishedAt", "sourceType", "isPublished", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -2003,6 +2071,14 @@
     "power_plants/{plantId}": {
       "schema": "PowerPlant",
       "description": "Lokasi unit pembangkit UP Kapuas untuk peta interaktif Landing Page dan pengelolaan admin"
+    },
+    "social_media_accounts/{accountId}": {
+      "schema": "SocialMediaAccount",
+      "description": "Konfigurasi akun media sosial resmi UP Kapuas (Instagram, Facebook, X, TikTok, YouTube)"
+    },
+    "social_media_posts/{postId}": {
+      "schema": "SocialMediaPost",
+      "description": "Cache dan kurasi metadata konten media sosial resmi untuk Landing Page Social Hub"
     }
   }
 }
