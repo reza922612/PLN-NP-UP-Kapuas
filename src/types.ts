@@ -1784,6 +1784,8 @@ export interface CvSectionConfig {
   preset: CvPresetType;
   includePhoto: boolean;
   includeProfilProfesional: boolean;
+  includeDataPribadi: boolean;
+  includeDataKeluarga: boolean;
   includeDataKepegawaian: boolean;
   includePendidikan: boolean;
   includePelatihan: boolean;
@@ -1791,6 +1793,7 @@ export interface CvSectionConfig {
   includeGrade: boolean;
   includePenilaian: boolean;
   includeSertifikasi: boolean;
+  includeIdentitasLegal: boolean;
   includeKontakPribadi: boolean;
   includeAlamatTtl: boolean;
   maxTrainings?: number;

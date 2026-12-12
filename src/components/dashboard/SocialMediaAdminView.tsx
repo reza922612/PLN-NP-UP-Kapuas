@@ -175,18 +175,27 @@ const SocialMediaAdminView: React.FC<SocialMediaAdminViewProps> = ({ canManage }
     try {
       const res = await syncPlatformsNow(targetAccountIds);
       const summaryParts: string[] = [];
+      let anySuccess = false;
       for (const [accId, info] of Object.entries<any>(res.details || {})) {
         const label = accId.toUpperCase();
         if (info.status === 'success') {
+          anySuccess = true;
           summaryParts.push(`${label}: ${info.posts?.length || 0} konten`);
         } else {
           summaryParts.push(`${label}: ${info.message || info.status}`);
         }
       }
-      showToast(
-        'success',
-        `Sinkronisasi selesai (${res.postUpserts} konten diperbarui). ${summaryParts.join(' · ')}`
-      );
+      if (!anySuccess && res.postUpserts === 0) {
+        showToast(
+          'error',
+          `Belum ada konten yang berhasil disinkronkan (0 konten). ${summaryParts.join(' · ') || 'Periksa konfigurasi API / Channel ID atau gunakan fitur Tambah Konten / oEmbed.'}`
+        );
+      } else {
+        showToast(
+          'success',
+          `Sinkronisasi selesai (${res.postUpserts} konten diperbarui). ${summaryParts.join(' · ')}`
+        );
+      }
     } catch (err: any) {
       showToast('error', err?.message || 'Gagal menyinkronkan feed media sosial.');
     }

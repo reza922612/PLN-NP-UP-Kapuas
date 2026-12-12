@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -12,6 +12,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { CV_PRESETS } from '../../../data/employeeHistoryConstants';
+import { resolveEmployeeLifecycleStatus } from '../../../data/orgUnits';
 import {
   buildCvFileName,
   downloadEmployeeCvPdf,
@@ -21,16 +22,19 @@ import {
 } from '../../../lib/employeeCvExport';
 import {
   buildProfessionalProfileSummary,
+  computeEvaluationSummary,
   formatDateId,
   getCurrentGradeRecord,
   getHighestEducationRecord,
+  hasTrainingCertificate,
+  isTrainingPassed,
   sortEducationsChronological,
   sortEvaluationsChronological,
   sortGradesDesc,
   sortPositionsDesc,
   sortTrainingsDesc,
 } from '../../../lib/employeeHistoryUtils';
-import { cn } from '../../../lib/utils';
+import { calculateAge, calculatePositionTenure, calculateTenure, cn } from '../../../lib/utils';
 import {
   CvPresetType,
   CvSectionConfig,
@@ -64,10 +68,22 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
   canViewEvaluations,
   onLogCvExport,
 }) => {
-  const [config, setConfig] = useState<CvSectionConfig>(() => ({ ...CV_PRESETS[0].config }));
+  const [config, setConfig] = useState<CvSectionConfig>(() => ({
+    ...CV_PRESETS[0].config,
+    includePenilaian: canViewEvaluations ? CV_PRESETS[0].config.includePenilaian : false,
+  }));
+  const manualEvalToggleRef = useRef(false);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<'regen' | 'pdf' | 'word' | 'print' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!canViewEvaluations) {
+      setConfig((prev) => (prev.includePenilaian ? { ...prev, includePenilaian: false } : prev));
+    } else if (!manualEvalToggleRef.current && config.preset === 'lengkap') {
+      setConfig((prev) => (!prev.includePenilaian ? { ...prev, includePenilaian: true } : prev));
+    }
+  }, [canViewEvaluations, config.preset]);
 
   useEffect(() => {
     let active = true;
@@ -84,6 +100,10 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
     [config.preset]
   );
 
+  const familyMembers = useMemo(
+    () => (Array.isArray(employee.familyMembers) ? employee.familyMembers : []),
+    [employee.familyMembers]
+  );
   const sortedEdus = useMemo(() => sortEducationsChronological(educations), [educations]);
   const highestEdu = useMemo(() => getHighestEducationRecord(educations), [educations]);
   const sortedTrainingsAll = useMemo(() => sortTrainingsDesc(trainings), [trainings]);
@@ -94,6 +114,14 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
         : sortedTrainingsAll,
     [sortedTrainingsAll, config.maxTrainings]
   );
+  const trainingStats = useMemo(
+    () => ({
+      passed: sortedTrainingsAll.filter((t) => isTrainingPassed(t.kelulusan, t.statusRealisasi)).length,
+      certified: sortedTrainingsAll.filter(hasTrainingCertificate).length,
+    }),
+    [sortedTrainingsAll]
+  );
+
   const sortedPositions = useMemo(() => sortPositionsDesc(positions), [positions]);
   const sortedGrades = useMemo(() => sortGradesDesc(grades), [grades]);
   const currentGrade = useMemo(() => getCurrentGradeRecord(grades), [grades]);
@@ -104,6 +132,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
         : [],
     [canViewEvaluations, config.includePenilaian, evaluations]
   );
+  const evalSummary = useMemo(() => computeEvaluationSummary(sortedEvals), [sortedEvals]);
 
   const profileSummary = useMemo(
     () =>
@@ -119,10 +148,22 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
 
   const activeGradeDisplay =
     currentGrade?.gradeBaru || currentGrade?.grade || employee.personGrade || '-';
+  const lifecycleStatus = resolveEmployeeLifecycleStatus(employee);
+  const placementLabel =
+    lifecycleStatus === 'Pensiun'
+      ? 'Pensiun / Purna Tugas'
+      : lifecycleStatus === 'Mutasi Keluar'
+      ? `Mutasi Keluar${employee.externalEntity ? ` (${employee.externalEntity})` : ''}`
+      : 'Aktif Bertugas';
+  const employeeAge = calculateAge(employee.tanggalLahir);
+  const tenureLabel = calculateTenure(employee.tanggalPengangkatan);
+  const positionTenureLabel =
+    calculatePositionTenure(employee.tanggalMulaiJabatan) || employee.masaJabatan || '-';
 
   const handleSelectPreset = (presetId: CvPresetType) => {
     const found = CV_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
+    manualEvalToggleRef.current = false;
     setConfig({
       ...found.config,
       includePenilaian: canViewEvaluations ? found.config.includePenilaian : false,
@@ -130,7 +171,10 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
   };
 
   const toggleField = (key: keyof CvSectionConfig) => {
-    if (key === 'includePenilaian' && !canViewEvaluations) return;
+    if (key === 'includePenilaian') {
+      if (!canViewEvaluations) return;
+      manualEvalToggleRef.current = true;
+    }
     setConfig((prev) => ({
       ...prev,
       [key]: !prev[key],
@@ -234,11 +278,14 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
           <div className="flex items-center gap-2">
             <FileText size={17} className="text-[#0072BC] dark:text-[#72C8F1]" />
             <h4 className="text-sm font-black text-[#173B65] dark:text-white">
-              Generator CV / Daftar Riwayat Hidup Digital
+              Generator CV / Daftar Riwayat Hidup Digital Lengkap
             </h4>
           </div>
           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Format file PDF resmi: <span className="font-mono font-bold text-[#173B65] dark:text-slate-200">{buildCvFileName(employee, 'pdf')}</span>
+            Format file PDF resmi:{' '}
+            <span className="font-mono font-bold text-[#173B65] dark:text-slate-200">
+              {buildCvFileName(employee, 'pdf')}
+            </span>
           </p>
         </div>
 
@@ -294,7 +341,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
 
       {/* Template Selector + Section & Privacy Controls */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <div className="xl:col-span-5 space-y-5">
+        <div className="xl:col-span-4 space-y-5">
           {/* 5 Preset Templates */}
           <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1A2E] space-y-3">
             <h5 className="text-xs font-extrabold uppercase tracking-wider text-[#173B65] dark:text-slate-100">
@@ -348,12 +395,15 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                 [
                   ['includePhoto', 'Tampilkan Foto Pegawai'],
                   ['includeProfilProfesional', 'Profil Profesional (Ringkasan)'],
-                  ['includeDataKepegawaian', 'Identitas & Data Kepegawaian'],
+                  ['includeDataPribadi', 'Data Pribadi Pegawai'],
+                  ['includeDataKeluarga', `Data Keluarga (${familyMembers.length})`],
+                  ['includeDataKepegawaian', 'Data Kepegawaian Lengkap'],
                   ['includePendidikan', `History Pendidikan (${educations.length})`],
                   ['includeJabatan', `History Jabatan (${positions.length})`],
                   ['includeGrade', `History Grade (${grades.length})`],
                   ['includePelatihan', `History Pelatihan (${trainings.length})`],
                   ['includeSertifikasi', `Sertifikasi Kompetensi (${employee.certifications?.length || 0})`],
+                  ['includeIdentitasLegal', 'Identitas Legal (KTP, NPWP, BPJS, KPS)'],
                   ['includeKontakPribadi', 'Email Korporat & No. Telepon'],
                   ['includeAlamatTtl', 'Tanggal Lahir & Alamat Domisili'],
                 ] as Array<[keyof CvSectionConfig, string]>
@@ -376,7 +426,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                 <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 cursor-pointer">
                   <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                     <Shield size={13} />
-                    Sertakan Ringkasan Penilaian Semester ({evaluations.length})
+                    History Penilaian Semester ({evaluations.length})
                   </span>
                   <input
                     type="checkbox"
@@ -391,9 +441,9 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
         </div>
 
         {/* Live A4 Document Preview */}
-        <div className="xl:col-span-7">
+        <div className="xl:col-span-8">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900/80 p-3 sm:p-5 overflow-x-auto">
-            <div className="bg-white text-slate-900 rounded-xl shadow-lg border border-slate-200 p-5 sm:p-7 space-y-5 min-w-[540px]">
+            <div className="bg-white text-slate-900 rounded-xl shadow-lg border border-slate-200 p-5 sm:p-7 space-y-5 min-w-[600px]">
               {/* Header Banner */}
               <div className="rounded-xl bg-gradient-to-br from-[#173B65] to-[#0072BC] text-white p-5 border-b-4 border-[#F9D423] flex items-center justify-between gap-4">
                 <div className="space-y-1.5 min-w-0">
@@ -414,7 +464,10 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                       {employee.status}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold">
-                      Grade: {activeGradeDisplay}
+                      Person Grade: {activeGradeDisplay}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-bold">
+                      Masa Kerja: {tenureLabel}
                     </span>
                   </div>
                 </div>
@@ -450,37 +503,156 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                 </section>
               )}
 
+              {/* Data Pribadi */}
+              {config.includeDataPribadi && (
+                <section className="space-y-2">
+                  <div className="flex items-center gap-2 border-b border-[#D5EAF7] pb-1">
+                    <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
+                    <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
+                      Data Pribadi &amp; Identitas Legal
+                    </h4>
+                  </div>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] bg-slate-50/80 p-3 rounded-lg border border-slate-200">
+                    <div><span className="text-slate-500 font-semibold">Nama Lengkap:</span> <strong>{employee.fullName || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">NIP:</span> <strong>{employee.nip || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Jenis Kelamin:</span> <strong>{employee.jenisKelamin || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Agama:</span> <strong>{employee.agama || '-'}</strong></div>
+                    <div>
+                      <span className="text-slate-500 font-semibold">Pendidikan Terakhir:</span>{' '}
+                      <strong>{highestEdu ? `${highestEdu.jenjangPendidikan} ${highestEdu.jurusan || ''}` : employee.pendidikanTerakhir || '-'}</strong>
+                    </div>
+                    {config.includeAlamatTtl && (
+                      <div>
+                        <span className="text-slate-500 font-semibold">Tgl Lahir / Usia:</span>{' '}
+                        <strong>
+                          {formatDateId(employee.tanggalLahir)}
+                          {employeeAge > 0 ? ` (${employeeAge} Thn)` : ''}
+                        </strong>
+                      </div>
+                    )}
+                    {config.includeKontakPribadi && (
+                      <>
+                        <div><span className="text-slate-500 font-semibold">Email Korporat:</span> <strong>{employee.emailKorporat || '-'}</strong></div>
+                        <div><span className="text-slate-500 font-semibold">No. Telepon:</span> <strong>{employee.noTelepon || '-'}</strong></div>
+                      </>
+                    )}
+                    {config.includeAlamatTtl && (
+                      <div className="col-span-2">
+                        <span className="text-slate-500 font-semibold">Alamat Domisili:</span> <strong>{employee.alamatLengkap || '-'}</strong>
+                      </div>
+                    )}
+                    {config.includeIdentitasLegal && (
+                      <>
+                        <div><span className="text-slate-500 font-semibold">Nomor KTP (NIK):</span> <strong className="font-mono">{employee.noKTP || '-'}</strong></div>
+                        <div><span className="text-slate-500 font-semibold">Nomor NPWP:</span> <strong className="font-mono">{employee.noNPWP || '-'}</strong></div>
+                        <div><span className="text-slate-500 font-semibold">BPJS Kesehatan:</span> <strong className="font-mono">{employee.noBPJSKesehatan || '-'}</strong></div>
+                        <div><span className="text-slate-500 font-semibold">BPJS Ketenagakerjaan:</span> <strong className="font-mono">{employee.noBPJSKetenagakerjaan || '-'}</strong></div>
+                        <div><span className="text-slate-500 font-semibold">Nomor KPS Pegawai:</span> <strong className="font-mono">{employee.noKPS || '-'}</strong></div>
+                      </>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* Data Keluarga */}
+              {config.includeDataKeluarga && (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between border-b border-[#D5EAF7] pb-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
+                      <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
+                        Data Keluarga &amp; Jaminan Kesehatan
+                      </h4>
+                    </div>
+                    <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
+                      {familyMembers.length} Anggota
+                    </span>
+                  </div>
+                  {familyMembers.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 italic">Belum ada data anggota keluarga yang tercatat.</p>
+                  ) : (
+                    <table className="w-full text-[10.5px] border-collapse">
+                      <thead>
+                        <tr className="bg-[#173B65] text-white text-left">
+                          <th className="p-1.5">No</th>
+                          <th className="p-1.5">Nama Anggota Keluarga</th>
+                          <th className="p-1.5">Hubungan</th>
+                          <th className="p-1.5">Gender</th>
+                          <th className="p-1.5">Tgl Lahir / Usia</th>
+                          <th className="p-1.5">Jaminan</th>
+                          <th className="p-1.5">No. KPS</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {familyMembers.map((m, idx) => {
+                          const mAge = calculateAge(m.tanggalLahir);
+                          return (
+                            <tr key={m.id || idx}>
+                              <td className="p-1.5">{idx + 1}</td>
+                              <td className="p-1.5 font-bold">{m.nama}</td>
+                              <td className="p-1.5">{m.hubunganKeluarga}</td>
+                              <td className="p-1.5">{m.jenisKelamin}</td>
+                              <td className="p-1.5">
+                                {formatDateId(m.tanggalLahir)}
+                                {mAge > 0 ? ` (${mAge} Thn)` : ''}
+                              </td>
+                              <td className="p-1.5">
+                                <span
+                                  className={cn(
+                                    'px-1.5 py-0.5 rounded text-[9px] font-bold',
+                                    m.jaminanKesehatan === 'Dijamin'
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-slate-200 text-slate-600'
+                                  )}
+                                >
+                                  {m.jaminanKesehatan}
+                                </span>
+                              </td>
+                              <td className="p-1.5 font-mono">{m.noKPS || '-'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
+                </section>
+              )}
+
               {/* Data Kepegawaian */}
               {config.includeDataKepegawaian && (
                 <section className="space-y-2">
                   <div className="flex items-center gap-2 border-b border-[#D5EAF7] pb-1">
                     <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
                     <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
-                      Identitas &amp; Data Kepegawaian
+                      Data Kepegawaian &amp; Organisasi
                     </h4>
                   </div>
                   <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] bg-slate-50/80 p-3 rounded-lg border border-slate-200">
-                    <div><span className="text-slate-500 font-semibold">NIP:</span> <strong>{employee.nip}</strong></div>
-                    <div><span className="text-slate-500 font-semibold">Unit:</span> <strong>{employee.unitPelaksana}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Perusahaan:</span> <strong>{employee.perusahaan || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Status Pegawai:</span> <strong>{employee.status || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Unit Pelaksana:</span> <strong>{employee.unitPelaksana || '-'}</strong></div>
                     <div><span className="text-slate-500 font-semibold">Bidang / Sub Unit:</span> <strong>{employee.bidang || employee.subUnit || '-'}</strong></div>
-                    <div><span className="text-slate-500 font-semibold">Grade:</span> <strong>{activeGradeDisplay} / {employee.positionGrade || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Jabatan Saat Ini:</span> <strong>{employee.jabatanLengkap || '-'}</strong></div>
                     <div>
-                      <span className="text-slate-500 font-semibold">Pendidikan Tertinggi:</span>{' '}
-                      <strong>{highestEdu ? `${highestEdu.jenjangPendidikan} ${highestEdu.jurusan || ''}` : employee.pendidikanTerakhir || '-'}</strong>
+                      <span className="text-slate-500 font-semibold">Atasan Langsung:</span>{' '}
+                      <strong>
+                        {employee.atasanNama
+                          ? employee.atasanJabatan
+                            ? `${employee.atasanNama} (${employee.atasanJabatan})`
+                            : employee.atasanNama
+                          : '-'}
+                      </strong>
                     </div>
-                    <div><span className="text-slate-500 font-semibold">Tgl Pengangkatan:</span> <strong>{formatDateId(employee.tanggalPengangkatan)}</strong></div>
-                    {config.includeKontakPribadi && (
-                      <>
-                        <div><span className="text-slate-500 font-semibold">Email:</span> <strong>{employee.emailKorporat || '-'}</strong></div>
-                        <div><span className="text-slate-500 font-semibold">Telepon:</span> <strong>{employee.noTelepon || '-'}</strong></div>
-                      </>
-                    )}
-                    {config.includeAlamatTtl && (
-                      <>
-                        <div><span className="text-slate-500 font-semibold">Tgl Lahir:</span> <strong>{formatDateId(employee.tanggalLahir)}</strong></div>
-                        <div><span className="text-slate-500 font-semibold">Alamat:</span> <strong>{employee.alamatLengkap || '-'}</strong></div>
-                      </>
-                    )}
+                    <div><span className="text-slate-500 font-semibold">Person / Position Grade:</span> <strong>{activeGradeDisplay} / {employee.positionGrade || '-'}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Status Penempatan:</span> <strong>{placementLabel}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Tanggal Masuk:</span> <strong>{formatDateId(employee.tanggalMasuk)}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Tanggal Calon Pegawai:</span> <strong>{formatDateId(employee.tanggalCalonPegawai)}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Tanggal Pengangkatan:</span> <strong>{formatDateId(employee.tanggalPengangkatan)}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Masa Kerja:</span> <strong>{tenureLabel}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Mulai Jabatan:</span> <strong>{formatDateId(employee.tanggalMulaiJabatan)}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Masa Jabatan:</span> <strong>{positionTenureLabel}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Tgl Pensiun Normal:</span> <strong>{formatDateId(employee.tanggalPensiunNormal)}</strong></div>
+                    <div><span className="text-slate-500 font-semibold">Tgl Berakhir Bekerja:</span> <strong>{formatDateId(employee.tanggalBerakhirBekerja)}</strong></div>
                   </div>
                 </section>
               )}
@@ -492,7 +664,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
                       <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
-                        Riwayat Pendidikan Formal
+                        History Pendidikan Formal
                       </h4>
                     </div>
                     <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
@@ -500,26 +672,34 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     </span>
                   </div>
                   {sortedEdus.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 italic">Belum ada riwayat pendidikan formal tercatat.</p>
+                    <p className="text-[11px] text-slate-400 italic">Belum ada history pendidikan formal tercatat.</p>
                   ) : (
                     <table className="w-full text-[10.5px] border-collapse">
                       <thead>
                         <tr className="bg-[#173B65] text-white text-left">
                           <th className="p-1.5">Jenjang</th>
-                          <th className="p-1.5">Institusi</th>
+                          <th className="p-1.5">Institusi &amp; Lokasi</th>
                           <th className="p-1.5">Jurusan</th>
                           <th className="p-1.5">Periode</th>
                           <th className="p-1.5">Gelar</th>
+                          <th className="p-1.5">Status / No. Ijazah</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {sortedEdus.map((ed) => (
                           <tr key={ed.id || ed.recordId}>
                             <td className="p-1.5 font-bold">{ed.jenjangPendidikan}</td>
-                            <td className="p-1.5">{ed.namaInstitusi}</td>
+                            <td className="p-1.5">
+                              <div className="font-semibold">{ed.namaInstitusi}</div>
+                              {ed.kotaLokasi && <div className="text-[9.5px] text-slate-500">{ed.kotaLokasi}</div>}
+                            </td>
                             <td className="p-1.5">{ed.jurusan || '-'}</td>
                             <td className="p-1.5">{ed.tahunMasuk}–{ed.tahunLulus || 'Sekarang'}</td>
                             <td className="p-1.5">{ed.gelarPendidikan || '-'}</td>
+                            <td className="p-1.5">
+                              <div className="font-semibold">{ed.statusPendidikan || 'Lulus'}</div>
+                              {ed.nomorIjazah && <div className="text-[9.5px] font-mono text-slate-500">{ed.nomorIjazah}</div>}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -535,7 +715,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
                       <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
-                        Riwayat Jabatan
+                        History Jabatan &amp; Penugasan
                       </h4>
                     </div>
                     <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
@@ -543,29 +723,48 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     </span>
                   </div>
                   {sortedPositions.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 italic">Belum ada riwayat jabatan tercatat.</p>
+                    <p className="text-[11px] text-slate-400 italic">Belum ada history jabatan tercatat.</p>
                   ) : (
                     <table className="w-full text-[10.5px] border-collapse">
                       <thead>
                         <tr className="bg-[#173B65] text-white text-left">
                           <th className="p-1.5">Jabatan</th>
-                          <th className="p-1.5">Unit / Bidang</th>
-                          <th className="p-1.5">Periode</th>
+                          <th className="p-1.5">Unit / Bidang / Lokasi</th>
+                          <th className="p-1.5">Periode &amp; Atasan</th>
                           <th className="p-1.5">Perubahan</th>
+                          <th className="p-1.5">No. &amp; Tgl SK</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {sortedPositions.map((p) => (
                           <tr key={p.id || p.recordId}>
-                            <td className="p-1.5 font-bold">
-                              {p.jabatan}
-                              {(p.isActivePosition || !p.tanggalSelesai) && (
-                                <span className="ml-1 px-1 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px]">AKTIF</span>
-                              )}
+                            <td className="p-1.5">
+                              <div className="font-bold">
+                                {p.jabatan}
+                                {(p.isActivePosition || !p.tanggalSelesai) && (
+                                  <span className="ml-1 px-1 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px]">AKTIF</span>
+                                )}
+                              </div>
+                              {p.levelJabatan && <div className="text-[9.5px] text-slate-500">Level: {p.levelJabatan}</div>}
                             </td>
-                            <td className="p-1.5">{p.unitKerja}{p.bidang ? ` (${p.bidang})` : ''}</td>
-                            <td className="p-1.5">{formatDateId(p.tanggalMulai)} – {p.tanggalSelesai ? formatDateId(p.tanggalSelesai) : 'Sekarang'}</td>
+                            <td className="p-1.5">
+                              <div>{p.unitKerja}</div>
+                              {(p.bidang || p.subbidang) && (
+                                <div className="text-[9.5px] text-slate-500">
+                                  {[p.bidang, p.subbidang].filter(Boolean).join(' · ')}
+                                </div>
+                              )}
+                              {p.lokasiPembangkit && <div className="text-[9.5px] text-slate-500">{p.lokasiPembangkit}</div>}
+                            </td>
+                            <td className="p-1.5">
+                              <div>{formatDateId(p.tanggalMulai)} – {p.tanggalSelesai ? formatDateId(p.tanggalSelesai) : 'Sekarang'}</div>
+                              {p.atasanLangsung && <div className="text-[9.5px] text-slate-500">Atasan: {p.atasanLangsung}</div>}
+                            </td>
                             <td className="p-1.5">{p.jenisPerubahan}</td>
+                            <td className="p-1.5">
+                              <div className="font-mono text-[10px]">{p.nomorSk || '-'}</div>
+                              {p.tanggalSk && <div className="text-[9.5px] text-slate-500">Tgl: {formatDateId(p.tanggalSk)}</div>}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -581,7 +780,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
                       <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
-                        Riwayat Grade
+                        History Grade Pegawai
                       </h4>
                     </div>
                     <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
@@ -589,7 +788,7 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     </span>
                   </div>
                   {sortedGrades.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 italic">Belum ada riwayat grade tercatat.</p>
+                    <p className="text-[11px] text-slate-400 italic">Belum ada history grade tercatat.</p>
                   ) : (
                     <table className="w-full text-[10.5px] border-collapse">
                       <thead>
@@ -598,15 +797,25 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                           <th className="p-1.5">Sebelumnya</th>
                           <th className="p-1.5">Efektif</th>
                           <th className="p-1.5">Jenis Perubahan</th>
+                          <th className="p-1.5">No. SK &amp; Keterangan</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {sortedGrades.map((g) => (
                           <tr key={g.id || g.recordId}>
-                            <td className="p-1.5 font-bold">{g.gradeBaru || g.grade}</td>
+                            <td className="p-1.5 font-bold">
+                              {g.gradeBaru || g.grade}
+                              {g.isCurrentGrade && (
+                                <span className="ml-1 px-1 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px]">SAAT INI</span>
+                              )}
+                            </td>
                             <td className="p-1.5">{g.gradeSebelumnya || '-'}</td>
                             <td className="p-1.5">{formatDateId(g.tanggalEfektif)}</td>
                             <td className="p-1.5">{g.jenisPerubahan}</td>
+                            <td className="p-1.5">
+                              <div className="font-mono text-[10px]">{g.nomorSk || '-'}</div>
+                              {g.keterangan && <div className="text-[9.5px] text-slate-500">{g.keterangan}</div>}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -622,34 +831,56 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
                       <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
-                        Riwayat Pelatihan / Pembelajaran
+                        History Pelatihan / Pembelajaran
                       </h4>
                     </div>
                     <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
-                      {sortedTrainingsAll.length} Program
+                      {sortedTrainingsAll.length} Program · {trainingStats.passed} Lulus · {trainingStats.certified} Bersertifikat
                     </span>
                   </div>
                   {visibleTrainings.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 italic">Belum ada riwayat pelatihan tercatat.</p>
+                    <p className="text-[11px] text-slate-400 italic">Belum ada history pelatihan tercatat.</p>
                   ) : (
                     <table className="w-full text-[10.5px] border-collapse">
                       <thead>
                         <tr className="bg-[#173B65] text-white text-left">
                           <th className="p-1.5">Kode</th>
-                          <th className="p-1.5">Nama Judul</th>
-                          <th className="p-1.5">UPDL</th>
-                          <th className="p-1.5">Tanggal</th>
-                          <th className="p-1.5">Kelulusan</th>
+                          <th className="p-1.5">Nama Judul &amp; Jenis</th>
+                          <th className="p-1.5">UPDL / Penyelenggara</th>
+                          <th className="p-1.5">Periode</th>
+                          <th className="p-1.5">Hadir / Nilai</th>
+                          <th className="p-1.5">Kelulusan &amp; Sertifikat</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
                         {visibleTrainings.map((t) => (
                           <tr key={t.id || t.recordId}>
                             <td className="p-1.5 font-mono">{t.kodeJudul || '-'}</td>
-                            <td className="p-1.5 font-bold">{t.namaJudul}</td>
-                            <td className="p-1.5">{t.updl || '-'}</td>
-                            <td className="p-1.5">{formatDateId(t.rTglMulai || t.tglPenyelesaian)}</td>
-                            <td className="p-1.5">{t.kelulusan || t.statusRealisasi || '-'}</td>
+                            <td className="p-1.5">
+                              <div className="font-bold">{t.namaJudul}</div>
+                              {t.jnspermintaandiklat && <div className="text-[9.5px] text-slate-500">{t.jnspermintaandiklat}</div>}
+                            </td>
+                            <td className="p-1.5">
+                              <div>{t.updl || '-'}</div>
+                              {t.jnspenyelenggaraandiklat && <div className="text-[9.5px] text-slate-500">{t.jnspenyelenggaraandiklat}</div>}
+                            </td>
+                            <td className="p-1.5">
+                              <div>{formatDateId(t.rTglMulai || t.tglPenyelesaian)}</div>
+                              {t.rTglSelesai && t.rTglSelesai !== t.rTglMulai && (
+                                <div className="text-[9.5px] text-slate-500">s.d. {formatDateId(t.rTglSelesai)}</div>
+                              )}
+                            </td>
+                            <td className="p-1.5">
+                              {t.kehadiran && <div className="text-[9.5px] text-slate-500">Hadir: {t.kehadiran}</div>}
+                              <div className="font-semibold">
+                                {t.nilai || '-'}
+                                {t.gradeNilai ? ` (${t.gradeNilai})` : ''}
+                              </div>
+                            </td>
+                            <td className="p-1.5">
+                              <div className="font-semibold">{t.kelulusan || t.statusRealisasi || '-'}</div>
+                              {t.kodeSertifikat && <div className="text-[9.5px] font-mono text-[#0072BC]">{t.kodeSertifikat}</div>}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -658,40 +889,115 @@ const DigitalCvSection: React.FC<DigitalCvSectionProps> = ({
                 </section>
               )}
 
-              {/* Penilaian (RBAC) */}
-              {canViewEvaluations && config.includePenilaian && sortedEvals.length > 0 && (
+              {/* Sertifikasi Kompetensi */}
+              {config.includeSertifikasi && (employee.certifications?.length || 0) > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center justify-between border-b border-[#D5EAF7] pb-1">
                     <div className="flex items-center gap-2">
                       <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
                       <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
-                        Penilaian Kinerja Semester
+                        Sertifikasi Kompetensi
+                      </h4>
+                    </div>
+                    <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
+                      {employee.certifications?.length || 0} Sertifikat
+                    </span>
+                  </div>
+                  <table className="w-full text-[10.5px] border-collapse">
+                    <thead>
+                      <tr className="bg-[#173B65] text-white text-left">
+                        <th className="p-1.5">Nama Sertifikasi</th>
+                        <th className="p-1.5">Unit / Lembaga</th>
+                        <th className="p-1.5">Pelaksanaan</th>
+                        <th className="p-1.5">Masa Berlaku</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(employee.certifications || []).map((c, idx) => (
+                        <tr key={c.id || idx}>
+                          <td className="p-1.5 font-bold">{c.namaSertifikasi}</td>
+                          <td className="p-1.5">{c.unit || '-'}</td>
+                          <td className="p-1.5">{formatDateId(c.tanggalPelaksanaan)}</td>
+                          <td className="p-1.5">{formatDateId(c.masaBerlaku)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              )}
+
+              {/* Penilaian Semester (RBAC) */}
+              {canViewEvaluations && config.includePenilaian && (
+                <section className="space-y-2">
+                  <div className="flex items-center justify-between border-b border-[#D5EAF7] pb-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-1.5 h-4 rounded-xs bg-[#0072BC]" />
+                      <h4 className="text-xs font-black uppercase text-[#173B65] tracking-wider">
+                        History Penilaian Kinerja Semester
                       </h4>
                     </div>
                     <span className="text-[10px] font-bold text-[#0072BC] bg-[#EAF6FC] px-2 py-0.5 rounded-full">
                       {sortedEvals.length} Periode
                     </span>
                   </div>
-                  <table className="w-full text-[10.5px] border-collapse">
-                    <thead>
-                      <tr className="bg-[#173B65] text-white text-left">
-                        <th className="p-1.5">Tahun / Semester</th>
-                        <th className="p-1.5">Nilai</th>
-                        <th className="p-1.5">Predikat</th>
-                        <th className="p-1.5">Penilai</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {sortedEvals.map((ev) => (
-                        <tr key={ev.id || ev.recordId}>
-                          <td className="p-1.5 font-bold">{ev.tahunPenilaian} · {ev.semester}</td>
-                          <td className="p-1.5 font-bold">{ev.nilaiPenilaian}</td>
-                          <td className="p-1.5">{ev.predikat}</td>
-                          <td className="p-1.5">{ev.pejabatPenilai || '-'}</td>
+                  {sortedEvals.length > 0 && (
+                    <div className="grid grid-cols-4 gap-2 text-[10px]">
+                      <div className="p-2 rounded-lg bg-[#F4F8FB] border border-[#D5EAF7]">
+                        <div className="text-slate-500 font-bold uppercase text-[9px]">Total Periode</div>
+                        <div className="font-black text-[#173B65] text-xs mt-0.5">{evalSummary.count}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-[#F4F8FB] border border-[#D5EAF7]">
+                        <div className="text-slate-500 font-bold uppercase text-[9px]">Rata-Rata Nilai</div>
+                        <div className="font-black text-[#173B65] text-xs mt-0.5">{evalSummary.averageScore ?? '-'}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-[#F4F8FB] border border-[#D5EAF7]">
+                        <div className="text-slate-500 font-bold uppercase text-[9px]">Nilai Tertinggi</div>
+                        <div className="font-black text-[#173B65] text-xs mt-0.5">{evalSummary.highestScore ?? '-'}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-[#F4F8FB] border border-[#D5EAF7]">
+                        <div className="text-slate-500 font-bold uppercase text-[9px]">Predikat Terakhir</div>
+                        <div className="font-black text-[#173B65] text-xs mt-0.5 truncate">{evalSummary.latestRecord?.predikat || '-'}</div>
+                      </div>
+                    </div>
+                  )}
+                  {sortedEvals.length === 0 ? (
+                    <p className="text-[11px] text-slate-400 italic">Belum ada history penilaian semester tercatat.</p>
+                  ) : (
+                    <table className="w-full text-[10.5px] border-collapse">
+                      <thead>
+                        <tr className="bg-[#173B65] text-white text-left">
+                          <th className="p-1.5">Tahun / Semester</th>
+                          <th className="p-1.5">Periode &amp; Tgl</th>
+                          <th className="p-1.5">Nilai</th>
+                          <th className="p-1.5">Predikat / Grade</th>
+                          <th className="p-1.5">Status</th>
+                          <th className="p-1.5">Penilai &amp; Catatan</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {sortedEvals.map((ev) => (
+                          <tr key={ev.id || ev.recordId}>
+                            <td className="p-1.5 font-bold">{ev.tahunPenilaian} · {ev.semester}</td>
+                            <td className="p-1.5">
+                              <div>{ev.periodePenilaian || '-'}</div>
+                              {ev.tanggalPenilaian && <div className="text-[9.5px] text-slate-500">{formatDateId(ev.tanggalPenilaian)}</div>}
+                            </td>
+                            <td className="p-1.5 font-bold">{ev.nilaiPenilaian}</td>
+                            <td className="p-1.5">
+                              <div className="font-semibold">{ev.predikat}</div>
+                              {ev.gradePenilaian && <div className="text-[9.5px] text-slate-500">Grade: {ev.gradePenilaian}</div>}
+                            </td>
+                            <td className="p-1.5">{ev.statusPenilaian || '-'}</td>
+                            <td className="p-1.5">
+                              <div>{ev.pejabatPenilai || '-'}</div>
+                              {ev.atasanPenilai && <div className="text-[9.5px] text-slate-500">Atasan: {ev.atasanPenilai}</div>}
+                              {ev.catatan && <div className="text-[9.5px] text-slate-500 italic">{ev.catatan}</div>}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                 </section>
               )}
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -202,17 +202,51 @@ export const useSocialMediaHub = (
     };
   }, [enabled, mode]);
 
-  // Fetch non-blocking cached public feed from backend proxy (e.g. YouTube official RSS / API cache)
+  const publicSourceAccountsRef = useRef<SocialMediaAccount[]>(DEFAULT_SOCIAL_ACCOUNTS);
+  useEffect(() => {
+    publicSourceAccountsRef.current =
+      firestoreAccounts.length > 0 ? firestoreAccounts : DEFAULT_SOCIAL_ACCOUNTS;
+  }, [firestoreAccounts]);
+
+  // Fetch non-blocking cached public feed from backend proxy (YouTube RSS + any configured APIs)
   const refreshPublicFeedCache = useCallback(
     async (youtubeAccount?: SocialMediaAccount | null) => {
       try {
+        const sourceAccounts = publicSourceAccountsRef.current;
+        const activeAuto = sourceAccounts.filter(
+          (a) => a.isActive && a.showOnLanding && a.contentMode !== 'manual_curated'
+        );
+        const byId = new Map<string, SocialMediaAccount>(
+          activeAuto.map((a) => [a.accountId, a] as const)
+        );
+        const ytAcc = youtubeAccount || byId.get('youtube');
+        const igAcc = byId.get('instagram');
+        const fbAcc = byId.get('facebook');
+        const xAcc = byId.get('x');
+
         const params = new URLSearchParams();
-        if (youtubeAccount?.platformId && /^UC[a-zA-Z0-9_-]{18,30}$/.test(youtubeAccount.platformId.trim())) {
-          params.set('youtubeChannelId', youtubeAccount.platformId.trim());
+        if (activeAuto.length > 0) {
+          params.set('platforms', activeAuto.map((a) => a.accountId).join(','));
         }
-        if (youtubeAccount?.accountName) {
-          params.set('youtubeHandle', youtubeAccount.accountName.trim());
+        if (ytAcc?.platformId?.trim()) {
+          params.set('youtubeChannelId', ytAcc.platformId.trim());
         }
+        if (ytAcc?.accountName?.trim()) {
+          params.set('youtubeHandle', ytAcc.accountName.trim());
+        }
+        if (igAcc?.platformId?.trim()) {
+          params.set('igId', igAcc.platformId.trim());
+        }
+        if (fbAcc?.platformId?.trim()) {
+          params.set('fbId', fbAcc.platformId.trim());
+        }
+        if (xAcc?.platformId?.trim() || xAcc?.accountName?.trim()) {
+          params.set('xHandle', (xAcc.platformId || xAcc.accountName || '').trim());
+        }
+        if (youtubeAccount) {
+          params.set('force', '1');
+        }
+
         const qs = params.toString();
         const res = await fetch(`/api/social-media/public-feed${qs ? `?${qs}` : ''}`);
         if (!res.ok) return;
@@ -234,9 +268,10 @@ export const useSocialMediaHub = (
           }
           if (Array.isArray(entry?.posts)) {
             for (const p of entry.posts) {
-              if (!p?.postId || !p?.postUrl || !isSafeExternalUrl(p.postUrl)) continue;
+              const resolvedPostId = sanitizeDocId(p?.postId || p?.externalPostId || '');
+              if (!resolvedPostId || !p?.postUrl || !isSafeExternalUrl(p.postUrl)) continue;
               mergedPosts.push({
-                postId: p.postId,
+                postId: resolvedPostId,
                 accountId: accId,
                 platform: p.platform,
                 mediaType: p.mediaType || 'video',
@@ -249,7 +284,7 @@ export const useSocialMediaHub = (
                 durationLabel: p.durationLabel || null,
                 publishedAt: p.publishedAt || new Date().toISOString(),
                 sourceType: 'live',
-                externalPostId: p.externalPostId || p.postId,
+                externalPostId: p.externalPostId || resolvedPostId,
                 likesCount: typeof p.likesCount === 'number' ? p.likesCount : null,
                 viewsCount: typeof p.viewsCount === 'number' ? p.viewsCount : null,
                 commentsCount: typeof p.commentsCount === 'number' ? p.commentsCount : null,
@@ -271,12 +306,11 @@ export const useSocialMediaHub = (
 
   useEffect(() => {
     if (!enabled || mode !== 'public' || accountsLoading) return;
-    const ytAcc =
-      firestoreAccounts.find((a) => a.accountId === 'youtube' || a.platform === 'YouTube') ||
-      DEFAULT_SOCIAL_ACCOUNTS.find((a) => a.accountId === 'youtube');
-    if (ytAcc && ytAcc.contentMode !== 'manual_curated') {
-      void refreshPublicFeedCache(ytAcc);
-    }
+    void refreshPublicFeedCache();
+    const timer = setInterval(() => {
+      void refreshPublicFeedCache();
+    }, 15 * 60 * 1000);
+    return () => clearInterval(timer);
   }, [enabled, mode, accountsLoading, firestoreAccounts, refreshPublicFeedCache]);
 
   const fetchEnvStatus = useCallback(async () => {
@@ -665,6 +699,7 @@ export const useSocialMediaHub = (
               platform: acc.platform,
               platformId: acc.platformId || '',
               accountName: acc.accountName,
+              accountUrl: acc.accountUrl,
               maxPosts: acc.maxPosts || 6,
             })),
           }),
@@ -677,9 +712,13 @@ export const useSocialMediaHub = (
 
         const results: Record<string, any> = payload?.results || {};
         const existingAccountIds = new Set<string>(firestoreAccounts.map((a) => a.accountId));
-        const existingPostsMap = new Map<string, SocialMediaPost>(
-          firestorePosts.map((p) => [p.postId, p])
-        );
+        const existingPostsMap = new Map<string, SocialMediaPost>();
+        firestorePosts.forEach((p) => {
+          existingPostsMap.set(p.postId, p);
+          if (p.externalPostId) {
+            existingPostsMap.set(p.externalPostId, p);
+          }
+        });
         let postUpserts = 0;
         const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -770,10 +809,19 @@ export const useSocialMediaHub = (
 
           if (syncSuccess && Array.isArray(r.posts) && r.posts.length > 0) {
             const batch = writeBatch(db);
-            for (const rawPost of r.posts) {
-              const postId = sanitizeDocId(rawPost.postId || `${acc.accountId}_${Date.now()}`);
+            for (let idx = 0; idx < r.posts.length; idx++) {
+              const rawPost = r.posts[idx];
+              const existingMatch =
+                existingPostsMap.get(rawPost.postId || '') ||
+                existingPostsMap.get(rawPost.externalPostId || '');
+              const postId = sanitizeDocId(
+                existingMatch?.postId ||
+                  rawPost.postId ||
+                  rawPost.externalPostId ||
+                  `${acc.accountId}_${Date.now()}_${idx}`
+              );
               if (!postId || !isSafeExternalUrl(rawPost.postUrl)) continue;
-              const existingPost = existingPostsMap.get(postId);
+              const existingPost = existingMatch || existingPostsMap.get(postId);
               const postRef = doc(db, 'social_media_posts', postId);
               const postPayload: Record<string, any> = {
                 postId,
@@ -820,7 +868,7 @@ export const useSocialMediaHub = (
           }
         }
 
-        await logActivity({
+        void logActivity({
           action: 'UPDATE',
           entityType: 'social_media',
           entityId: 'sync_feed',

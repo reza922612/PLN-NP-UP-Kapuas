@@ -776,6 +776,7 @@ async function startServer() {
       const viewsRaw = (block.match(/<media:statistics[^>]*views="(\d+)"/) || [])[1];
       if (!videoId || !title) continue;
       entries.push({
+        postId: `yt_${videoId}`,
         externalPostId: `yt_${videoId}`,
         platform: "YouTube",
         mediaType: "video",
@@ -791,6 +792,60 @@ async function startServer() {
       });
     }
     return entries;
+  }
+
+  async function resolveYouTubeChannelId(
+    platformId?: string,
+    accountName?: string,
+    accountUrl?: string
+  ): Promise<string | null> {
+    const candidates = [platformId, accountUrl, accountName]
+      .map((s) => String(s || "").trim())
+      .filter(Boolean);
+
+    for (const cand of candidates) {
+      if (/^UC[a-zA-Z0-9_-]{18,30}$/.test(cand)) return cand;
+      const urlMatch = cand.match(/youtube\.com\/channel\/(UC[a-zA-Z0-9_-]{18,30})/i);
+      if (urlMatch?.[1]) return urlMatch[1];
+    }
+
+    let handle = "";
+    for (const cand of candidates) {
+      if (/^@[a-zA-Z0-9_.-]{2,64}$/.test(cand)) {
+        handle = cand;
+        break;
+      }
+      const handleMatch = cand.match(/youtube\.com\/(@[a-zA-Z0-9_.-]{2,64})/i);
+      if (handleMatch?.[1]) {
+        handle = handleMatch[1];
+        break;
+      }
+    }
+
+    if (!handle) return null;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const resp = await fetch(`https://www.youtube.com/${encodeURIComponent(handle)}`, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (compatible; SIMAPBot/1.0)",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
+      if (!resp.ok) return null;
+      const html = await resp.text();
+      const chMatch =
+        html.match(/channel_id=(UC[a-zA-Z0-9_-]{18,30})/) ||
+        html.match(/"channelId"\s*:\s*"(UC[a-zA-Z0-9_-]{18,30})"/) ||
+        html.match(/https:\/\/www\.youtube\.com\/channel\/(UC[a-zA-Z0-9_-]{18,30})/);
+      return chMatch?.[1] || null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function fetchJsonWithTimeout(url: string, init: RequestInit = {}, timeoutMs = 4500) {
@@ -816,6 +871,7 @@ async function startServer() {
     platform: string;
     platformId?: string;
     accountName?: string;
+    accountUrl?: string;
     maxPosts?: number;
   }) {
     const maxPosts = Math.min(20, Math.max(1, Number(account.maxPosts) || 6));
@@ -879,6 +935,7 @@ async function startServer() {
             if (!vid || !sn) continue;
             const detail = detailMap[vid];
             posts.push({
+              postId: `yt_${vid}`,
               externalPostId: `yt_${vid}`,
               platform: "YouTube",
               mediaType: "video",
@@ -914,8 +971,13 @@ async function startServer() {
         };
       }
 
-      if (/^UC[a-zA-Z0-9_-]{18,30}$/.test(platformId)) {
-        const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(platformId)}`;
+      const resolvedChannelId = await resolveYouTubeChannelId(
+        platformId,
+        account.accountName,
+        account.accountUrl
+      );
+      if (resolvedChannelId) {
+        const rssUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(resolvedChannelId)}`;
         const rssRes = await fetchJsonWithTimeout(rssUrl);
         if (rssRes.ok && typeof rssRes.data === "string") {
           const posts = parseYouTubeAtomFeed(rssRes.data, maxPosts);
@@ -977,6 +1039,7 @@ async function startServer() {
           IMAGE: "image",
         };
         return {
+          postId: `ig_${m.id}`,
           externalPostId: `ig_${m.id}`,
           platform: "Instagram",
           mediaType: typeMap[m.media_type] || "image",
@@ -1036,6 +1099,7 @@ async function startServer() {
       const posts = (postsRes.data?.data || []).map((p: any) => {
         const msg = String(p.message || "Publikasi Facebook PLN Nusantara Power");
         return {
+          postId: `fb_${p.id}`,
           externalPostId: `fb_${p.id}`,
           platform: "Facebook",
           mediaType: p.full_picture ? "image" : "text",
@@ -1106,6 +1170,7 @@ async function startServer() {
         const firstKey = t.attachments?.media_keys?.[0];
         const m = firstKey ? mediaMap[firstKey] : null;
         return {
+          postId: `x_${t.id}`,
           externalPostId: `x_${t.id}`,
           platform: "X",
           mediaType: m?.type === "video" ? "video" : m ? "image" : "text",
@@ -1168,6 +1233,7 @@ async function startServer() {
         };
       }
       const posts = (vidRes.data?.data?.videos || []).map((v: any) => ({
+        postId: `tt_${v.id}`,
         externalPostId: `tt_${v.id}`,
         platform: "TikTok",
         mediaType: "reel",
@@ -1333,6 +1399,7 @@ async function startServer() {
         platform,
         platformId: clampField(acc?.platformId, 128),
         accountName: clampField(acc?.accountName, 128),
+        accountUrl: clampField(acc?.accountUrl, 256),
         maxPosts: Number(acc?.maxPosts) || 6,
       });
       results[accountId] = { ...syncRes, fetchedAt: new Date().toISOString() };
@@ -1354,34 +1421,90 @@ async function startServer() {
   });
 
   app.get("/api/social-media/public-feed", async (req, res) => {
-    const ttlMs = 15 * 60 * 1000;
+    const ttlMs = req.query?.force === "1" ? 60 * 1000 : 15 * 60 * 1000;
     const ytChannel = clampField(req.query?.youtubeChannelId, 64);
     const ytHandle = clampField(req.query?.youtubeHandle, 64);
+    const igId = clampField(req.query?.igId, 64);
+    const fbId = clampField(req.query?.fbId, 64);
+    const xHandle = clampField(req.query?.xHandle, 64);
+    const platformsParam = clampField(req.query?.platforms, 128);
+    const enabledSet = platformsParam
+      ? new Set(platformsParam.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))
+      : null;
+    const isEnabled = (id: string) => !enabledSet || enabledSet.has(id);
 
-    if (
-      Date.now() - SOCIAL_PUBLIC_CACHE.updatedAtMs > ttlMs &&
-      ((process.env.YOUTUBE_API_KEY || "").trim() || /^UC[a-zA-Z0-9_-]{18,30}$/.test(ytChannel))
-    ) {
-      try {
-        const ytRes = await syncSinglePlatform({
+    if (Date.now() - SOCIAL_PUBLIC_CACHE.updatedAtMs > ttlMs) {
+      const envStatus = resolveSocialEnvStatus();
+      const targets: Array<{
+        accountId: string;
+        platform: string;
+        platformId?: string;
+        accountName?: string;
+        maxPosts?: number;
+      }> = [];
+
+      if (isEnabled("youtube")) {
+        targets.push({
           accountId: "youtube",
           platform: "YouTube",
           platformId: ytChannel || ytHandle || "@PLNNusantaraPower",
           accountName: ytHandle || "@PLNNusantaraPower",
           maxPosts: 6,
         });
-        if (ytRes.status === "success") {
-          SOCIAL_PUBLIC_CACHE.byPlatform.youtube = {
-            posts: ytRes.posts,
-            analytics: ytRes.analytics,
-            source: "live",
-            fetchedAt: new Date().toISOString(),
-          };
-          SOCIAL_PUBLIC_CACHE.updatedAtMs = Date.now();
-        }
-      } catch {
-        // graceful fallback to cache
       }
+      if (isEnabled("instagram") && envStatus.instagramApiConfigured && /^\d{5,30}$/.test(igId)) {
+        targets.push({
+          accountId: "instagram",
+          platform: "Instagram",
+          platformId: igId,
+          maxPosts: 6,
+        });
+      }
+      if (isEnabled("facebook") && envStatus.facebookApiConfigured && /^[a-zA-Z0-9_.-]{3,64}$/.test(fbId)) {
+        targets.push({
+          accountId: "facebook",
+          platform: "Facebook",
+          platformId: fbId,
+          maxPosts: 6,
+        });
+      }
+      if (isEnabled("x") && envStatus.xApiConfigured && xHandle) {
+        targets.push({
+          accountId: "x",
+          platform: "X",
+          platformId: xHandle,
+          accountName: xHandle,
+          maxPosts: 6,
+        });
+      }
+      if (isEnabled("tiktok") && envStatus.tiktokApiConfigured) {
+        targets.push({
+          accountId: "tiktok",
+          platform: "TikTok",
+          maxPosts: 6,
+        });
+      }
+
+      const settled = await Promise.allSettled(
+        targets.map(async (target) => ({
+          target,
+          res: await syncSinglePlatform(target),
+        }))
+      );
+
+      const fetchedAt = new Date().toISOString();
+      for (const item of settled) {
+        if (item.status === "fulfilled" && item.value.res.status === "success") {
+          const { target, res: syncRes } = item.value;
+          SOCIAL_PUBLIC_CACHE.byPlatform[target.accountId] = {
+            posts: syncRes.posts,
+            analytics: syncRes.analytics,
+            source: "live",
+            fetchedAt,
+          };
+        }
+      }
+      SOCIAL_PUBLIC_CACHE.updatedAtMs = Date.now();
     }
 
     res.json({
