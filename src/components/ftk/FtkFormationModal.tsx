@@ -7,7 +7,7 @@ import {
   SppdUnitWork,
 } from '../../types';
 import { FTK_UNITS } from '../../data/ftkConstants';
-import { isEmployeeActiveInOrg, resolveEmployeeUnit } from '../../data/orgUnits';
+import { isEmployeeActiveInOrg, resolveEmployeeBidang, resolveEmployeeUnit } from '../../data/orgUnits';
 import { computeGapAndStatus, normalizeFtkText } from '../../lib/ftkEngine';
 import { cn } from '../../lib/utils';
 
@@ -58,6 +58,81 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
   const [keterangan, setKeterangan] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [customJabatanMode, setCustomJabatanMode] = useState(false);
+
+  const jabatanOptions = useMemo(() => {
+    interface JabatanEntry {
+      value: string;
+      unitCount: number;
+      totalActiveCount: number;
+      sampleBidang?: string;
+      sampleGrade?: string;
+    }
+
+    const byNorm = new Map<string, JabatanEntry>();
+
+    employees.forEach((emp) => {
+      const raw = (emp.jabatanLengkap || '').trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      const active = isEmployeeActiveInOrg(emp);
+      const inSelectedUnit = resolveEmployeeUnit(emp) === unitKerja;
+
+      const existing = byNorm.get(key);
+      if (!existing) {
+        const resolvedBidang = resolveEmployeeBidang(emp);
+        byNorm.set(key, {
+          value: raw,
+          unitCount: active && inSelectedUnit ? 1 : 0,
+          totalActiveCount: active ? 1 : 0,
+          sampleBidang: resolvedBidang !== 'Penempatan Umum' ? resolvedBidang : undefined,
+          sampleGrade: emp.positionGrade?.trim() || undefined,
+        });
+      } else {
+        if (active) existing.totalActiveCount += 1;
+        if (active && inSelectedUnit) existing.unitCount += 1;
+        if (!existing.sampleBidang && inSelectedUnit) {
+          const resolvedBidang = resolveEmployeeBidang(emp);
+          if (resolvedBidang !== 'Penempatan Umum') existing.sampleBidang = resolvedBidang;
+        }
+        if (!existing.sampleGrade && emp.positionGrade?.trim()) {
+          existing.sampleGrade = emp.positionGrade.trim();
+        }
+      }
+    });
+
+    const allEmployeeEntries = Array.from(byNorm.values());
+    const currentUnitEntries = allEmployeeEntries
+      .filter((e) => e.unitCount > 0)
+      .sort((a, b) => a.value.localeCompare(b.value, 'id'));
+    const otherEmployeeEntries = allEmployeeEntries
+      .filter((e) => e.unitCount === 0)
+      .sort((a, b) => a.value.localeCompare(b.value, 'id'));
+
+    const employeeValueNorms = new Set(allEmployeeEntries.map((e) => e.value.toLowerCase()));
+    const templateEntries = Array.from(
+      new Set<string>(
+        (masterConfig.jabatanTemplates || [])
+          .map((t) => String(t || '').trim())
+          .filter((t) => Boolean(t) && !employeeValueNorms.has(t.toLowerCase()))
+      )
+    ).sort((a, b) => a.localeCompare(b, 'id'));
+
+    const allSelectableValues = new Set<string>([
+      ...currentUnitEntries.map((e) => e.value),
+      ...otherEmployeeEntries.map((e) => e.value),
+      ...templateEntries,
+    ]);
+
+    return {
+      byValue: new Map(allEmployeeEntries.map((e) => [e.value, e])),
+      currentUnitEntries,
+      otherEmployeeEntries,
+      templateEntries,
+      totalUniqueEmployeeJabatan: allEmployeeEntries.length,
+      allSelectableValues,
+    };
+  }, [employees, unitKerja, masterConfig.jabatanTemplates]);
 
   useEffect(() => {
     if (!open) return;
@@ -68,6 +143,12 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       setBidang(editing.bidang);
       setSubBidang(editing.subBidang === '-' ? '' : editing.subBidang || '');
       setNamaJabatan(editing.namaJabatan);
+      setCustomJabatanMode(
+        Boolean(
+          editing.namaJabatan &&
+            !jabatanOptions.allSelectableValues.has(editing.namaJabatan)
+        )
+      );
       setJenjangJabatan(editing.jenjangJabatan);
       setPositionGrade(editing.positionGrade || '-');
       setFtkIdeal(editing.ftkIdeal ?? 0);
@@ -76,6 +157,7 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       setManualAdjustmentNote(editing.manualAdjustmentNote || '');
       setKeterangan(editing.keterangan || '');
     } else {
+      const initialJabatan = prefill?.namaJabatan || '';
       setNomorUrut(prefill?.nomorUrut || nextNomorUrut);
       setUnitKerja(prefill?.unitKerja || defaultUnit);
       setBidang(
@@ -85,7 +167,10 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
           'Bidang Operasi'
       );
       setSubBidang(prefill?.subBidang && prefill.subBidang !== '-' ? prefill.subBidang : '');
-      setNamaJabatan(prefill?.namaJabatan || '');
+      setNamaJabatan(initialJabatan);
+      setCustomJabatanMode(
+        Boolean(initialJabatan && !jabatanOptions.allSelectableValues.has(initialJabatan))
+      );
       setJenjangJabatan(
         prefill?.jenjangJabatan || masterConfig.jenjangOptions[0] || 'Pelaksana / Operator'
       );
@@ -96,7 +181,28 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       setManualAdjustmentNote('');
       setKeterangan(prefill?.keterangan || '');
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing, prefill, defaultUnit, nextNomorUrut, masterConfig]);
+
+  const handleSelectJabatan = (selectedValue: string) => {
+    if (selectedValue === '__CUSTOM__') {
+      setCustomJabatanMode(true);
+      setNamaJabatan('');
+      return;
+    }
+    setCustomJabatanMode(false);
+    setNamaJabatan(selectedValue);
+
+    if (!editing) {
+      const meta = jabatanOptions.byValue.get(selectedValue);
+      if (meta?.sampleBidang) {
+        setBidang(meta.sampleBidang);
+      }
+      if (meta?.sampleGrade) {
+        setPositionGrade(meta.sampleGrade);
+      }
+    }
+  };
 
   const liveSimapMatches = useMemo(() => {
     const jNorm = normalizeFtkText(namaJabatan);
@@ -256,21 +362,80 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              Formasi Jabatan *
-            </label>
-            <input
-              list="ftk-jabatan-templates"
-              value={namaJabatan}
-              onChange={(e) => setNamaJabatan(e.target.value)}
-              placeholder="Pilih atau ketik nama jabatan sesuai standar / SIMAP"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:border-[#0072BC]"
-            />
-            <datalist id="ftk-jabatan-templates">
-              {masterConfig.jabatanTemplates.map((j) => (
-                <option key={j} value={j} />
-              ))}
-            </datalist>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Formasi Jabatan *
+              </label>
+              {customJabatanMode ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomJabatanMode(false);
+                    if (!jabatanOptions.allSelectableValues.has(namaJabatan)) {
+                      setNamaJabatan('');
+                    }
+                  }}
+                  className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                >
+                  Pilih dari Dropdown Data Pegawai
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+                  {jabatanOptions.totalUniqueEmployeeJabatan} jabatan dari Data Pegawai
+                </span>
+              )}
+            </div>
+
+            {!customJabatanMode ? (
+              <select
+                value={namaJabatan}
+                onChange={(e) => handleSelectJabatan(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:border-[#0072BC]"
+              >
+                <option value="">-- Pilih Jabatan dari Data Pegawai --</option>
+
+                {jabatanOptions.currentUnitEntries.length > 0 && (
+                  <optgroup label={`Jabatan Data Pegawai — ${unitKerja}`}>
+                    {jabatanOptions.currentUnitEntries.map((item) => (
+                      <option key={`unit-${item.value}`} value={item.value}>
+                        {item.value} ({item.unitCount} pegawai)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+
+                {jabatanOptions.otherEmployeeEntries.length > 0 && (
+                  <optgroup label="Jabatan Data Pegawai — Unit Lainnya">
+                    {jabatanOptions.otherEmployeeEntries.map((item) => (
+                      <option key={`other-${item.value}`} value={item.value}>
+                        {item.value}
+                        {item.totalActiveCount > 0 ? ` (${item.totalActiveCount} pegawai)` : ''}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+
+                {jabatanOptions.templateEntries.length > 0 && (
+                  <optgroup label="Referensi Standar FTK">
+                    {jabatanOptions.templateEntries.map((tmpl) => (
+                      <option key={`tmpl-${tmpl}`} value={tmpl}>
+                        {tmpl}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+
+                <option value="__CUSTOM__">+ Ketik Manual Jabatan Baru...</option>
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={namaJabatan}
+                onChange={(e) => setNamaJabatan(e.target.value)}
+                placeholder="Ketik nama jabatan baru sesuai standar / SIMAP"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:border-[#0072BC]"
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
