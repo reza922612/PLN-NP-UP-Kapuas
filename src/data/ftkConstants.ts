@@ -36,9 +36,12 @@ export const FTK_DEFAULT_BIDANG_OPTIONS: string[] = [
 ];
 
 export const FTK_DEFAULT_JENJANG_OPTIONS: string[] = [
+  'Manajemen Dasar',
+  'Generalis 3',
+  'Generalis 2',
+  'Generalis 1',
   'Manajemen Atas',
   'Manajemen Menengah',
-  'Manajemen Dasar',
   'Supervisori Atas',
   'Supervisori Dasar',
   'Fungsional Ahli',
