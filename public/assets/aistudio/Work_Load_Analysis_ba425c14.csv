@@ -1,0 +1,157 @@
+﻿ SHEET: REKAP AKTIVITAS 
+PT PLN Nusantara Power,,,,,,,,,,
+UP Kapuas,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,
+WORK LOAD ANALYSIS ................................,,,,,,,,,,
+sumber:,,,,,,,,,,
+Uraian Jabatan dari Job Desk UP Kapuas,,,,,,,,,,
+Target Kinerja ......................,,,,,,,,,,
+,,,SPVA,SPV D,F6,,,,,
+No,,AKTIVITAS,MUL,TEAM LEADER ,STAFF PEMELIHARAAN,HASIL KERJA,FREKUENSI /TAHUN,WAKTU (MENIT PER SATUAN TUGAS),JUMLAH PERSONIL YG DIBUTUHKAN,WORKHOUR (MENIT)
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H13*I13*J13
+,,,,,,,,,,=H14*I14*J14
+,,,,,,,,,,=H15*I15*J15
+,,,,,,,,,,=H16*I16*J16
+,,,,,,,,,,=H17*I17*J17
+,,,,,,,,,,=H18*I18*J18
+,,,,,,,,,,=H19*I19*J19
+,,,,,,,,,,=H20*I20*J20
+,,,,,,,,,,=H21*I21*J21
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H24*I24*J24
+,,,,,,,,,,=H25*I25*J25
+,,,,,,,,,,=H26*I26*J26
+,,,,,,,,,,=H27*I27*J27
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H30*I30*J30
+,,,,,,,,,,=H31*I31*J31
+,,,,,,,,,,=H32*I32*J32
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H35*I35*J35
+,,,,,,,,,,=H36*I36*J36
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H39*I39*J39
+,,,,,,,,,,=H40*I40*J40
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H45*I45*J45
+,,,,,,,,,,=H46*I46*J46
+,,,,,,,,,,=H47*I47*J47
+,,,,,,,,,,=H48*I48*J48
+,,,,,,,,,,=H49*I49*J49
+,,,,,,,,,,=H50*I50*J50
+,,,,,,,,,,=H51*I51*J51
+,,,,,,,,,,=H52*I52*J52
+,,,,,,,,,,=H53*I53*J53
+,,,,,,,,,,=H54*I54*J54
+,,,,,,,,,,=H55*I55*J55
+,,,,,,,,,,=H56*I56*J56
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H59*I59*J59
+,,,,,,,,,,=H60*I60*J60
+,,,,,,,,,,=H61*I61*J61
+,,,,,,,,,,=H62*I62*J62
+,,,,,,,,,,=H63*I63*J63
+,,,,,,,,,,=H64*I64*J64
+,,,,,,,,,,=H65*I65*J65
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H68*I68*J68
+,,,,,,,,,,=H69*I69*J69
+,,,,,,,,,,=H70*I70*J70
+,,,,,,,,,,=H71*I71*J71
+,,,,,,,,,,=H72*I72*J72
+,,,,,,,,,,=H73*I73*J73
+,,,,,,,,,,=H74*I74*J74
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,=H77*I77*J77
+,,,,,,,,,,=H78*I78*J78
+,,,,,,,,,,=H79*I79*J79
+,,,,,,,,,,=H80*I80*J80
+,,,,,,,,,,=H81*I81*J81
+,,,,,,,,,,=H82*I82*J82
+,,,,,,,,,,=H83*I83*J83
+,,,,,,,,,,=H84*I84*J84
+,,,,,,,,,,=H85*I85*J85
+,,,,,,,,,,=H86*I86*J86
+,,,,,,,,,,=H87*I87*J87
+,,,,,,,,,,=H88*I88*J88
+,,,,,,,,,,=H89*I89*J89
+,,,,,,,,,,=H90*I90*J90
+,,,,,,,,,,=H91*I91*J91
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,
+,,,,,,,,,,
+,,,=SUM(D12:D95),=SUM(E12:E95),=SUM(F12:F95),=SUM(G12:G95),=SUM(H12:H95),=SUM(I12:I95),=SUM(J12:J95),=SUM(K12:K95)
+,,TOTAL RIL HARI KERJA EFEKTIF ,,=SUM(E96:E96),=SUM(F96:F96),,=SUM(H96:H96),=SUM(I12:I95),,=SUM(K96:K96)
+,,,,,,,,,,
+,,,,,,,,,,
+,Keterangan :,,,,,,,,,
+,,,,,,,,,,
+,1,Jumlah jam efektif per hari adalah 6 Jam,,,,,,,,
+,2,Hari kerja dalam 1 tahun adalah : hari dlm 1 thn - jumlah HBN-hak cuti,,,,,,,,
+,3,Hak cuti yang diperhitungkan adalah hak cuti tahunan dan cuti besar.,,,,,,,,
+,4,"Hak cuti tahunan adalah 12 hari, cuti besar adalah 78/6=13 hari",,,,,,,,
+,5,Hari Besar Nasional (HBN) adalah 14 hari (asumsi jatuh pada hari kerja),,,,,,,,
+,6,"Dinas luar adalah terhitung pelatihan asumsi SPPD Lat  10 HOT/tahun, SPPD Dinas 12 hari/tahun",,,,,,,,
+
+ SHEET: SIMULASI 
+,,,,,,,,,
+,,,,,,,,,
+,,,,,,,,,
+,WAKTU KERJA EFEKTIF DI SEKSI PEMELIHARAAN (PLTD SUKAHARJA),,,,,,,,
+,,,,,,,,,
+,NO,KET,1 TH (HARI) / ORANG,MENIT,KETERANGAN,,,,
+,1,Jumlah hari kerja (per orang)/tahun,,=D7*60*8,,Keterangan:,,,
+,=B7+1,Jumlah hak cuti (per orang)/tahun,,=D8*60*8,,1 tahun ,=,52 minggu,
+,=B8+1,Jumlah hak cuti Besar (per orang)/tahun,,=D9*60*8,,,=,365 hari,
+,=B9+1,Jumlah Hari Libur Nasional (HBN) /tahun (2026),,=D10*60*8,,1 bulan,=,22 hari,20 hari efektif
+,=B10+1,estimasi dinas luar (SPPD) (per orang)/tahun,,=D11*60*8,,1 hari,=,8 jam,7 jam efektif
+,=B11+1,Upacara Nasional,,=D12*60*8,,,,,
+,=B12+1,Senam Hari Jumat,,=D13*60*8,,Raker,=,2 kali ,
+,=B13+1,Allowance pribadi (Keperluan pribadi),,=D14*60*8,,Evaluasi kinerja,=,4 kali,
+,=B14+1,Total hari kerja efektif (per orang)/tahun,,=D15*60*7,,Rakor,=,12 kali,
+,=B15+1,Total hari kerja normal (per orang)/tahun,,=D16*60*8,,Capacity building,=,1 kali,
+,=B16+1,Prosentasi waktu kerja efektif (per orang)/tahun ,=D15/D7,=E15/E7,,Diklat ,=,2 Kali,
+,,,,,,Sertifikasi,=,1 Kali,
+,NO,KET,1 TH,,,,,,
+,1,Jumlah Man Hour Riil yang dibutuhkan Per tahun dari Rekap ,='REKAP AKTIVITAS'!K97,MENIT,,,,,
+,=B20+1,Waktu kerja riil (per orang)/ tahun,=D20/D25,MENIT,,,,,
+,=B21+1,Waktu kerja efektif (per orang)/ tahun,=E15,MENIT,,,,,
+,=B22+1,Prosentase waktu kerja ril /waktu kerja (per orang)/tahun,=D21/E7*100,%,Ideal,,,,
+,5,Prosentase waktu kerja ril /waktu kerja efektif (per orang)/tahun,=D21/D22*100,%,Actual,,,,
+,6,Jumlah Personil (orang),0,ORANG,,,,,
+,7,Kebutuhan jumlah personel,"=ROUNDUP(D20/D22,0)",ORANG,,,,,
+,8,KELEBIHAN/KEKURANGAN TENAGA KERJA,=D25-D26,ORANG,,,,,
+,=B27+1,Butuh helper per hari,0,ORANG,,,,,
+,,,,,,,,,
+,ket:,,,,,,,,
+
+ SHEET: Analisa Resiko 
+Resiko SEKSI PEMELIHARAAN (PLTD SUKAHARJA),,,,
+,,,,
+NO,RESIKO,DAMPAK,MITIGASI,
+1,Proses pengiriman dokumen lambat,"keterlambatan pelaporan, operasional pembangkit terhambat",Menambah pegawai,
+2,Realisasi dari rencana kerja tidak terpenuhi,Kinerja unit menurun,"Menambah Pegawai, Mengurangi beban kerja dengan membebankan pekerjaan ke pegawai yang lain",
+3,Mengalami Kelelahan/stres,"kurang fokus dalam bekerja sehingga meningkatkan potensi kecelakaan kerja, Kinerja Unit menurun","Meningkatkan kompetensi pegawai, Membagi tugas pekerjaan ke pegawai yang lain (jika ada)",
+4,Kualitas pekerjaan tidak memenuhi standar,"Kinerja unit menurun, kualitas layanan menurun","Menambah pegwai yang berkompeten, Memberikan pelatihan agar pegawai eksisting memiliki kompetensi",
+5,Produktivitas/kegiatan pekerjaan yang terdigitalisasi tidak berjalan,"Kinerja unit tidak tercapai, standar perusahaan tidak terpenuhi","Menambah sarana dan prasarana (komputer/intenet, tempat kerja yang nyaman), meningkatkan kompetensi pegawai",
+,,,,
+,,,,
+,,,,
+,,,,
+,,,,
+,,,,
+,,,,

@@ -94,6 +94,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
   const [applyManualEksisting, setApplyManualEksisting] = useState(false);
   const [targetScenarioId, setTargetScenarioId] = useState(selectedScenarioId);
   const [parsing, setParsing] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [parseError, setParseError] = useState('');
   const [result, setResult] = useState<FtkImportCommitResult | null>(null);
@@ -317,7 +318,31 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                 </button>
               </div>
 
-              <label className="flex flex-col items-center justify-center gap-3 p-10 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl cursor-pointer hover:border-[#0072BC] dark:hover:border-[#72C8F1] hover:bg-[#F8FBFD] dark:hover:bg-[#11223B]/40 transition-colors text-center">
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(false);
+                  const droppedFile = e.dataTransfer.files?.[0];
+                  if (droppedFile) handleFileChange(droppedFile);
+                }}
+                className={cn(
+                  'flex flex-col items-center justify-center gap-3 p-10 border-2 border-dashed rounded-2xl cursor-pointer transition-colors text-center',
+                  dragActive
+                    ? 'border-[#0072BC] bg-[#EAF6FC]/60 dark:bg-[#0072BC]/20'
+                    : 'border-slate-300 dark:border-slate-700 hover:border-[#0072BC] dark:hover:border-[#72C8F1] hover:bg-[#F8FBFD] dark:hover:bg-[#11223B]/40'
+                )}
+              >
                 {parsing ? (
                   <Loader2 size={32} className="animate-spin text-[#0072BC]" />
                 ) : (
@@ -325,7 +350,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                 )}
                 <div className="space-y-1">
                   <p className="text-sm font-bold text-[#173B65] dark:text-slate-100">
-                    {parsing ? 'Membaca workbook Excel...' : 'Pilih file FTK Ideal NEW STO (.xlsx, .xls, .csv)'}
+                    {parsing ? 'Membaca workbook Excel...' : 'Klik atau tarik file FTK Ideal NEW STO (.xlsx, .xls, .csv) ke sini'}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Mendukung file rekap NEW STO multi-unit (UPDK + ULPLTD/G) maupun file Excel daftar formasi biasa.
@@ -333,9 +358,12 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                 </div>
                 <input
                   type="file"
-                  accept=".xlsx,.xls,.csv"
+                  accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
                   className="hidden"
-                  onChange={(e) => handleFileChange(e.target.files?.[0])}
+                  onChange={(e) => {
+                    handleFileChange(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
               </label>
             </div>

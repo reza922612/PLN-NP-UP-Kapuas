@@ -122,6 +122,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
   >({});
   const [defaultUnit, setDefaultUnit] = useState<SppdUnitWork>(defaultScopeUnit);
   const [defaultBidang, setDefaultBidang] = useState('');
+  const [defaultJabatan, setDefaultJabatan] = useState('');
   const [duplicatePolicy, setDuplicatePolicy] = useState<'update' | 'skip'>('update');
   const [importMode, setImportMode] = useState<WlaExcelImportMode>(
     hasActiveStudy ? 'merge' : 'new_study'
@@ -131,6 +132,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
   const [fillDownMergedCells, setFillDownMergedCells] = useState(true);
   const [convertHoursToMinutes, setConvertHoursToMinutes] = useState(false);
   const [parsing, setParsing] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [parseError, setParseError] = useState('');
   const [result, setResult] = useState<WlaImportCommitResult | null>(null);
@@ -157,6 +159,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
     setImportMode(hasActiveStudy ? 'merge' : 'new_study');
     setDuplicatePolicy('update');
     setDefaultBidang('');
+    setDefaultJabatan('');
     setNewStudyTitle('');
     setNewStudyYear(2026);
     setFillDownMergedCells(true);
@@ -190,6 +193,12 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
       setSheetRoles(roles);
       setActivityMappings(aMap);
       setRiskMappings(rMap);
+      const detectedUnit = parsed.find((s) => s.detectedSheetUnit)?.detectedSheetUnit;
+      const detectedBidang = parsed.find((s) => s.extractedMeta?.detectedBidang)?.extractedMeta?.detectedBidang;
+      const detectedJabatan = parsed.find((s) => s.extractedMeta?.detectedJabatan)?.extractedMeta?.detectedJabatan;
+      if (detectedUnit) setDefaultUnit(detectedUnit);
+      if (detectedBidang) setDefaultBidang(detectedBidang);
+      if (detectedJabatan) setDefaultJabatan(detectedJabatan);
       setFillDownMergedCells(true);
       setConvertHoursToMinutes(parsed.some((s) => s.detectedDurationInHours));
       setStep('map');
@@ -217,6 +226,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
             existingActivities: compareExisting,
             defaultUnit,
             defaultBidang: defaultBidang || undefined,
+            defaultJabatan: defaultJabatan || undefined,
             duplicatePolicy,
             fillDownMergedCells,
             convertHoursToMinutes,
@@ -229,6 +239,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
             mapping: riskMappings[sheet.sheetName] || {},
             defaultUnit,
             defaultBidang: defaultBidang || undefined,
+            defaultJabatan: defaultJabatan || undefined,
           })
         );
       } else if (role === 'simulasi' && sheet.extractedSimulasi) {
@@ -269,6 +280,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
     existingActivities,
     defaultUnit,
     defaultBidang,
+    defaultJabatan,
     duplicatePolicy,
     importMode,
     fillDownMergedCells,
@@ -438,7 +450,31 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                 </div>
               </div>
 
-              <label className="flex flex-col items-center justify-center gap-3 p-10 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl cursor-pointer hover:border-[#0072BC] dark:hover:border-[#72C8F1] hover:bg-[#F8FBFD] dark:hover:bg-[#11223B]/40 transition-colors text-center">
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(false);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(false);
+                  const droppedFile = e.dataTransfer.files?.[0];
+                  if (droppedFile) handleFileChange(droppedFile);
+                }}
+                className={cn(
+                  'flex flex-col items-center justify-center gap-3 p-10 border-2 border-dashed rounded-2xl cursor-pointer transition-colors text-center',
+                  dragActive
+                    ? 'border-[#0072BC] bg-[#EAF6FC]/60 dark:bg-[#0072BC]/20'
+                    : 'border-slate-300 dark:border-slate-700 hover:border-[#0072BC] dark:hover:border-[#72C8F1] hover:bg-[#F8FBFD] dark:hover:bg-[#11223B]/40'
+                )}
+              >
                 {parsing ? (
                   <Loader2 size={32} className="animate-spin text-[#0072BC]" />
                 ) : (
@@ -448,7 +484,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                   <p className="text-sm font-bold text-[#173B65] dark:text-slate-100">
                     {parsing
                       ? 'Membaca workbook Excel WLA...'
-                      : 'Pilih file Work Load Analysis (.xlsx, .xls, .csv)'}
+                      : 'Klik atau tarik file Work Load Analysis (.xlsx, .xls, .csv) ke sini'}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Sistem akan mendeteksi otomatis sheet REKAP AKTIVITAS, SIMULASI, dan Analisa Resiko.
@@ -456,9 +492,12 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                 </div>
                 <input
                   type="file"
-                  accept=".xlsx,.xls,.csv"
+                  accept=".xlsx,.xls,.xlsm,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
                   className="hidden"
-                  onChange={(e) => handleFileChange(e.target.files?.[0])}
+                  onChange={(e) => {
+                    handleFileChange(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
                 />
               </label>
             </div>
@@ -614,7 +653,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
 
               {/* Opsi Penyesuaian Format File */}
               <div className="p-4 rounded-xl bg-[#F8FBFD] dark:bg-[#11223B]/60 border border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                       Unit Kerja Default (jika kolom kosong)
@@ -650,6 +689,18 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Jabatan Default (jika kolom Jabatan/Role kosong)
+                    </label>
+                    <input
+                      type="text"
+                      value={defaultJabatan}
+                      onChange={(e) => setDefaultJabatan(e.target.value)}
+                      placeholder="Contoh: Staff Pemeliharaan"
+                      className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+                    />
                   </div>
                 </div>
 
@@ -691,6 +742,30 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                               Unit Terdeteksi: {sheet.detectedSheetUnit}
                             </span>
                           )}
+                          {sheet.extractedMeta?.detectedLokasi && (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                              Lokasi: {sheet.extractedMeta.detectedLokasi}
+                            </span>
+                          )}
+                          {sheet.extractedMeta?.detectedBidang && (
+                            <span className="px-2 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/40 text-cyan-700 dark:text-cyan-300 text-[10px] font-bold">
+                              Bidang: {sheet.extractedMeta.detectedBidang}
+                            </span>
+                          )}
+                          {(sheet.extractedMeta?.mulCode ||
+                            sheet.extractedMeta?.tlCode ||
+                            sheet.extractedMeta?.staffCode) && (
+                            <span className="px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 text-[10px] font-bold">
+                              Kode Role:{' '}
+                              {[
+                                sheet.extractedMeta?.mulCode && `MUL ${sheet.extractedMeta.mulCode}`,
+                                sheet.extractedMeta?.tlCode && `TL ${sheet.extractedMeta.tlCode}`,
+                                sheet.extractedMeta?.staffCode && `Staff ${sheet.extractedMeta.staffCode}`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </span>
+                          )}
                           {sheet.hasGroupedBlankCells && (
                             <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
                               Sel Merge/Kelompok
@@ -704,6 +779,9 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                         </div>
                         <p className="text-[11px] text-slate-500">
                           {sheet.rawRows.length} baris data · Header baris #{sheet.headerRowIndex + 1}
+                          {sheet.extractedMeta?.uraianJabatan
+                            ? ` · ${sheet.extractedMeta.uraianJabatan}`
+                            : ''}
                         </p>
                       </div>
                       <select

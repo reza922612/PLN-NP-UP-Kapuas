@@ -112,6 +112,7 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
     updateStudyMetadataAndStatus,
     saveWorkTimeParams,
     saveActivity,
+    saveActivitiesBatch,
     duplicateActivity,
     deleteActivity,
     saveRiskItem,
@@ -784,6 +785,9 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
             onClose={() => setActivityModalOpen(false)}
             onSave={async (input, existing) => {
               await saveActivity(activeStudy.studyId, input, existing);
+            }}
+            onSaveBatch={async (inputs) => {
+              await saveActivitiesBatch(activeStudy.studyId, inputs);
             }}
           />
 

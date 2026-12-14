@@ -1057,6 +1057,126 @@ export const useWla = (enabled: boolean = true) => {
     }
   };
 
+  const saveActivitiesBatch = async (
+    studyId: string,
+    inputs: Array<
+      Omit<
+        WlaActivity,
+        | 'id'
+        | 'activityId'
+        | 'studyId'
+        | 'dedupeKey'
+        | 'totalWorkhourMenit'
+        | 'createdByUid'
+        | 'createdByName'
+        | 'updatedByUid'
+        | 'updatedByName'
+        | 'createdAt'
+        | 'updatedAt'
+      >
+    >
+  ): Promise<number> => {
+    if (!canManage) throw new Error('Akses ditolak.');
+    if (inputs.length === 0) return 0;
+    assertStudyEditable(studyId);
+    const actor = getActorMeta();
+    const baseNo =
+      activities
+        .filter((a) => a.studyId === studyId)
+        .reduce((m, a) => Math.max(m, a.nomorUrut || 0), 0) + 1;
+
+    try {
+      const CHUNK = 380;
+      let totalSaved = 0;
+      for (let i = 0; i < inputs.length; i += CHUNK) {
+        const batch = writeBatch(db);
+        const slice = inputs.slice(i, i + CHUNK);
+        slice.forEach((input, idx) => {
+          const activityId = genDocId('wlaact');
+          const freq = Math.max(0, Math.min(1000000, Number(input.frekuensiPerTahun) || 0));
+          const waktu = Math.max(0, Math.min(100000, Number(input.waktuMenit) || 0));
+          const personel = Math.max(0, Math.min(500, Number(input.jumlahPersonelDibutuhkan) || 0));
+          const totalWorkhourMenit = computeActivityWorkhourMinutes(freq, waktu, personel);
+          const dedupeKey = buildWlaActivityDedupeKey(
+            studyId,
+            input.unitKerja,
+            input.bidang,
+            input.namaJabatan,
+            input.namaAktivitas,
+            input.lokasiPembangkit
+          );
+          batch.set(doc(db, 'wla_activities', activityId), {
+            activityId,
+            studyId,
+            dedupeKey,
+            nomorUrut: Math.max(1, Math.min(100000, Number(input.nomorUrut) || baseNo + i + idx)),
+            unitKerja: input.unitKerja,
+            bidang: clampStr(input.bidang, 256, 'Bidang Operasi'),
+            subBidang: clampStr(input.subBidang, 256, '-'),
+            lokasiPembangkit: input.lokasiPembangkit ? clampStr(input.lokasiPembangkit, 160) : null,
+            kategoriAktivitas: input.kategoriAktivitas ? clampStr(input.kategoriAktivitas, 160) : 'Aktivitas Rutin',
+            namaJabatan: clampStr(input.namaJabatan, 256),
+            jenjangJabatan: clampStr(input.jenjangJabatan, 128, 'Generalist 2'),
+            positionGrade: clampStr(input.positionGrade, 64, '-'),
+            roleMul: input.roleMul ? clampStr(input.roleMul, 160) : null,
+            roleTeamLeader: input.roleTeamLeader ? clampStr(input.roleTeamLeader, 160) : null,
+            roleStaff: input.roleStaff ? clampStr(input.roleStaff, 160) : null,
+            uraianJabatan: clampStr(input.uraianJabatan, 1000, ''),
+            targetKinerja: clampStr(input.targetKinerja, 500, ''),
+            namaAktivitas: clampStr(input.namaAktivitas, 500),
+            frekuensiPerTahun: freq,
+            satuanPekerjaan: clampStr(input.satuanPekerjaan, 128, 'Kegiatan'),
+            waktuMenit: waktu,
+            jumlahPersonelDibutuhkan: personel,
+            hasilKerjaOutput: clampStr(input.hasilKerjaOutput, 500, ''),
+            totalWorkhourMenit,
+            keterangan: input.keterangan ? clampStr(input.keterangan, 1000) : null,
+            isActive: true,
+            createdByUid: actor.uid,
+            createdByName: actor.name,
+            updatedByUid: actor.uid,
+            updatedByName: actor.name,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          totalSaved += 1;
+        });
+
+        if (i + CHUNK >= inputs.length) {
+          const first = inputs[0];
+          appendAuditToBatch(batch, {
+            studyId,
+            action: 'CREATE',
+            entityType: 'activity',
+            entityId: studyId,
+            entityLabel: `${first.namaJabatan} (${inputs.length} aktivitas)`,
+            changeSummary: `Menambahkan ${inputs.length} aktivitas form template WLA pada ${first.namaJabatan} (${first.unitKerja}).`,
+            afterData: {
+              count: inputs.length,
+              unitKerja: first.unitKerja,
+              bidang: first.bidang,
+              namaJabatan: first.namaJabatan,
+            },
+          });
+        }
+        await batch.commit();
+      }
+
+      const first = inputs[0];
+      await logActivity({
+        action: 'CREATE',
+        entityType: 'wla',
+        entityId: studyId,
+        entityName: `${first.namaJabatan} — ${first.unitKerja}`,
+        description: `Menambahkan ${inputs.length} aktivitas WLA via form template (${first.bidang}).`,
+      });
+      return totalSaved;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, 'wla_activities');
+      return 0;
+    }
+  };
+
   const duplicateActivity = async (studyId: string, source: WlaActivity): Promise<void> => {
     const nextNo =
       activities
@@ -2018,6 +2138,7 @@ export const useWla = (enabled: boolean = true) => {
     updateStudyMetadataAndStatus,
     saveWorkTimeParams,
     saveActivity,
+    saveActivitiesBatch,
     duplicateActivity,
     deleteActivity,
     saveRiskItem,
