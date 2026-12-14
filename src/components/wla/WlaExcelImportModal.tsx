@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Upload,
@@ -24,22 +24,27 @@ import {
   WlaRiskColumnField,
   WlaSheetRole,
 } from '../../lib/wlaExcelImport';
-import { WlaImportCommitResult } from '../../hooks/useWla';
+import { WlaExcelImportMode, WlaImportCommitResult } from '../../hooks/useWla';
 import { cn } from '../../lib/utils';
 
 interface WlaExcelImportModalProps {
   open: boolean;
   studyId: string;
+  hasActiveStudy: boolean;
   studyTitle: string;
   existingActivities: WlaActivity[];
   onClose: () => void;
   onCommitImport: (params: {
     studyId: string;
     fileName: string;
+    importMode?: WlaExcelImportMode;
+    newStudyTitle?: string;
+    newStudyYear?: number;
     activityRows: ValidatedWlaActivityImportRow[];
     riskRows: ValidatedWlaRiskImportRow[];
     simulasiPatch?: ParsedWlaWorkbookSheet['extractedSimulasi'];
   }) => Promise<WlaImportCommitResult>;
+  onImportSuccess?: (studyId: string) => void;
 }
 
 const ACTIVITY_FIELD_LABELS: {
@@ -88,10 +93,12 @@ const RISK_FIELD_LABELS: {
 const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
   open,
   studyId,
+  hasActiveStudy,
   studyTitle,
   existingActivities,
   onClose,
   onCommitImport,
+  onImportSuccess,
 }) => {
   const [step, setStep] = useState<'upload' | 'map' | 'preview' | 'done'>('upload');
   const [fileName, setFileName] = useState('');
@@ -104,10 +111,23 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
     Record<string, Partial<Record<WlaRiskColumnField, number>>>
   >({});
   const [defaultUnit, setDefaultUnit] = useState<SppdUnitWork>('UP Kapuas');
+  const [importMode, setImportMode] = useState<WlaExcelImportMode>(
+    hasActiveStudy ? 'merge' : 'new_study'
+  );
+  const [newStudyTitle, setNewStudyTitle] = useState('');
+  const [newStudyYear, setNewStudyYear] = useState(2026);
+  const [fillDownMergedCells, setFillDownMergedCells] = useState(true);
+  const [convertHoursToMinutes, setConvertHoursToMinutes] = useState(false);
   const [parsing, setParsing] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [parseError, setParseError] = useState('');
   const [result, setResult] = useState<WlaImportCommitResult | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setImportMode(hasActiveStudy ? 'merge' : 'new_study');
+    }
+  }, [open, hasActiveStudy]);
 
   const resetAll = () => {
     setStep('upload');
@@ -116,6 +136,11 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
     setSheetRoles({});
     setActivityMappings({});
     setRiskMappings({});
+    setImportMode(hasActiveStudy ? 'merge' : 'new_study');
+    setNewStudyTitle('');
+    setNewStudyYear(2026);
+    setFillDownMergedCells(true);
+    setConvertHoursToMinutes(false);
     setParseError('');
     setResult(null);
   };
@@ -131,6 +156,8 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
         return;
       }
       setFileName(file.name);
+      const cleanBaseTitle = file.name.replace(/\.(xlsx|xls|csv)$/i, '').trim();
+      setNewStudyTitle((prev) => prev || cleanBaseTitle || 'Kajian WLA Impor Excel');
       setSheets(parsed);
       const roles: Record<string, WlaSheetRole> = {};
       const aMap: Record<string, Partial<Record<WlaActivityColumnField, number>>> = {};
@@ -143,6 +170,8 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
       setSheetRoles(roles);
       setActivityMappings(aMap);
       setRiskMappings(rMap);
+      setFillDownMergedCells(true);
+      setConvertHoursToMinutes(parsed.some((s) => s.detectedDurationInHours));
       setStep('map');
     } catch (err: any) {
       setParseError(err?.message || 'Gagal membaca workbook Excel.');
@@ -155,6 +184,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
     const activityRows: ValidatedWlaActivityImportRow[] = [];
     const riskRows: ValidatedWlaRiskImportRow[] = [];
     let simulasiPatch: ParsedWlaWorkbookSheet['extractedSimulasi'];
+    const compareExisting = importMode === 'merge' ? existingActivities : [];
 
     sheets.forEach((sheet) => {
       const role = sheetRoles[sheet.sheetName] || 'ignore';
@@ -163,9 +193,11 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
           ...validateWlaActivityImportRows({
             sheet,
             mapping: activityMappings[sheet.sheetName] || {},
-            studyId,
-            existingActivities,
+            studyId: importMode === 'new_study' ? '' : studyId,
+            existingActivities: compareExisting,
             defaultUnit,
+            fillDownMergedCells,
+            convertHoursToMinutes,
           })
         );
       } else if (role === 'analisa_resiko') {
@@ -201,22 +233,41 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
       totalValid: actCreateCount + actUpdateCount + riskValidCount + (hasSimulasi ? 1 : 0),
       totalErrors: actErrorCount + riskErrorCount,
     };
-  }, [sheets, sheetRoles, activityMappings, riskMappings, studyId, existingActivities, defaultUnit]);
+  }, [
+    sheets,
+    sheetRoles,
+    activityMappings,
+    riskMappings,
+    studyId,
+    existingActivities,
+    defaultUnit,
+    importMode,
+    fillDownMergedCells,
+    convertHoursToMinutes,
+  ]);
 
   if (!open) return null;
 
   const handleExecuteImport = async () => {
     setCommitting(true);
+    setParseError('');
     try {
+      const effectiveMode: WlaExcelImportMode = !hasActiveStudy ? 'new_study' : importMode;
       const res = await onCommitImport({
-        studyId,
+        studyId: effectiveMode === 'new_study' ? '' : studyId,
         fileName: fileName || 'Work Load Analysis UP dan Unit Layanan.xlsx',
+        importMode: effectiveMode,
+        newStudyTitle: newStudyTitle.trim() || undefined,
+        newStudyYear,
         activityRows: validationPreview.activityRows,
         riskRows: validationPreview.riskRows,
         simulasiPatch: validationPreview.simulasiPatch,
       });
       setResult(res);
       setStep('done');
+      if (res.studyId) {
+        onImportSuccess?.(res.studyId);
+      }
     } catch (err: any) {
       setParseError(err?.message || 'Gagal menyimpan data impor WLA.');
     } finally {
@@ -237,7 +288,7 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                 Impor Workbook Excel Work Load Analysis (WLA)
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Target Kajian: <strong>{studyTitle}</strong> · Mendukung multi-sheet (REKAP AKTIVITAS, SIMULASI, Analisa Resiko)
+                Target Kajian: <strong>{importMode === 'new_study' ? (newStudyTitle || 'Kajian Baru Otomatis') : studyTitle}</strong> · Mendukung multi-sheet &amp; penyesuaian otomatis format Excel
               </p>
             </div>
           </div>
@@ -333,26 +384,168 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
 
           {step === 'map' && (
             <div className="space-y-5">
-              <div className="p-4 rounded-xl bg-[#F8FBFD] dark:bg-[#11223B]/60 border border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-4">
+              {/* Mode Penyesuaian Kajian */}
+              <div className="p-4 rounded-xl bg-[#EAF6FC]/70 dark:bg-[#0072BC]/15 border border-[#72C8F1]/40 space-y-3">
                 <div>
-                  <p className="text-xs font-bold text-[#173B65] dark:text-slate-100">
-                    Unit Kerja Default (bila kolom Unit Kerja kosong pada sheet)
+                  <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100">
+                    Mode Penyesuaian Kajian WLA
                   </p>
-                  <p className="text-[11px] text-slate-500">
-                    Diterapkan saat mengimpor sheet yang belum mencantumkan nama unit kerja per baris.
+                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                    Pilih bagaimana data dari file Excel diterapkan ke ruang kerja Work Load Analysis.
                   </p>
                 </div>
-                <select
-                  value={defaultUnit}
-                  onChange={(e) => setDefaultUnit(e.target.value as SppdUnitWork)}
-                  className="px-3 py-2 rounded-lg bg-white dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
-                >
-                  {WLA_UNITS.map((u) => (
-                    <option key={u} value={u}>
-                      {u}
-                    </option>
-                  ))}
-                </select>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  {hasActiveStudy && (
+                    <label
+                      className={cn(
+                        'p-3 rounded-xl border cursor-pointer transition-all text-xs',
+                        importMode === 'merge'
+                          ? 'bg-white dark:bg-[#0E1A2E] border-[#0072BC] ring-1 ring-[#0072BC]'
+                          : 'bg-white/60 dark:bg-[#0E1A2E]/60 border-slate-200 dark:border-slate-700'
+                      )}
+                    >
+                      <div className="flex items-center gap-2 font-bold text-[#173B65] dark:text-slate-100">
+                        <input
+                          type="radio"
+                          name="wla-import-mode"
+                          checked={importMode === 'merge'}
+                          onChange={() => setImportMode('merge')}
+                        />
+                        Tambah &amp; Perbarui Kajian Aktif
+                      </div>
+                      <p className="text-[10.5px] text-slate-500 mt-1 pl-5">
+                        Aktivitas yang sama diperbarui, aktivitas baru ditambahkan tanpa menghapus data lain.
+                      </p>
+                    </label>
+                  )}
+
+                  {hasActiveStudy && (
+                    <label
+                      className={cn(
+                        'p-3 rounded-xl border cursor-pointer transition-all text-xs',
+                        importMode === 'replace_study'
+                          ? 'bg-white dark:bg-[#0E1A2E] border-amber-500 ring-1 ring-amber-500'
+                          : 'bg-white/60 dark:bg-[#0E1A2E]/60 border-slate-200 dark:border-slate-700'
+                      )}
+                    >
+                      <div className="flex items-center gap-2 font-bold text-[#173B65] dark:text-slate-100">
+                        <input
+                          type="radio"
+                          name="wla-import-mode"
+                          checked={importMode === 'replace_study'}
+                          onChange={() => setImportMode('replace_study')}
+                        />
+                        Sesuaikan Penuh dengan File Ini
+                      </div>
+                      <p className="text-[10.5px] text-slate-500 mt-1 pl-5">
+                        Mengganti aktivitas/risiko pada kajian aktif agar isinya persis mengikuti file Excel.
+                      </p>
+                    </label>
+                  )}
+
+                  <label
+                    className={cn(
+                      'p-3 rounded-xl border cursor-pointer transition-all text-xs',
+                      importMode === 'new_study'
+                        ? 'bg-white dark:bg-[#0E1A2E] border-emerald-600 ring-1 ring-emerald-600'
+                        : 'bg-white/60 dark:bg-[#0E1A2E]/60 border-slate-200 dark:border-slate-700'
+                    )}
+                  >
+                    <div className="flex items-center gap-2 font-bold text-[#173B65] dark:text-slate-100">
+                      <input
+                        type="radio"
+                        name="wla-import-mode"
+                        checked={importMode === 'new_study'}
+                        onChange={() => setImportMode('new_study')}
+                      />
+                      Buat Kajian WLA Baru dari File
+                    </div>
+                    <p className="text-[10.5px] text-slate-500 mt-1 pl-5">
+                      Otomatis membuat dokumen kajian Draft baru beserta parameter SIMULASI &amp; seluruh datanya.
+                    </p>
+                  </label>
+                </div>
+
+                {importMode === 'new_study' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+                    <div className="sm:col-span-3">
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Judul Kajian Baru
+                      </label>
+                      <input
+                        type="text"
+                        value={newStudyTitle}
+                        onChange={(e) => setNewStudyTitle(e.target.value)}
+                        placeholder="Contoh: Kajian WLA UP Kapuas 2026"
+                        className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Tahun Kajian
+                      </label>
+                      <input
+                        type="number"
+                        min={2024}
+                        max={2050}
+                        value={newStudyYear}
+                        onChange={(e) => setNewStudyYear(Number(e.target.value) || 2026)}
+                        className="w-full px-3 py-1.5 rounded-lg bg-white dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {importMode === 'replace_study' && (
+                  <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    Perhatian: Mode ini akan mengganti seluruh aktivitas (dan risiko bila ada sheet Analisa Resiko) pada kajian aktif sesuai isi file Excel yang diunggah.
+                  </p>
+                )}
+              </div>
+
+              {/* Opsi Penyesuaian Format File */}
+              <div className="p-4 rounded-xl bg-[#F8FBFD] dark:bg-[#11223B]/60 border border-slate-200 dark:border-slate-800 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-bold text-[#173B65] dark:text-slate-100">
+                      Unit Kerja Default &amp; Penyesuaian Struktur Excel
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Digunakan bila kolom Unit Kerja kosong atau nama sheet tidak menyebut unit tertentu.
+                    </p>
+                  </div>
+                  <select
+                    value={defaultUnit}
+                    onChange={(e) => setDefaultUnit(e.target.value as SppdUnitWork)}
+                    className="px-3 py-2 rounded-lg bg-white dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+                  >
+                    {WLA_UNITS.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-5 pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#173B65] dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={fillDownMergedCells}
+                      onChange={(e) => setFillDownMergedCells(e.target.checked)}
+                    />
+                    Pewarisan otomatis sel merge/kosong (Unit, Bidang, Jabatan, Grade)
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#173B65] dark:text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={convertHoursToMinutes}
+                      onChange={(e) => setConvertHoursToMinutes(e.target.checked)}
+                    />
+                    Konversi kolom Waktu dari Jam ke Menit (× 60)
+                  </label>
+                </div>
               </div>
 
               {sheets.map((sheet) => {
@@ -363,10 +556,27 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                     className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden"
                   >
                     <div className="px-4 py-3 bg-slate-50 dark:bg-[#11223B] flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
-                      <div>
-                        <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100">
-                          Sheet: {sheet.sheetName}
-                        </p>
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100">
+                            Sheet: {sheet.sheetName}
+                          </p>
+                          {sheet.detectedSheetUnit && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#EAF6FC] dark:bg-[#0072BC]/25 text-[#0072BC] dark:text-[#72C8F1] text-[10px] font-bold">
+                              Unit Terdeteksi: {sheet.detectedSheetUnit}
+                            </span>
+                          )}
+                          {sheet.hasGroupedBlankCells && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
+                              Sel Merge/Kelompok
+                            </span>
+                          )}
+                          {sheet.detectedDurationInHours && (
+                            <span className="px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                              Durasi dalam Jam
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-slate-500">
                           {sheet.rawRows.length} baris data · Header baris #{sheet.headerRowIndex + 1}
                         </p>
@@ -636,7 +846,10 @@ const WlaExcelImportModal: React.FC<WlaExcelImportModalProps> = ({
                   Impor Excel Work Load Analysis Selesai
                 </h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  File <strong>{fileName}</strong> telah diproses tanpa duplikasi dan tercatat pada Audit Trail WLA.
+                  File <strong>{fileName}</strong> telah diproses ke kajian WLA tanpa duplikasi dan tercatat pada Audit Trail WLA.
+                  {result.deletedActivities > 0
+                    ? ` (${result.deletedActivities} data lama disesuaikan/diganti dengan isi file terbaru.)`
+                    : ''}
                 </p>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-2xl mx-auto pt-2">

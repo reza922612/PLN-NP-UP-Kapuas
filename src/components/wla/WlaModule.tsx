@@ -229,7 +229,7 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
         icon={Gauge}
         badge={activeStudy ? `${activeStudy.tahunKajian} · ${activeStudy.versiKajian}` : 'WLA SIMAP'}
         actions={
-          canManage && activeStudy && !isLocked ? (
+          canManage && (!activeStudy || !isLocked) ? (
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -239,17 +239,19 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
                 <Upload size={14} />
                 Impor Excel WLA
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingActivity(null);
-                  setActivityModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold shadow-xs transition-colors"
-              >
-                <Plus size={14} />
-                Tambah Aktivitas
-              </button>
+              {activeStudy && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingActivity(null);
+                    setActivityModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold shadow-xs transition-colors"
+                >
+                  <Plus size={14} />
+                  Tambah Aktivitas
+                </button>
+              )}
             </div>
           ) : undefined
         }
@@ -482,6 +484,7 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
                 setRiskModalOpen(true);
               }}
               onDeleteRisk={deleteRiskItem}
+              onOpenImport={() => setImportModalOpen(true)}
             />
           )}
 
@@ -521,6 +524,11 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
             editing={editingActivity}
             defaultUnit={defaultUnitForModal}
             nextNomorUrut={nextActNo}
+            employees={employees}
+            onOpenExcelImport={() => {
+              setActivityModalOpen(false);
+              setImportModalOpen(true);
+            }}
             onClose={() => setActivityModalOpen(false)}
             onSave={async (input, existing) => {
               await saveActivity(activeStudy.studyId, input, existing);
@@ -538,16 +546,24 @@ const WlaModule: React.FC<WlaModuleProps> = ({ employees }) => {
               await saveRiskItem(activeStudy.studyId, input, existing);
             }}
           />
-
-          <WlaExcelImportModal
-            open={importModalOpen}
-            studyId={activeStudy.studyId}
-            studyTitle={`${activeStudy.title} (${activeStudy.versiKajian})`}
-            existingActivities={studyActivities}
-            onClose={() => setImportModalOpen(false)}
-            onCommitImport={executeWlaWorkbookImport}
-          />
         </>
+      )}
+
+      {canManage && (
+        <WlaExcelImportModal
+          open={importModalOpen}
+          studyId={activeStudy?.studyId || ''}
+          hasActiveStudy={Boolean(activeStudy)}
+          studyTitle={
+            activeStudy
+              ? `${activeStudy.title} (${activeStudy.versiKajian})`
+              : 'Buat Kajian WLA Baru dari File Excel'
+          }
+          existingActivities={studyActivities}
+          onClose={() => setImportModalOpen(false)}
+          onCommitImport={executeWlaWorkbookImport}
+          onImportSuccess={(newStudyId) => setSelectedStudyId(newStudyId)}
+        />
       )}
     </div>
   );

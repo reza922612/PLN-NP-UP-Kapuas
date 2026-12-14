@@ -116,16 +116,14 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
                     {seeding ? 'Memuat Kajian Standar...' : 'Muat Kajian Standar UP Kapuas'}
                   </button>
                 )}
-                {hasAnyStudy && (
-                  <button
-                    type="button"
-                    onClick={onOpenImport}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                  >
-                    <Upload size={15} />
-                    Impor Excel WLA
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={onOpenImport}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  <Upload size={15} />
+                  Impor Excel WLA
+                </button>
               </div>
             ) : undefined
           }

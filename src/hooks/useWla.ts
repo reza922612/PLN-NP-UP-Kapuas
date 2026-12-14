@@ -63,9 +63,13 @@ const genDocId = (prefix: string): string => {
   return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '_');
 };
 
+export type WlaExcelImportMode = 'merge' | 'replace_study' | 'new_study';
+
 export interface WlaImportCommitResult {
+  studyId: string;
   createdActivities: number;
   updatedActivities: number;
+  deletedActivities: number;
   createdRisks: number;
   updatedSimulasi: boolean;
   skippedErrors: number;
@@ -1182,15 +1186,39 @@ export const useWla = (enabled: boolean = true) => {
   const executeWlaWorkbookImport = async (params: {
     studyId: string;
     fileName: string;
+    importMode?: WlaExcelImportMode;
+    newStudyTitle?: string;
+    newStudyYear?: number;
     activityRows: ValidatedWlaActivityImportRow[];
     riskRows: ValidatedWlaRiskImportRow[];
     simulasiPatch?: ParsedWlaWorkbookSheet['extractedSimulasi'];
   }): Promise<WlaImportCommitResult> => {
     if (!canManage) throw new Error('Akses ditolak.');
-    assertStudyEditable(params.studyId);
 
-    const { studyId, fileName, activityRows, riskRows, simulasiPatch } = params;
+    const {
+      fileName,
+      activityRows,
+      riskRows,
+      simulasiPatch,
+    } = params;
+    const requestedMode: WlaExcelImportMode =
+      !params.studyId || params.importMode === 'new_study'
+        ? 'new_study'
+        : params.importMode || 'merge';
+
+    const targetStudyId =
+      requestedMode === 'new_study' ? genDocId('wlastudy') : params.studyId;
+
+    if (requestedMode !== 'new_study') {
+      assertStudyEditable(targetStudyId);
+    }
+
     const actor = getActorMeta();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const defaultYear =
+      params.newStudyYear && params.newStudyYear >= 2024 && params.newStudyYear <= 2050
+        ? Math.round(params.newStudyYear)
+        : Math.max(2026, new Date().getFullYear());
 
     const validActs = activityRows.filter((r) => r.action !== 'error');
     const validRisks = riskRows.filter((r) => r.action !== 'error');
@@ -1198,27 +1226,101 @@ export const useWla = (enabled: boolean = true) => {
       activityRows.filter((r) => r.action === 'error').length +
       riskRows.filter((r) => r.action === 'error').length;
 
+    const existingStudyActs = activities.filter((a) => a.studyId === targetStudyId);
     const existingActById = new Map<string, WlaActivity>();
-    activities
-      .filter((a) => a.studyId === studyId)
-      .forEach((a) => existingActById.set(a.activityId, a));
+    existingStudyActs.forEach((a) => existingActById.set(a.activityId, a));
+    const existingStudyRisks = risks.filter((r) => r.studyId === targetStudyId);
 
     let createdActivities = 0;
     let updatedActivities = 0;
+    let deletedActivities = 0;
     let createdRisks = 0;
     let updatedSimulasi = false;
 
     const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
-    if (simulasiPatch && Object.keys(simulasiPatch).length > 0) {
+    if (requestedMode === 'new_study') {
+      const nextVersionNum =
+        studies
+          .filter((s) => s.tahunKajian === defaultYear)
+          .reduce((m, s) => Math.max(m, s.versionNumber || 0), 0) + 1;
+      const versiKajian = `v${nextVersionNum}.0`;
+      const cleanTitle = clampStr(
+        params.newStudyTitle || fileName.replace(/\.(xlsx|xls|csv)$/i, ''),
+        256,
+        `Kajian WLA Impor ${defaultYear}`
+      );
+      const uniqueUnits = Array.from(new Set(validActs.map((a) => a.unitKerja)));
+      const unitScopeLabel =
+        uniqueUnits.length === 1 ? uniqueUnits[0] : 'UP Kapuas & Unit Layanan';
+
+      ops.push((batch) => {
+        batch.set(doc(db, 'wla_studies', targetStudyId), {
+          studyId: targetStudyId,
+          title: cleanTitle,
+          tahunKajian: defaultYear,
+          versiKajian,
+          versionNumber: nextVersionNum,
+          status: 'Draft',
+          picPenyusun: actor.name,
+          reviewer: null,
+          tanggalKajian: todayStr,
+          catatanPerubahan: `Dibuat dari unggahan Excel: ${clampStr(fileName, 160)}`,
+          parentStudyId: null,
+          unitScopeLabel,
+          finalizedByUid: null,
+          finalizedByName: null,
+          finalizedAt: null,
+          createdByUid: actor.uid,
+          createdByName: actor.name,
+          updatedByUid: actor.uid,
+          updatedByName: actor.name,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        const base = DEFAULT_WLA_WORKTIME_PARAMS;
+        const jam = simulasiPatch?.jamKerjaPerHari ?? base.jamKerjaPerHari;
+        batch.set(doc(db, 'wla_worktime_params', targetStudyId), {
+          paramId: targetStudyId,
+          studyId: targetStudyId,
+          tahunKajian: defaultYear,
+          hariKerjaPertahun: simulasiPatch?.hariKerjaPertahun ?? base.hariKerjaPertahun,
+          cutiTahunan: simulasiPatch?.cutiTahunan ?? base.cutiTahunan,
+          cutiBesar: simulasiPatch?.cutiBesar ?? base.cutiBesar,
+          hariLiburNasional: simulasiPatch?.hariLiburNasional ?? base.hariLiburNasional,
+          estimasiSppdDinasLuar:
+            simulasiPatch?.estimasiSppdDinasLuar ?? base.estimasiSppdDinasLuar,
+          upacaraNasional: simulasiPatch?.upacaraNasional ?? base.upacaraNasional,
+          kegiatanRutinPerusahaan:
+            simulasiPatch?.kegiatanRutinPerusahaan ?? base.kegiatanRutinPerusahaan,
+          kelonggaranPribadiPct:
+            simulasiPatch?.kelonggaranPribadiPct ?? base.kelonggaranPribadiPct,
+          jamKerjaPerHari: jam,
+          menitKerjaPerHari: simulasiPatch?.menitKerjaPerHari ?? Math.round(jam * 60),
+          metodePembulatan: simulasiPatch?.metodePembulatan ?? base.metodePembulatan,
+          catatanSimulasi: simulasiPatch
+            ? `Diimpor dari ${clampStr(fileName, 140)}`
+            : 'Parameter default otomatis saat impor Excel',
+          updatedByUid: actor.uid,
+          updatedByName: actor.name,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      if (simulasiPatch && Object.keys(simulasiPatch).length > 0) {
+        updatedSimulasi = true;
+      }
+    } else if (simulasiPatch && Object.keys(simulasiPatch).length > 0) {
       updatedSimulasi = true;
-      const existingParam = workTimeParamsList.find((p) => p.studyId === studyId);
-      const studyObj = studies.find((s) => s.studyId === studyId);
+      const existingParam = workTimeParamsList.find((p) => p.studyId === targetStudyId);
+      const studyObj = studies.find((s) => s.studyId === targetStudyId);
       const base = existingParam || DEFAULT_WLA_WORKTIME_PARAMS;
       const jam = simulasiPatch.jamKerjaPerHari ?? base.jamKerjaPerHari;
       const merged = {
-        paramId: studyId,
-        studyId,
+        paramId: targetStudyId,
+        studyId: targetStudyId,
         tahunKajian: studyObj?.tahunKajian || base.tahunKajian,
         hariKerjaPertahun: simulasiPatch.hariKerjaPertahun ?? base.hariKerjaPertahun,
         cutiTahunan: simulasiPatch.cutiTahunan ?? base.cutiTahunan,
@@ -1238,7 +1340,7 @@ export const useWla = (enabled: boolean = true) => {
         updatedByName: actor.name,
       };
       ops.push((batch) => {
-        const ref = doc(db, 'wla_worktime_params', studyId);
+        const ref = doc(db, 'wla_worktime_params', targetStudyId);
         if (existingParam) {
           batch.update(ref, {
             ...merged,
@@ -1255,24 +1357,49 @@ export const useWla = (enabled: boolean = true) => {
       });
     }
 
+    if (requestedMode === 'replace_study' && validActs.length > 0) {
+      existingStudyActs.forEach((oldAct) => {
+        deletedActivities += 1;
+        ops.push((batch) => {
+          batch.delete(doc(db, 'wla_activities', oldAct.activityId));
+        });
+      });
+    }
+
+    if (requestedMode === 'replace_study' && validRisks.length > 0) {
+      existingStudyRisks.forEach((oldRisk) => {
+        ops.push((batch) => {
+          batch.delete(doc(db, 'wla_risk_analyses', oldRisk.riskId));
+        });
+      });
+    }
+
     let nextActNo =
-      activities
-        .filter((a) => a.studyId === studyId)
-        .reduce((m, a) => Math.max(m, a.nomorUrut || 0), 0) + 1;
+      requestedMode === 'merge'
+        ? existingStudyActs.reduce((m, a) => Math.max(m, a.nomorUrut || 0), 0) + 1
+        : 1;
 
     validActs.forEach((row) => {
-      const existing = row.existingActivityId
-        ? existingActById.get(row.existingActivityId)
-        : undefined;
+      const existing =
+        requestedMode === 'merge' && row.existingActivityId
+          ? existingActById.get(row.existingActivityId)
+          : undefined;
       const activityId = existing?.activityId || genDocId('wlaact');
+      const finalDedupeKey = buildWlaActivityDedupeKey(
+        targetStudyId,
+        row.unitKerja,
+        row.bidang,
+        row.namaJabatan,
+        row.namaAktivitas
+      );
 
       if (existing) {
         updatedActivities += 1;
         ops.push((batch) => {
           batch.update(doc(db, 'wla_activities', activityId), {
             activityId,
-            studyId,
-            dedupeKey: row.dedupeKey,
+            studyId: targetStudyId,
+            dedupeKey: finalDedupeKey,
             nomorUrut: existing.nomorUrut,
             unitKerja: row.unitKerja,
             bidang: clampStr(row.bidang, 256, existing.bidang),
@@ -1305,14 +1432,14 @@ export const useWla = (enabled: boolean = true) => {
         ops.push((batch) => {
           batch.set(doc(db, 'wla_activities', activityId), {
             activityId,
-            studyId,
-            dedupeKey: row.dedupeKey,
+            studyId: targetStudyId,
+            dedupeKey: finalDedupeKey,
             nomorUrut: no,
             unitKerja: row.unitKerja,
             bidang: clampStr(row.bidang, 256, 'Bidang Operasi'),
             subBidang: clampStr(row.subBidang, 256, '-'),
             namaJabatan: clampStr(row.namaJabatan, 256),
-            jenjangJabatan: clampStr(row.jenjangJabatan, 128, 'Pelaksana / Operator'),
+            jenjangJabatan: clampStr(row.jenjangJabatan, 128, 'Generalist 2'),
             positionGrade: clampStr(row.positionGrade, 64, '-'),
             uraianJabatan: clampStr(row.uraianJabatan, 1000, ''),
             targetKinerja: clampStr(row.targetKinerja, 500, ''),
@@ -1337,9 +1464,9 @@ export const useWla = (enabled: boolean = true) => {
     });
 
     let nextRiskNo =
-      risks
-        .filter((r) => r.studyId === studyId)
-        .reduce((m, r) => Math.max(m, r.nomorUrut || 0), 0) + 1;
+      requestedMode === 'merge'
+        ? existingStudyRisks.reduce((m, r) => Math.max(m, r.nomorUrut || 0), 0) + 1
+        : 1;
 
     validRisks.forEach((rk) => {
       createdRisks += 1;
@@ -1349,7 +1476,7 @@ export const useWla = (enabled: boolean = true) => {
       ops.push((batch) => {
         batch.set(doc(db, 'wla_risk_analyses', riskId), {
           riskId,
-          studyId,
+          studyId: targetStudyId,
           nomorUrut: no,
           unitKerja: rk.unitKerja,
           bidang: clampStr(rk.bidang, 256, 'Bidang Operasi'),
@@ -1383,16 +1510,18 @@ export const useWla = (enabled: boolean = true) => {
         ops.slice(i, i + CHUNK).forEach((fn) => fn(batch));
         if (i + CHUNK >= ops.length) {
           appendAuditToBatch(batch, {
-            studyId,
+            studyId: targetStudyId,
             action: 'IMPORT',
             entityType: 'bulk_import',
             entityId: 'wla_excel_import',
             entityLabel: clampStr(fileName, 256, 'Impor Excel WLA'),
-            changeSummary: `Impor Excel ${fileName}: ${createdActivities} aktivitas baru, ${updatedActivities} aktivitas diperbarui, ${createdRisks} risiko ditambahkan${updatedSimulasi ? ', parameter SIMULASI diperbarui' : ''} (${skippedErrors} baris gagal).`,
+            changeSummary: `Impor Excel ${fileName} (mode: ${requestedMode}): ${createdActivities} aktivitas baru, ${updatedActivities} diperbarui, ${deletedActivities} diganti, ${createdRisks} risiko ditambahkan${updatedSimulasi ? ', parameter SIMULASI diperbarui' : ''} (${skippedErrors} baris gagal).`,
             afterData: {
               fileName,
+              importMode: requestedMode,
               createdActivities,
               updatedActivities,
+              deletedActivities,
               createdRisks,
               updatedSimulasi,
               skippedErrors,
@@ -1406,15 +1535,17 @@ export const useWla = (enabled: boolean = true) => {
         await logActivity({
           action: 'CREATE',
           entityType: 'wla',
-          entityId: studyId,
+          entityId: targetStudyId,
           entityName: clampStr(fileName, 200, 'Impor Excel WLA'),
-          description: `Impor Excel WLA selesai: ${createdActivities} baru, ${updatedActivities} diperbarui, ${createdRisks} risiko.`,
+          description: `Impor Excel WLA (${requestedMode}) selesai: ${createdActivities} baru, ${updatedActivities} diperbarui, ${createdRisks} risiko.`,
         });
       }
 
       return {
+        studyId: targetStudyId,
         createdActivities,
         updatedActivities,
+        deletedActivities,
         createdRisks,
         updatedSimulasi,
         skippedErrors,
@@ -1422,8 +1553,10 @@ export const useWla = (enabled: boolean = true) => {
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'wla_activities');
       return {
+        studyId: targetStudyId,
         createdActivities: 0,
         updatedActivities: 0,
+        deletedActivities: 0,
         createdRisks: 0,
         updatedSimulasi: false,
         skippedErrors,

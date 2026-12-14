@@ -7,6 +7,7 @@ import {
   Lock,
   Layers,
   Grid3X3,
+  Upload,
 } from 'lucide-react';
 import { WlaRiskItem, WlaRiskLevel, WlaMitigationStatus } from '../../types';
 import {
@@ -24,6 +25,7 @@ interface WlaRiskTabProps {
   onAddRisk: () => void;
   onEditRisk: (risk: WlaRiskItem) => void;
   onDeleteRisk: (risk: WlaRiskItem) => Promise<void>;
+  onOpenImport?: () => void;
 }
 
 const WlaRiskTab: React.FC<WlaRiskTabProps> = ({
@@ -33,6 +35,7 @@ const WlaRiskTab: React.FC<WlaRiskTabProps> = ({
   onAddRisk,
   onEditRisk,
   onDeleteRisk,
+  onOpenImport,
 }) => {
   const [levelFilter, setLevelFilter] = useState<'ALL' | WlaRiskLevel>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | WlaMitigationStatus>('ALL');
@@ -209,14 +212,26 @@ const WlaRiskTab: React.FC<WlaRiskTabProps> = ({
         </div>
 
         {canEdit && (
-          <button
-            type="button"
-            onClick={onAddRisk}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold"
-          >
-            <Plus size={14} />
-            Tambah Identifikasi Risiko
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenImport && (
+              <button
+                type="button"
+                onClick={onOpenImport}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+              >
+                <Upload size={14} />
+                Impor Excel
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onAddRisk}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold"
+            >
+              <Plus size={14} />
+              Tambah Identifikasi Risiko
+            </button>
+          </div>
         )}
       </div>
 
@@ -233,6 +248,18 @@ const WlaRiskTab: React.FC<WlaRiskTabProps> = ({
               icon={ShieldAlert}
               title="Belum Ada Data Risiko Beban Kerja"
               description="Tambahkan identifikasi risiko beban kerja & rencana mitigasi non-headcount atau impor dari sheet Analisa Resiko."
+              action={
+                canEdit && onOpenImport ? (
+                  <button
+                    type="button"
+                    onClick={onOpenImport}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                  >
+                    <Upload size={14} />
+                    Impor Excel Analisa Resiko
+                  </button>
+                ) : undefined
+              }
             />
           </div>
         ) : (

@@ -63,6 +63,9 @@ export interface ParsedWlaWorkbookSheet {
   headers: string[];
   rawRows: unknown[][];
   suggestedRole: WlaSheetRole;
+  detectedSheetUnit?: SppdUnitWork;
+  hasGroupedBlankCells: boolean;
+  detectedDurationInHours: boolean;
   activityMapping: Partial<Record<WlaActivityColumnField, number>>;
   riskMapping: Partial<Record<WlaRiskColumnField, number>>;
   extractedSimulasi?: Partial<
@@ -133,15 +136,26 @@ const ACTIVITY_HEADER_KEYWORDS = [
   'unit',
   'bidang',
   'subbidang',
+  'sub bidang',
   'jabatan',
+  'posisi',
   'aktivitas',
   'pekerjaan',
+  'uraian',
+  'kegiatan',
+  'tugas',
   'frekuensi',
+  'frek',
+  'volume',
   'satuan',
   'waktu',
+  'durasi',
   'menit',
+  'jam',
   'personel',
+  'pelaksana',
   'workhour',
+  'beban kerja',
   'output',
 ];
 
@@ -150,34 +164,50 @@ const ACTIVITY_ALIASES: Record<WlaActivityColumnField, string[]> = {
   unitKerja: ['unit kerja', 'unit pelaksana', 'unit layanan', 'unit', 'lokasi unit'],
   bidang: ['bidang', 'bagian', 'divisi', 'fungsi'],
   subBidang: ['subbidang', 'sub bidang', 'sub unit', 'seksi'],
-  namaJabatan: ['nama jabatan', 'jabatan', 'formasi jabatan', 'posisi jabatan', 'posisi'],
-  jenjangJabatan: ['jenjang jabatan', 'jenjang', 'level jabatan', 'level'],
+  namaJabatan: ['nama jabatan', 'formasi jabatan', 'jabatan', 'posisi jabatan', 'posisi'],
+  jenjangJabatan: ['jenjang jabatan', 'jenjang', 'level jabatan', 'level', 'strata'],
   positionGrade: ['position grade', 'pos grade', 'grade jabatan', 'grade', 'pg'],
-  uraianJabatan: ['uraian jabatan', 'deskripsi jabatan', 'tugas pokok', 'job desc'],
+  uraianJabatan: ['uraian jabatan', 'deskripsi jabatan', 'tugas pokok', 'job desc', 'fungsi jabatan'],
   targetKinerja: ['target kinerja', 'kpi', 'target', 'sasaran kinerja'],
   namaAktivitas: [
     'nama aktivitas pekerjaan',
     'nama aktivitas',
     'aktivitas pekerjaan',
     'uraian aktivitas',
+    'uraian pekerjaan',
+    'rincian pekerjaan',
+    'aktivitas kerja',
+    'deskripsi pekerjaan',
+    'item pekerjaan',
     'aktivitas',
     'pekerjaan',
+    'kegiatan',
     'tugas',
   ],
   frekuensiPerTahun: [
     'frekuensi per tahun',
     'frekuensi tahun',
+    'frek thn',
     'frekuensi',
+    'frek',
     'freq',
+    'volume',
     'jumlah per tahun',
+    'kali per tahun',
   ],
-  satuanPekerjaan: ['satuan pekerjaan', 'satuan tugas', 'satuan', 'unit hasil'],
+  satuanPekerjaan: ['satuan pekerjaan', 'satuan tugas', 'satuan hasil', 'satuan', 'unit hasil'],
   waktuMenit: [
     'waktu per satuan tugas menit',
     'waktu per satuan tugas',
+    'waktu penyelesaian menit',
     'waktu menit',
     'durasi menit',
-    'waktu standar',
+    'waktu jam',
+    'durasi jam',
+    'standar waktu',
+    'waktu penyelesaian',
+    'waktu kerja',
+    'durasi',
     'waktu',
     'menit',
   ],
@@ -186,9 +216,12 @@ const ACTIVITY_ALIASES: Record<WlaActivityColumnField, string[]> = {
     'personel dibutuhkan',
     'jumlah personel',
     'jumlah pelaksana',
+    'jml personel',
+    'pelaksana',
     'personel',
+    'jumlah orang',
   ],
-  hasilKerjaOutput: ['hasil kerja output', 'hasil kerja', 'output kerja', 'output', 'deliverable'],
+  hasilKerjaOutput: ['hasil kerja output', 'hasil kerja', 'output kerja', 'produk kerja', 'output', 'deliverable'],
   keterangan: ['keterangan', 'catatan', 'notes', 'remark'],
 };
 
@@ -208,8 +241,30 @@ const RISK_ALIASES: Record<WlaRiskColumnField, string[]> = {
   keterangan: ['keterangan', 'catatan', 'notes'],
 };
 
-const findBestHeaderRow = (rows: unknown[][]): number => {
-  const maxInspect = Math.min(rows.length, 18);
+const detectUnitFromSheetName = (sheetName: string): SppdUnitWork | undefined => {
+  const s = normalizeWlaText(sheetName);
+  if (s.includes('sei raya') || s.includes('sungai raya') || s.includes('ulsr')) {
+    return 'ULPLTD Sei Raya';
+  }
+  if (s.includes('siantan') || s.includes('ulst')) {
+    return 'ULPLTG/D Siantan';
+  }
+  if (s.includes('ketapang') || s.includes('ulkp')) {
+    return 'ULPLTD Ketapang';
+  }
+  if (s.includes('sanggau') || s.includes('sintang') || s.includes('ulss')) {
+    return 'ULPLTD Sanggau dan Sintang';
+  }
+  if (s.includes('up kapuas') || s.includes('updk') || s.includes('kantor up')) {
+    return 'UP Kapuas';
+  }
+  return undefined;
+};
+
+const findBestHeaderBlock = (
+  rows: unknown[][]
+): { headerRowIndex: number; dataStartRowIndex: number; headers: string[] } => {
+  const maxInspect = Math.min(rows.length, 20);
   let bestIdx = 0;
   let bestScore = -1;
 
@@ -227,7 +282,51 @@ const findBestHeaderRow = (rows: unknown[][]): number => {
       bestIdx = i;
     }
   }
-  return bestScore > 0 ? bestIdx : 0;
+
+  const topRow = rows[bestIdx] || [];
+  const nextRow = rows[bestIdx + 1];
+
+  // Check if nextRow is a merged 2-row sub-header (contains header keywords and has no pure integer data row markers)
+  let useTwoRowHeader = false;
+  if (Array.isArray(nextRow)) {
+    const nextCells = nextRow.map((c) => normalizeWlaText(String(c ?? '')));
+    const nextKeywordHits = nextCells.filter(
+      (cell) =>
+        cell !== '' &&
+        (ACTIVITY_HEADER_KEYWORDS.some((kw) => cell.includes(kw)) ||
+          cell === 'menit' ||
+          cell === 'jam' ||
+          cell === 'frekuensi' ||
+          cell === 'satuan')
+    ).length;
+    const nextLooksLikeData = nextCells.some((c) => /^\d+$/.test(c) && Number(c) >= 1 && Number(c) <= 10);
+    if (nextKeywordHits >= 2 && !nextLooksLikeData) {
+      useTwoRowHeader = true;
+    }
+  }
+
+  const colCount = Math.max(
+    topRow.length,
+    useTwoRowHeader && Array.isArray(nextRow) ? nextRow.length : 0
+  );
+  const headers: string[] = [];
+  for (let c = 0; c < colCount; c++) {
+    const topStr = String(topRow[c] ?? '').trim();
+    const subStr = useTwoRowHeader && Array.isArray(nextRow) ? String(nextRow[c] ?? '').trim() : '';
+    let combined = '';
+    if (subStr && topStr && normalizeWlaText(subStr) !== normalizeWlaText(topStr)) {
+      combined = `${topStr} ${subStr}`;
+    } else {
+      combined = subStr || topStr;
+    }
+    headers.push(combined || `Kolom ${c + 1}`);
+  }
+
+  return {
+    headerRowIndex: bestScore > 0 ? bestIdx : 0,
+    dataStartRowIndex: (bestScore > 0 ? bestIdx : 0) + (useTwoRowHeader ? 2 : 1),
+    headers,
+  };
 };
 
 const autoMapHeaders = <T extends string>(
@@ -300,7 +399,11 @@ const parseSimulasiFromAoA = (
     const val = extractNumericFromRow(row);
     if (val === null) continue;
 
-    if (labelNorm.includes('hari kerja per tahun') || labelNorm.includes('hari kerja pertahun') || labelNorm.includes('hari kerja normal')) {
+    if (
+      labelNorm.includes('hari kerja per tahun') ||
+      labelNorm.includes('hari kerja pertahun') ||
+      labelNorm.includes('hari kerja normal')
+    ) {
       result.hariKerjaPertahun = Math.round(val);
     } else if (labelNorm.includes('cuti tahunan')) {
       result.cutiTahunan = Math.round(val);
@@ -325,7 +428,12 @@ const parseSimulasiFromAoA = (
   return Object.keys(result).length > 0 ? result : undefined;
 };
 
-const inferSheetRole = (sheetName: string, headers: string[]): WlaSheetRole => {
+const inferSheetRole = (
+  sheetName: string,
+  headers: string[],
+  activityMapping: Partial<Record<WlaActivityColumnField, number>>,
+  riskMapping: Partial<Record<WlaRiskColumnField, number>>
+): WlaSheetRole => {
   const nameNorm = normalizeWlaText(sheetName);
   const joined = headers.map((h) => normalizeWlaText(h)).join(' ');
 
@@ -336,7 +444,7 @@ const inferSheetRole = (sheetName: string, headers: string[]): WlaSheetRole => {
     nameNorm.includes('resiko') ||
     nameNorm.includes('risiko') ||
     nameNorm.includes('risk') ||
-    (joined.includes('risiko') && joined.includes('mitigasi'))
+    (riskMapping.risikoBebanKerja !== undefined && joined.includes('mitigasi'))
   ) {
     return 'analisa_resiko';
   }
@@ -344,9 +452,15 @@ const inferSheetRole = (sheetName: string, headers: string[]): WlaSheetRole => {
     nameNorm.includes('rekap') ||
     nameNorm.includes('aktivitas') ||
     nameNorm.includes('wla') ||
+    nameNorm.includes('beban') ||
+    detectUnitFromSheetName(sheetName) !== undefined ||
+    activityMapping.namaAktivitas !== undefined ||
+    (activityMapping.namaJabatan !== undefined &&
+      (activityMapping.frekuensiPerTahun !== undefined || activityMapping.waktuMenit !== undefined)) ||
     joined.includes('aktivitas') ||
     joined.includes('frekuensi') ||
-    joined.includes('workhour')
+    joined.includes('workhour') ||
+    joined.includes('uraian pekerjaan')
   ) {
     return 'rekap_aktivitas';
   }
@@ -354,8 +468,22 @@ const inferSheetRole = (sheetName: string, headers: string[]): WlaSheetRole => {
 };
 
 export const parseWlaWorkbookFile = async (file: File): Promise<ParsedWlaWorkbookSheet[]> => {
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: 'array' });
+  const isCsv = file.name.toLowerCase().endsWith('.csv');
+  let workbook: XLSX.WorkBook;
+
+  if (isCsv) {
+    const text = await file.text();
+    const sampleLines = text.split(/\r?\n/).slice(0, 8).join('\n');
+    const semiCount = (sampleLines.match(/;/g) || []).length;
+    const commaCount = (sampleLines.match(/,/g) || []).length;
+    workbook = XLSX.read(text, {
+      type: 'string',
+      FS: semiCount > commaCount ? ';' : ',',
+    });
+  } else {
+    const buffer = await file.arrayBuffer();
+    workbook = XLSX.read(buffer, { type: 'array' });
+  }
 
   return workbook.SheetNames.map((sheetName) => {
     const sheet = workbook.Sheets[sheetName];
@@ -365,21 +493,40 @@ export const parseWlaWorkbookFile = async (file: File): Promise<ParsedWlaWorkboo
       blankrows: false,
     });
 
-    const headerRowIndex = findBestHeaderRow(aoa);
-    const rawHeaderRow = aoa[headerRowIndex] || [];
-    const headers = rawHeaderRow.map((cell, idx) => {
-      const s = String(cell ?? '').trim();
-      return s || `Kolom ${idx + 1}`;
-    });
+    const { headerRowIndex, dataStartRowIndex, headers } = findBestHeaderBlock(aoa);
     const rawRows = aoa
-      .slice(headerRowIndex + 1)
+      .slice(dataStartRowIndex)
       .filter((r) => Array.isArray(r) && r.some((cell) => String(cell ?? '').trim() !== ''));
 
-    const suggestedRole = inferSheetRole(sheetName, headers);
     const activityMapping = autoMapHeaders(headers, ACTIVITY_ALIASES);
     const riskMapping = autoMapHeaders(headers, RISK_ALIASES);
+    const suggestedRole = inferSheetRole(sheetName, headers, activityMapping, riskMapping);
     const extractedSimulasi =
       suggestedRole === 'simulasi' ? parseSimulasiFromAoA(aoa) : undefined;
+    const detectedSheetUnit = detectUnitFromSheetName(sheetName);
+
+    // Detect vertical merged cells / grouped rows where Jabatan is empty while Aktivitas is present
+    let hasGroupedBlankCells = false;
+    if (activityMapping.namaJabatan !== undefined && activityMapping.namaAktivitas !== undefined) {
+      const jCol = activityMapping.namaJabatan;
+      const aCol = activityMapping.namaAktivitas;
+      let blankJabWithAct = 0;
+      for (const r of rawRows.slice(0, 40)) {
+        const jVal = String(r[jCol] ?? '').trim();
+        const aVal = String(r[aCol] ?? '').trim();
+        if (!jVal && aVal) blankJabWithAct += 1;
+      }
+      if (blankJabWithAct > 0) hasGroupedBlankCells = true;
+    }
+
+    // Detect if mapped duration column is explicitly in Hours (Jam) rather than Minutes (Menit)
+    let detectedDurationInHours = false;
+    if (activityMapping.waktuMenit !== undefined) {
+      const hNorm = normalizeWlaText(headers[activityMapping.waktuMenit] || '');
+      if ((hNorm.includes('jam') || hNorm.includes('hour')) && !hNorm.includes('menit') && !hNorm.includes('minute')) {
+        detectedDurationInHours = true;
+      }
+    }
 
     return {
       sheetName,
@@ -387,6 +534,9 @@ export const parseWlaWorkbookFile = async (file: File): Promise<ParsedWlaWorkboo
       headers,
       rawRows,
       suggestedRole,
+      detectedSheetUnit,
+      hasGroupedBlankCells,
+      detectedDurationInHours,
       activityMapping,
       riskMapping,
       extractedSimulasi,
@@ -397,10 +547,36 @@ export const parseWlaWorkbookFile = async (file: File): Promise<ParsedWlaWorkboo
 const parseStrictNonNegativeNum = (raw: unknown): { value: number; valid: boolean } => {
   const s = String(raw ?? '').trim();
   if (s === '' || s === '-') return { value: 0, valid: true };
-  const cleaned = s.replace(/,/g, '.');
+  const cleaned = s.replace(/,/g, '.').replace(/[^\d.-]/g, '');
+  if (!cleaned) return { value: 0, valid: false };
   const num = Number(cleaned);
   if (!Number.isFinite(num) || num < 0) return { value: 0, valid: false };
   return { value: Math.round(num * 100) / 100, valid: true };
+};
+
+const parseSmartFrequency = (raw: unknown): { value: number; valid: boolean } => {
+  const s = String(raw ?? '').trim();
+  if (s === '' || s === '-') return { value: 0, valid: true };
+  const norm = normalizeWlaText(s);
+  if (norm === 'harian' || norm === 'daily' || norm === 'setiap hari') {
+    return { value: 240, valid: true };
+  }
+  if (norm === 'mingguan' || norm === 'weekly' || norm === 'per minggu') {
+    return { value: 52, valid: true };
+  }
+  if (norm === 'bulanan' || norm === 'monthly' || norm === 'per bulan') {
+    return { value: 12, valid: true };
+  }
+  if (norm === 'triwulan' || norm === 'kuartal' || norm === 'quarterly') {
+    return { value: 4, valid: true };
+  }
+  if (norm === 'semester' || norm === 'semesteran') {
+    return { value: 2, valid: true };
+  }
+  if (norm === 'tahunan' || norm === 'yearly' || norm === 'per tahun') {
+    return { value: 1, valid: true };
+  }
+  return parseStrictNonNegativeNum(s);
 };
 
 export const validateWlaActivityImportRows = (params: {
@@ -409,8 +585,20 @@ export const validateWlaActivityImportRows = (params: {
   studyId: string;
   existingActivities: WlaActivity[];
   defaultUnit?: SppdUnitWork;
+  fillDownMergedCells?: boolean;
+  convertHoursToMinutes?: boolean;
 }): ValidatedWlaActivityImportRow[] => {
-  const { sheet, mapping, studyId, existingActivities, defaultUnit = 'UP Kapuas' } = params;
+  const {
+    sheet,
+    mapping,
+    studyId,
+    existingActivities,
+    defaultUnit = 'UP Kapuas',
+    fillDownMergedCells = true,
+    convertHoursToMinutes = sheet.detectedDurationInHours,
+  } = params;
+
+  const effectiveDefaultUnit = sheet.detectedSheetUnit || defaultUnit;
 
   const existingByKey = new Map<string, WlaActivity>();
   existingActivities.forEach((a) => {
@@ -428,108 +616,193 @@ export const validateWlaActivityImportRows = (params: {
 
   const seenInSheet = new Map<string, number>();
 
-  return sheet.rawRows
-    .filter((row) => {
-      // Skip total/summary rows commonly found at bottom of Excel sheets
-      const joined = row.map((c) => normalizeWlaText(String(c ?? ''))).join(' ');
-      return !joined.startsWith('total ') && joined !== 'total' && !joined.startsWith('jumlah ');
-    })
-    .map((row, idx) => {
-      const rowNumber = sheet.headerRowIndex + idx + 2;
-      const getCell = (field: WlaActivityColumnField): string => {
-        const colIdx = mapping[field];
-        if (colIdx === undefined || colIdx < 0) return '';
-        return String(row[colIdx] ?? '').trim();
-      };
+  let lastUnit: SppdUnitWork | '' = '';
+  let lastBidang = '';
+  let lastSubBidang = '';
+  let lastJabatan = '';
+  let lastJenjang = '';
+  let lastGrade = '';
+  let lastUraian = '';
+  let lastTarget = '';
 
-      const rawNo = parseStrictNonNegativeNum(getCell('nomorUrut'));
-      const rawUnit = getCell('unitKerja');
-      const unitKerja = rawUnit ? normalizeWlaUnit(rawUnit) : defaultUnit;
-      const bidang = getCell('bidang') || (unitKerja === 'UP Kapuas' ? 'Bidang Operasi' : 'Bidang Operasi UL');
-      const subBidang = getCell('subBidang') || '-';
-      const namaJabatan = getCell('namaJabatan');
-      const jenjangJabatan = getCell('jenjangJabatan') || 'Pelaksana / Operator';
-      const positionGrade = getCell('positionGrade') || '-';
-      const uraianJabatan = getCell('uraianJabatan');
-      const targetKinerja = getCell('targetKinerja');
-      const namaAktivitas = getCell('namaAktivitas');
-      const freqParsed = parseStrictNonNegativeNum(getCell('frekuensiPerTahun'));
-      const satuanPekerjaan = getCell('satuanPekerjaan') || 'Kegiatan';
-      const waktuParsed = parseStrictNonNegativeNum(getCell('waktuMenit'));
-      const rawPers = getCell('jumlahPersonelDibutuhkan');
-      const persParsed =
-        rawPers === '' ? { value: 1, valid: true } : parseStrictNonNegativeNum(rawPers);
-      const hasilKerjaOutput = getCell('hasilKerjaOutput');
-      const keterangan = getCell('keterangan');
+  const filteredRaw = sheet.rawRows.filter((row) => {
+    const joined = row.map((c) => normalizeWlaText(String(c ?? ''))).join(' ');
+    if (!joined) return false;
+    if (
+      joined.startsWith('total ') ||
+      joined === 'total' ||
+      joined.startsWith('subtotal') ||
+      joined.startsWith('jumlah ') ||
+      joined.startsWith('rekapitulasi ')
+    ) {
+      return false;
+    }
+    return true;
+  });
 
-      const errors: string[] = [];
-      const warnings: string[] = [];
+  return filteredRaw.map((row, idx) => {
+    const rowNumber = sheet.headerRowIndex + idx + 2;
+    const getCell = (field: WlaActivityColumnField): string => {
+      const colIdx = mapping[field];
+      if (colIdx === undefined || colIdx < 0) return '';
+      return String(row[colIdx] ?? '').trim();
+    };
 
-      if (!namaJabatan) errors.push('Nama Jabatan kosong.');
-      if (!namaAktivitas) errors.push('Nama Aktivitas / Pekerjaan kosong.');
-      if (!freqParsed.valid) errors.push('Frekuensi per Tahun tidak valid (>= 0).');
-      if (!waktuParsed.valid) errors.push('Waktu per Satuan Tugas (Menit) tidak valid (>= 0).');
-      if (!persParsed.valid || persParsed.value <= 0) {
-        errors.push('Jumlah Personel Dibutuhkan harus angka > 0.');
+    const rawNo = parseStrictNonNegativeNum(getCell('nomorUrut'));
+    const rawUnit = getCell('unitKerja');
+    const rawBidang = getCell('bidang');
+    const rawSubBidang = getCell('subBidang');
+    const rawJabatan = getCell('namaJabatan');
+    const rawJenjang = getCell('jenjangJabatan');
+    const rawGrade = getCell('positionGrade');
+    const rawUraian = getCell('uraianJabatan');
+    const rawTarget = getCell('targetKinerja');
+    const namaAktivitas = getCell('namaAktivitas');
+
+    let unitKerja: SppdUnitWork;
+    if (rawUnit) {
+      unitKerja = normalizeWlaUnit(rawUnit);
+      lastUnit = unitKerja;
+    } else if (fillDownMergedCells && lastUnit) {
+      unitKerja = lastUnit;
+    } else {
+      unitKerja = effectiveDefaultUnit;
+    }
+
+    const jabatanChanged = Boolean(
+      rawJabatan && normalizeWlaText(rawJabatan) !== normalizeWlaText(lastJabatan)
+    );
+
+    const bidang =
+      rawBidang ||
+      (fillDownMergedCells && lastBidang ? lastBidang : '') ||
+      (unitKerja === 'UP Kapuas' ? 'Bidang Operasi' : 'Bidang Operasi UL');
+    if (rawBidang) lastBidang = rawBidang;
+
+    const subBidang =
+      rawSubBidang ||
+      (fillDownMergedCells && !jabatanChanged && lastSubBidang ? lastSubBidang : '-');
+    if (rawSubBidang) {
+      lastSubBidang = rawSubBidang;
+    } else if (jabatanChanged) {
+      lastSubBidang = '';
+    }
+
+    const namaJabatan = rawJabatan || (fillDownMergedCells ? lastJabatan : '');
+    if (rawJabatan) lastJabatan = rawJabatan;
+
+    const jenjangJabatan =
+      rawJenjang ||
+      (fillDownMergedCells && lastJenjang ? lastJenjang : 'Generalist 2');
+    if (rawJenjang) lastJenjang = rawJenjang;
+
+    const positionGrade =
+      rawGrade ||
+      (fillDownMergedCells && !jabatanChanged && lastGrade ? lastGrade : '-');
+    if (rawGrade) {
+      lastGrade = rawGrade;
+    } else if (jabatanChanged) {
+      lastGrade = '';
+    }
+
+    const uraianJabatan =
+      rawUraian || (fillDownMergedCells && !jabatanChanged ? lastUraian : '');
+    if (rawUraian) {
+      lastUraian = rawUraian;
+    } else if (jabatanChanged) {
+      lastUraian = '';
+    }
+
+    const targetKinerja =
+      rawTarget || (fillDownMergedCells && !jabatanChanged ? lastTarget : '');
+    if (rawTarget) {
+      lastTarget = rawTarget;
+    } else if (jabatanChanged) {
+      lastTarget = '';
+    }
+
+    const freqParsed = parseSmartFrequency(getCell('frekuensiPerTahun'));
+    const satuanPekerjaan = getCell('satuanPekerjaan') || 'Kegiatan';
+    const waktuParsed = parseStrictNonNegativeNum(getCell('waktuMenit'));
+    const effectiveMinutes =
+      waktuParsed.valid && convertHoursToMinutes
+        ? Math.round(waktuParsed.value * 60 * 100) / 100
+        : waktuParsed.value;
+
+    const rawPers = getCell('jumlahPersonelDibutuhkan');
+    const persParsed =
+      rawPers === '' ? { value: 1, valid: true } : parseStrictNonNegativeNum(rawPers);
+    const hasilKerjaOutput = getCell('hasilKerjaOutput');
+    const keterangan = getCell('keterangan');
+
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    if (!namaJabatan) errors.push('Nama Jabatan kosong.');
+    if (!namaAktivitas) errors.push('Nama Aktivitas / Pekerjaan kosong.');
+    if (!freqParsed.valid) errors.push('Frekuensi per Tahun tidak valid (>= 0).');
+    if (!waktuParsed.valid) errors.push('Waktu per Satuan Tugas tidak valid (>= 0).');
+    if (!persParsed.valid || persParsed.value <= 0) {
+      errors.push('Jumlah Personel Dibutuhkan harus angka > 0.');
+    }
+    if (!rawUnit && !lastUnit) {
+      warnings.push(`Kolom Unit kosong; otomatis dipetakan ke ${effectiveDefaultUnit}.`);
+    }
+    if (freqParsed.value === 0 || effectiveMinutes === 0) {
+      warnings.push('Frekuensi atau Waktu bernilai 0 sehingga Total Workhour = 0 menit.');
+    }
+
+    const dedupeKey = buildWlaActivityDedupeKey(
+      studyId || 'pending_study',
+      unitKerja,
+      bidang,
+      namaJabatan || `jab_${rowNumber}`,
+      namaAktivitas || `act_${rowNumber}`
+    );
+
+    if (namaJabatan && namaAktivitas) {
+      if (seenInSheet.has(dedupeKey)) {
+        errors.push(
+          `Aktivitas duplikat terdeteksi dengan baris ${seenInSheet.get(dedupeKey)} dalam file.`
+        );
+      } else {
+        seenInSheet.set(dedupeKey, rowNumber);
       }
-      if (!rawUnit) {
-        warnings.push(`Kolom Unit kosong; otomatis dipetakan ke ${defaultUnit}.`);
-      }
-      if (freqParsed.value === 0 || waktuParsed.value === 0) {
-        warnings.push('Frekuensi atau Waktu bernilai 0 sehingga Total Workhour = 0 menit.');
-      }
+    }
 
-      const dedupeKey = buildWlaActivityDedupeKey(
-        studyId,
-        unitKerja,
-        bidang,
-        namaJabatan || `jab_${rowNumber}`,
-        namaAktivitas || `act_${rowNumber}`
-      );
+    const existing = studyId ? existingByKey.get(dedupeKey) : undefined;
+    const totalWorkhourMenit = computeActivityWorkhourMinutes(
+      freqParsed.value,
+      effectiveMinutes,
+      persParsed.value
+    );
 
-      if (namaJabatan && namaAktivitas) {
-        if (seenInSheet.has(dedupeKey)) {
-          errors.push(
-            `Aktivitas duplikat terdeteksi dengan baris ${seenInSheet.get(dedupeKey)} dalam file.`
-          );
-        } else {
-          seenInSheet.set(dedupeKey, rowNumber);
-        }
-      }
-
-      const existing = existingByKey.get(dedupeKey);
-      const totalWorkhourMenit = computeActivityWorkhourMinutes(
-        freqParsed.value,
-        waktuParsed.value,
-        persParsed.value
-      );
-
-      return {
-        rowNumber,
-        dedupeKey,
-        nomorUrut: rawNo.valid && rawNo.value > 0 ? Math.round(rawNo.value) : idx + 1,
-        unitKerja,
-        bidang,
-        subBidang,
-        namaJabatan,
-        jenjangJabatan,
-        positionGrade,
-        uraianJabatan,
-        targetKinerja,
-        namaAktivitas,
-        frekuensiPerTahun: freqParsed.value,
-        satuanPekerjaan,
-        waktuMenit: waktuParsed.value,
-        jumlahPersonelDibutuhkan: persParsed.value,
-        hasilKerjaOutput,
-        totalWorkhourMenit,
-        keterangan,
-        action: errors.length > 0 ? 'error' : existing ? 'update' : 'create',
-        existingActivityId: existing?.activityId,
-        errors,
-        warnings,
-      };
-    });
+    return {
+      rowNumber,
+      dedupeKey,
+      nomorUrut: rawNo.valid && rawNo.value > 0 ? Math.round(rawNo.value) : idx + 1,
+      unitKerja,
+      bidang,
+      subBidang,
+      namaJabatan,
+      jenjangJabatan,
+      positionGrade,
+      uraianJabatan,
+      targetKinerja,
+      namaAktivitas,
+      frekuensiPerTahun: freqParsed.value,
+      satuanPekerjaan,
+      waktuMenit: effectiveMinutes,
+      jumlahPersonelDibutuhkan: persParsed.value,
+      hasilKerjaOutput,
+      totalWorkhourMenit,
+      keterangan,
+      action: errors.length > 0 ? 'error' : existing ? 'update' : 'create',
+      existingActivityId: existing?.activityId,
+      errors,
+      warnings,
+    };
+  });
 };
 
 const normalizeMitigationCategory = (raw: string): WlaMitigationCategory => {
@@ -560,6 +833,7 @@ export const validateWlaRiskImportRows = (params: {
   defaultUnit?: SppdUnitWork;
 }): ValidatedWlaRiskImportRow[] => {
   const { sheet, mapping, defaultUnit = 'UP Kapuas' } = params;
+  const effectiveDefaultUnit = sheet.detectedSheetUnit || defaultUnit;
 
   return sheet.rawRows.map((row, idx) => {
     const rowNumber = sheet.headerRowIndex + idx + 2;
@@ -570,7 +844,7 @@ export const validateWlaRiskImportRows = (params: {
     };
 
     const rawUnit = getCell('unitKerja');
-    const unitKerja = rawUnit ? normalizeWlaUnit(rawUnit) : defaultUnit;
+    const unitKerja = rawUnit ? normalizeWlaUnit(rawUnit) : effectiveDefaultUnit;
     const bidang = getCell('bidang') || 'Bidang Operasi';
     const namaJabatan = getCell('namaJabatan') || 'Jabatan Terkait';
     const risikoBebanKerja = getCell('risikoBebanKerja');
