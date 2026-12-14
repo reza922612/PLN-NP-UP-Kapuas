@@ -1467,6 +1467,9 @@ export interface TadEmployee {
   jabatan?: string | null;
   unitKerja?: TadUnitName | string | null;
   lokasiPembangkit?: string | null;
+  atasanId?: string | null;
+  atasanNama?: string | null;
+  atasanJabatan?: string | null;
   perusahaan?: TadVendorName | string | null;
   logoPerusahaanUrl?: string | null;
   agama?: TadReligion | string | null;

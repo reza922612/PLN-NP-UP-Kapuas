@@ -12,6 +12,9 @@ export interface TadEmployeeInput {
   jabatan?: string | null;
   unitKerja?: string | null;
   lokasiPembangkit?: string | null;
+  atasanId?: string | null;
+  atasanNama?: string | null;
+  atasanJabatan?: string | null;
   perusahaan?: string | null;
   logoPerusahaanUrl?: string | null;
   agama?: string | null;
@@ -153,6 +156,9 @@ export function normalizeTadPayload(input: TadEmployeeInput) {
     jabatan: cleanOptionalText(input.jabatan, 256),
     unitKerja: cleanOptionalText(input.unitKerja, 128),
     lokasiPembangkit: cleanOptionalText(input.lokasiPembangkit, 128),
+    atasanId: cleanOptionalText(input.atasanId, 128),
+    atasanNama: cleanOptionalText(input.atasanNama, 256),
+    atasanJabatan: cleanOptionalText(input.atasanJabatan, 256),
     perusahaan: cleanOptionalText(input.perusahaan, 256),
     logoPerusahaanUrl: cleanOptionalText(input.logoPerusahaanUrl, 1024),
     agama: cleanOptionalText(input.agama, 64),

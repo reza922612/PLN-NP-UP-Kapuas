@@ -12,8 +12,11 @@ import {
   Info,
   AlertCircle,
   CheckCircle2,
+  UserCheck,
+  Search,
 } from 'lucide-react';
 import {
+  Employee,
   TadCertificationItem,
   TadEmployee,
   TadVendorMaster,
@@ -25,6 +28,7 @@ import {
   TAD_RELIGIONS,
   TAD_UNIT_OPTIONS,
 } from '../../data/tadConstants';
+import { isEmployeeActiveInOrg, resolveEmployeeUnit } from '../../data/orgUnits';
 import {
   TadEmployeeInput,
   validateTadCertFile,
@@ -39,6 +43,7 @@ interface TadFormModalProps {
   open: boolean;
   initialData?: TadEmployee | null;
   vendors: TadVendorMaster[];
+  employees?: Employee[];
   onSave: (input: TadEmployeeInput, existing?: TadEmployee | null) => Promise<string>;
   onClose: () => void;
 }
@@ -59,6 +64,7 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
   open,
   initialData,
   vendors,
+  employees = [],
   onSave,
   onClose,
 }) => {
@@ -67,6 +73,11 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
   const [jabatan, setJabatan] = useState('');
   const [unitKerja, setUnitKerja] = useState('');
   const [lokasiPembangkit, setLokasiPembangkit] = useState('');
+  const [atasanId, setAtasanId] = useState('');
+  const [atasanNama, setAtasanNama] = useState('');
+  const [atasanJabatan, setAtasanJabatan] = useState('');
+  const [atasanSearch, setAtasanSearch] = useState('');
+  const [manualAtasanMode, setManualAtasanMode] = useState(false);
   const [perusahaan, setPerusahaan] = useState('');
   const [logoPerusahaanUrl, setLogoPerusahaanUrl] = useState('');
   const [agama, setAgama] = useState('');
@@ -91,12 +102,17 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
+    setAtasanSearch('');
     if (initialData) {
       setNama(initialData.nama || '');
       setNid(initialData.nid || '');
       setJabatan(initialData.jabatan || '');
       setUnitKerja(initialData.unitKerja || '');
       setLokasiPembangkit(initialData.lokasiPembangkit || '');
+      setAtasanId(initialData.atasanId || '');
+      setAtasanNama(initialData.atasanNama || '');
+      setAtasanJabatan(initialData.atasanJabatan || '');
+      setManualAtasanMode(Boolean(initialData.atasanNama && !initialData.atasanId));
       setPerusahaan(initialData.perusahaan || '');
       setLogoPerusahaanUrl(initialData.logoPerusahaanUrl || '');
       setAgama(initialData.agama || '');
@@ -120,6 +136,10 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
       setJabatan('');
       setUnitKerja('');
       setLokasiPembangkit('');
+      setAtasanId('');
+      setAtasanNama('');
+      setAtasanJabatan('');
+      setManualAtasanMode(false);
       setPerusahaan('');
       setLogoPerusahaanUrl('');
       setAgama('');
@@ -135,6 +155,45 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
       setRiwayatSertifikasi([]);
     }
   }, [open, initialData]);
+
+  const activeEmployees = useMemo(
+    () => employees.filter(isEmployeeActiveInOrg),
+    [employees]
+  );
+
+  const atasanCandidates = useMemo(() => {
+    const q = atasanSearch.trim().toLowerCase();
+    const targetUnit = unitKerja.trim().toLowerCase();
+    return activeEmployees
+      .filter((emp) => {
+        if (!q) return true;
+        return (
+          (emp.fullName || '').toLowerCase().includes(q) ||
+          (emp.nip || '').toLowerCase().includes(q) ||
+          (emp.jabatanLengkap || '').toLowerCase().includes(q) ||
+          (emp.unitPelaksana || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aUnit = resolveEmployeeUnit(a).toLowerCase();
+        const bUnit = resolveEmployeeUnit(b).toLowerCase();
+        const aMatch = targetUnit && (aUnit === targetUnit || targetUnit.includes(aUnit) || aUnit.includes(targetUnit));
+        const bMatch = targetUnit && (bUnit === targetUnit || targetUnit.includes(bUnit) || bUnit.includes(targetUnit));
+        if (aMatch && !bMatch) return -1;
+        if (!aMatch && bMatch) return 1;
+        return (a.fullName || '').localeCompare(b.fullName || '', 'id');
+      });
+  }, [activeEmployees, atasanSearch, unitKerja]);
+
+  const matchedAtasanEmployee = useMemo(
+    () =>
+      atasanId
+        ? activeEmployees.find((emp) => emp.id === atasanId) ||
+          employees.find((emp) => emp.id === atasanId) ||
+          null
+        : null,
+    [activeEmployees, employees, atasanId]
+  );
 
   const locationOptions = useMemo(() => {
     const base = getLocationsForTadUnit(unitKerja);
@@ -299,6 +358,9 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
       jabatan,
       unitKerja,
       lokasiPembangkit,
+      atasanId: atasanId || null,
+      atasanNama,
+      atasanJabatan,
       perusahaan,
       logoPerusahaanUrl: logoPerusahaanUrl || selectedVendorLogo || '',
       agama,
@@ -524,6 +586,142 @@ export const TadFormModal: React.FC<TadFormModalProps> = ({
                     ))}
                   </select>
                 </div>
+              </div>
+            </div>
+
+            {/* 4c. Atasan Langsung (diambil dari Data Pegawai SIMAP) */}
+            <div className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F8FBFD] dark:bg-[#091426] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-[#173B65] dark:text-slate-200">
+                    <UserCheck size={14} className="text-[#0072BC] dark:text-[#72C8F1]" />
+                    Atasan Langsung (Dari Data Pegawai SIMAP)
+                  </label>
+                  <p className="text-[10px] text-slate-400">
+                    Pilih atasan langsung / pembina dari daftar pegawai aktif PLN NP UP Kapuas (opsional).
+                  </p>
+                </div>
+                <div className="relative sm:w-64">
+                  <Search
+                    size={13}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="text"
+                    value={atasanSearch}
+                    onChange={(e) => setAtasanSearch(e.target.value)}
+                    placeholder="Cari nama / NIP / jabatan atasan..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1A2E] text-xs font-medium text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className={!manualAtasanMode ? 'sm:col-span-2' : ''}>
+                  <select
+                    value={manualAtasanMode ? '__manual__' : atasanId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__manual__') {
+                        setManualAtasanMode(true);
+                        setAtasanId('');
+                      } else if (!val) {
+                        setManualAtasanMode(false);
+                        setAtasanId('');
+                        setAtasanNama('');
+                        setAtasanJabatan('');
+                      } else {
+                        setManualAtasanMode(false);
+                        const chosen =
+                          activeEmployees.find((emp) => emp.id === val) ||
+                          employees.find((emp) => emp.id === val);
+                        setAtasanId(val);
+                        setAtasanNama(chosen?.fullName || '');
+                        setAtasanJabatan(chosen?.jabatanLengkap || '');
+                      }
+                    }}
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1A2E] text-xs font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    <option value="">— Belum Dipilih / Tidak Ada Atasan (Opsional) —</option>
+                    {atasanCandidates.map((emp) => (
+                      <option key={emp.id || emp.nip} value={emp.id || ''}>
+                        {emp.fullName} — {emp.jabatanLengkap || 'Tanpa Jabatan'} ({emp.unitPelaksana} · NIP {emp.nip})
+                      </option>
+                    ))}
+                    {atasanId && !matchedAtasanEmployee && atasanNama && (
+                      <option value={atasanId}>
+                        {atasanNama}
+                        {atasanJabatan ? ` — ${atasanJabatan}` : ''} (Tersimpan)
+                      </option>
+                    )}
+                    <option value="__manual__">
+                      + Input Nama Atasan Manual (Tidak Terdaftar di Data Pegawai)
+                    </option>
+                  </select>
+                </div>
+
+                {!manualAtasanMode && (atasanId || atasanNama) && (
+                  <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#EAF6FC]/70 dark:bg-[#0072BC]/15 border border-[#72C8F1]/40 text-xs">
+                    <div className="text-[#173B65] dark:text-slate-200">
+                      <span className="font-bold">Atasan Terpilih:</span>{' '}
+                      <span className="font-extrabold">
+                        {matchedAtasanEmployee?.fullName || atasanNama}
+                      </span>
+                      {(matchedAtasanEmployee?.jabatanLengkap || atasanJabatan) && (
+                        <span className="text-slate-600 dark:text-slate-300">
+                          {' '}
+                          · {matchedAtasanEmployee?.jabatanLengkap || atasanJabatan}
+                        </span>
+                      )}
+                      {matchedAtasanEmployee?.unitPelaksana && (
+                        <span className="text-[#0072BC] dark:text-[#72C8F1] font-semibold">
+                          {' '}
+                          ({matchedAtasanEmployee.unitPelaksana})
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAtasanId('');
+                        setAtasanNama('');
+                        setAtasanJabatan('');
+                      }}
+                      className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline"
+                    >
+                      Hapus Pilihan
+                    </button>
+                  </div>
+                )}
+
+                {manualAtasanMode && (
+                  <>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                        Nama Atasan Langsung
+                      </label>
+                      <input
+                        type="text"
+                        value={atasanNama}
+                        onChange={(e) => setAtasanNama(e.target.value)}
+                        placeholder="Masukkan nama lengkap atasan"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1A2E] text-xs font-medium text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-1">
+                        Jabatan Atasan (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        value={atasanJabatan}
+                        onChange={(e) => setAtasanJabatan(e.target.value)}
+                        placeholder="Contoh: Team Leader Operasi"
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0E1A2E] text-xs font-medium text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 

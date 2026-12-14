@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTad } from '../../hooks/useTad';
-import { TadEmployee } from '../../types';
+import { Employee, TadEmployee } from '../../types';
 import { PageHeader, TableSkeleton } from '../common/DashboardUI';
 import { cn } from '../../lib/utils';
 import { TadDashboardTab } from './TadDashboardTab';
@@ -22,7 +22,11 @@ import { TadAuditTab } from './TadAuditTab';
 
 type TadSubTab = 'dashboard' | 'list' | 'vendors' | 'audit';
 
-export const TadModule: React.FC = () => {
+interface TadModuleProps {
+  employees?: Employee[];
+}
+
+export const TadModule: React.FC<TadModuleProps> = ({ employees = [] }) => {
   const { user, profile } = useAuth();
   const isDashboardUser = !!user && !!profile && profile.role !== 'employee';
   const canEdit = profile?.role === 'admin' || profile?.role === 'super_admin';
@@ -65,6 +69,7 @@ export const TadModule: React.FC = () => {
           open={formModalState.open}
           initialData={formModalState.editing}
           vendors={vendors}
+          employees={employees}
           onSave={saveTadEmployee}
           onClose={() => setFormModalState({ open: false, editing: null })}
         />
@@ -189,6 +194,7 @@ export const TadModule: React.FC = () => {
         open={formModalState.open}
         initialData={formModalState.editing}
         vendors={vendors}
+        employees={employees}
         onSave={saveTadEmployee}
         onClose={() => setFormModalState({ open: false, editing: null })}
       />

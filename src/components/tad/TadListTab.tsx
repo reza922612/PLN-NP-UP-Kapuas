@@ -87,6 +87,8 @@ export const TadListTab: React.FC<TadListTabProps> = ({
         (r.nama || '').toLowerCase().includes(q) ||
         (r.nid || '').toLowerCase().includes(q) ||
         (r.jabatan || '').toLowerCase().includes(q) ||
+        (r.atasanNama || '').toLowerCase().includes(q) ||
+        (r.atasanJabatan || '').toLowerCase().includes(q) ||
         (r.email || '').toLowerCase().includes(q);
       const matchUnit = unitFilter === 'ALL' || (r.unitKerja || '') === unitFilter;
       const matchLocation =
@@ -374,8 +376,15 @@ export const TadListTab: React.FC<TadListTabProps> = ({
                       <td className="py-3 px-4 font-bold text-[#173B65] dark:text-slate-200 tabular-nums whitespace-nowrap">
                         {displayOrDash(rec.nid)}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-slate-700 dark:text-slate-300 min-w-[140px]">
-                        {displayOrDash(rec.jabatan)}
+                      <td className="py-3 px-4 min-w-[160px]">
+                        <p className="font-semibold text-slate-700 dark:text-slate-300">
+                          {displayOrDash(rec.jabatan)}
+                        </p>
+                        {rec.atasanNama && (
+                          <p className="text-[11px] text-slate-400 truncate max-w-[200px]">
+                            Atasan: {rec.atasanNama}
+                          </p>
+                        )}
                       </td>
                       <td className="py-3 px-4 min-w-[180px]">
                         <p className="font-bold text-[#173B65] dark:text-slate-200">

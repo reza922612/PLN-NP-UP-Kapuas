@@ -371,7 +371,7 @@ const MainApp: React.FC = () => {
       case 'wla':
         return <WlaModule employees={employees} />;
       case 'tad':
-        return <TadModule />;
+        return <TadModule employees={employees} />;
       case 'land-records':
         return <LandModule />;
       case 'activity-log':

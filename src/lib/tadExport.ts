@@ -66,6 +66,8 @@ export function exportTadToExcel(records: TadEmployee[]): void {
     Jabatan: displayOrDash(r.jabatan),
     'Unit Kerja': displayOrDash(r.unitKerja),
     'Lokasi Pembangkit': displayOrDash(r.lokasiPembangkit),
+    'Atasan Langsung': displayOrDash(r.atasanNama),
+    'Jabatan Atasan': displayOrDash(r.atasanJabatan),
     'Perusahaan Penyedia': displayOrDash(r.perusahaan),
     Agama: displayOrDash(r.agama),
     'Tempat Lahir': displayOrDash(r.tempatLahir),
@@ -331,6 +333,13 @@ export async function printTadProfile(
           <tr><td class="lbl">Jabatan</td><td>${escapeHtml(displayOrDash(record.jabatan))}</td></tr>
           <tr><td class="lbl">Unit Kerja</td><td>${escapeHtml(displayOrDash(record.unitKerja))}</td></tr>
           <tr><td class="lbl">Lokasi Pembangkit</td><td>${escapeHtml(displayOrDash(record.lokasiPembangkit))}</td></tr>
+          <tr><td class="lbl">Atasan Langsung</td><td>${escapeHtml(
+            record.atasanNama
+              ? record.atasanJabatan
+                ? `${record.atasanNama} (${record.atasanJabatan})`
+                : record.atasanNama
+              : '—'
+          )}</td></tr>
           <tr><td class="lbl">Perusahaan Penyedia</td><td>${escapeHtml(displayOrDash(record.perusahaan))}</td></tr>
           <tr><td class="lbl">Tanggal Masuk Kerja</td><td>${escapeHtml(formatTadDate(record.tanggalMasukKerja))}</td></tr>
           <tr><td class="lbl">Pendidikan Terakhir</td><td>${escapeHtml(displayOrDash(record.pendidikanTerakhir))}</td></tr>

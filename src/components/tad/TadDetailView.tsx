@@ -60,6 +60,14 @@ export const TadDetailView: React.FC<TadDetailViewProps> = ({
     { label: 'Jabatan', value: displayOrDash(record.jabatan) },
     { label: 'Unit Kerja', value: displayOrDash(record.unitKerja) },
     { label: 'Lokasi Pembangkit', value: displayOrDash(record.lokasiPembangkit) },
+    {
+      label: 'Atasan Langsung',
+      value: record.atasanNama
+        ? record.atasanJabatan
+          ? `${record.atasanNama} (${record.atasanJabatan})`
+          : record.atasanNama
+        : '—',
+    },
     { label: 'Perusahaan Penyedia', value: displayOrDash(record.perusahaan) },
     { label: 'Tanggal Masuk Kerja', value: formatTadDate(record.tanggalMasukKerja) },
     { label: 'Pendidikan Terakhir', value: displayOrDash(record.pendidikanTerakhir) },
@@ -233,6 +241,19 @@ export const TadDetailView: React.FC<TadDetailViewProps> = ({
                 <p className="font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
                   {displayOrDash(record.lokasiPembangkit)}
                 </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F8FBFD] dark:bg-[#091426] border border-slate-100 dark:border-slate-800 space-y-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Atasan Langsung
+                </p>
+                <p className="font-extrabold text-[#173B65] dark:text-slate-100">
+                  {displayOrDash(record.atasanNama)}
+                </p>
+                {record.atasanJabatan && (
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {record.atasanJabatan}
+                  </p>
+                )}
               </div>
               <div className="p-3.5 rounded-xl bg-[#F8FBFD] dark:bg-[#091426] border border-slate-100 dark:border-slate-800 space-y-1">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
