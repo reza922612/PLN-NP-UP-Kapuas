@@ -10,6 +10,7 @@ import {
   Lock,
   Upload,
   FileSpreadsheet,
+  RotateCcw,
 } from 'lucide-react';
 import { WlaActivity } from '../../types';
 import { WlaWorkspaceEvaluation } from '../../lib/wlaEngine';
@@ -41,6 +42,8 @@ interface WlaMasterTabProps {
   onDeleteActivity: (act: WlaActivity) => Promise<void>;
   onOpenImport: () => void;
   onDownloadMasterExcel: () => void;
+  onResetToZero?: () => void;
+  hasStudyItems?: boolean;
 }
 
 const fmt = (n: number, dec = 0) =>
@@ -71,6 +74,8 @@ const WlaMasterTab: React.FC<WlaMasterTabProps> = ({
   onDeleteActivity,
   onOpenImport,
   onDownloadMasterExcel,
+  onResetToZero,
+  hasStudyItems = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [workhourDisplay, setWorkhourDisplay] = useState<'both' | 'minutes' | 'hours'>('both');
@@ -171,6 +176,16 @@ const WlaMasterTab: React.FC<WlaMasterTabProps> = ({
 
             {canEdit && (
               <>
+                {onResetToZero && hasStudyItems && (
+                  <button
+                    type="button"
+                    onClick={onResetToZero}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 dark:border-red-800/70 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300 text-xs font-bold whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw size={14} />
+                    Reset ke 0
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={onOpenImport}

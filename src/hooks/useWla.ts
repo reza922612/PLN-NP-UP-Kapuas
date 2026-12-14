@@ -1891,6 +1891,116 @@ export const useWla = (enabled: boolean = true) => {
     }
   };
 
+  const resetStudyToZero = async (
+    studyId: string,
+    options?: {
+      unitKerja?: SppdUnitWork | 'ALL' | 'KANTOR_UP';
+      includeRisks?: boolean;
+      includeRecommendations?: boolean;
+    }
+  ): Promise<{
+    deletedActivities: number;
+    deletedRisks: number;
+    deletedRecommendations: number;
+  }> => {
+    if (!canManage) {
+      throw new Error('Akses ditolak: hanya Admin/Super Admin yang dapat mereset data WLA.');
+    }
+    assertStudyEditable(studyId);
+
+    const scope = options?.unitKerja || 'ALL';
+    const matchesUnit = (unit: SppdUnitWork) => {
+      if (scope === 'ALL') return true;
+      if (scope === 'KANTOR_UP') return unit === 'UP Kapuas';
+      return unit === scope;
+    };
+
+    const targetActs = activities.filter(
+      (a) => a.studyId === studyId && matchesUnit(a.unitKerja)
+    );
+    const targetRisks =
+      options?.includeRisks === false
+        ? []
+        : risks.filter((r) => r.studyId === studyId && matchesUnit(r.unitKerja));
+    const targetRecs =
+      options?.includeRecommendations === false
+        ? []
+        : recommendations.filter((rec) => rec.studyId === studyId && matchesUnit(rec.unitKerja));
+
+    if (targetActs.length === 0 && targetRisks.length === 0 && targetRecs.length === 0) {
+      return { deletedActivities: 0, deletedRisks: 0, deletedRecommendations: 0 };
+    }
+
+    const studyObj = studies.find((s) => s.studyId === studyId);
+    const scopeLabel =
+      scope === 'ALL'
+        ? 'Seluruh Unit (Kajian Aktif)'
+        : scope === 'KANTOR_UP'
+        ? 'Kantor UP Kapuas'
+        : scope;
+
+    const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+    targetActs.forEach((act) => {
+      ops.push((batch) => batch.delete(doc(db, 'wla_activities', act.activityId)));
+    });
+    targetRisks.forEach((rk) => {
+      ops.push((batch) => batch.delete(doc(db, 'wla_risk_analyses', rk.riskId)));
+    });
+    targetRecs.forEach((rec) => {
+      ops.push((batch) => batch.delete(doc(db, 'wla_recommendations', rec.recommendationId)));
+    });
+
+    try {
+      const CHUNK = 380;
+      for (let i = 0; i < ops.length; i += CHUNK) {
+        const batch = writeBatch(db);
+        ops.slice(i, i + CHUNK).forEach((fn) => fn(batch));
+        if (i + CHUNK >= ops.length) {
+          appendAuditToBatch(batch, {
+            studyId,
+            action: 'DELETE',
+            entityType: 'study',
+            entityId: studyId,
+            entityLabel: clampStr(
+              `${studyObj?.title || 'Kajian WLA'} — Reset ke 0 (${scopeLabel})`,
+              256
+            ),
+            changeSummary: `Reset data WLA ke 0 pada cakupan ${scopeLabel}: ${targetActs.length} aktivitas, ${targetRisks.length} risiko, dan ${targetRecs.length} rekomendasi usulan dikosongkan.`,
+            beforeData: {
+              scope: scopeLabel,
+              deletedActivities: targetActs.length,
+              deletedRisks: targetRisks.length,
+              deletedRecommendations: targetRecs.length,
+            },
+            afterData: {
+              totalAktivitas: 0,
+              totalWorkhourMenit: 0,
+              totalRisiko: 0,
+            },
+          });
+        }
+        await batch.commit();
+      }
+
+      await logActivity({
+        action: 'DELETE',
+        entityType: 'wla',
+        entityId: studyId,
+        entityName: clampStr(studyObj?.title || 'Kajian WLA', 200),
+        description: `Reset data WLA ke 0 (${scopeLabel}): ${targetActs.length} aktivitas, ${targetRisks.length} risiko, ${targetRecs.length} rekomendasi dihapus.`,
+      });
+
+      return {
+        deletedActivities: targetActs.length,
+        deletedRisks: targetRisks.length,
+        deletedRecommendations: targetRecs.length,
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'wla_activities');
+      return { deletedActivities: 0, deletedRisks: 0, deletedRecommendations: 0 };
+    }
+  };
+
   return {
     studies,
     workTimeParamsList,
@@ -1915,5 +2025,6 @@ export const useWla = (enabled: boolean = true) => {
     saveRecommendation,
     executeWlaWorkbookImport,
     syncApprovedRecommendationsToFtk,
+    resetStudyToZero,
   };
 };

@@ -54,8 +54,10 @@ interface WlaDashboardTabProps {
   onChangeKategoriFilter: (val: string) => void;
   canManage: boolean;
   hasAnyStudy: boolean;
+  totalStudyActivities?: number;
   onSeedDefaultStudy: () => Promise<void>;
   onOpenImport: () => void;
+  onAddActivity?: () => void;
   onNavigateTab: (
     tab:
       | 'structure'
@@ -91,59 +93,147 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
   onChangeKategoriFilter,
   canManage,
   hasAnyStudy,
+  totalStudyActivities = 0,
   onSeedDefaultStudy,
   onOpenImport,
+  onAddActivity,
   onNavigateTab,
 }) => {
   const [seeding, setSeeding] = useState(false);
   const [chartScope, setChartScope] = useState<'bidang' | 'unit'>('bidang');
   const k = evaluation.kpis;
 
+  const hasFilters =
+    bidangFilter !== 'ALL' ||
+    jabatanFilter !== 'ALL' ||
+    gradeFilter !== 'ALL' ||
+    lokasiFilter !== 'ALL' ||
+    kategoriFilter !== 'ALL';
+
+  const resetAllFilters = () => {
+    onChangeBidangFilter('ALL');
+    onChangeJabatanFilter('ALL');
+    onChangeGradeFilter('ALL');
+    onChangeLokasiFilter('ALL');
+    onChangeKategoriFilter('ALL');
+  };
+
   if (!hasAnyStudy || evaluation.evaluatedActivities.length === 0) {
     return (
-      <SectionCard>
-        <EmptyState
-          icon={Activity}
-          title={
-            !hasAnyStudy
-              ? 'Belum Ada Kajian Work Load Analysis (WLA)'
-              : 'Belum Ada Aktivitas Pekerjaan pada Filter Ini'
-          }
-          description="Muat dataset standar PT PLN Nusantara Power UP Kapuas (Kantor UP Kapuas & 4 Unit Layanan, Simulasi Waktu Kerja, serta Matriks Risiko) atau impor langsung file Excel Work Load Analysis."
-          action={
-            canManage ? (
+      <div className="space-y-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <MetricCard
+            title="Total Aktivitas Kerja"
+            value={0}
+            unit="Aktivitas"
+            subtitle="0 jabatan teranalisis"
+            icon={Activity}
+            accent="navy"
+          />
+          <MetricCard
+            title="Total Workhour (Jam)"
+            value={0}
+            unit="Jam/Thn"
+            subtitle="0 menit/tahun"
+            icon={Clock}
+            accent="blue"
+          />
+          <MetricCard
+            title="Kebutuhan Personel WLA"
+            value={0}
+            unit="Orang"
+            subtitle={`Pembanding FTK Ideal: ${k.totalFtkIdeal} org`}
+            icon={Users}
+            accent="cyan"
+          />
+          <MetricCard
+            title="Existing Aktif (PLN + TAD)"
+            value={k.totalPegawaiEksisting}
+            unit="Orang"
+            subtitle={`${k.totalExistingPln} PLN · ${k.totalExistingTad} TAD`}
+            icon={UserCheck}
+            accent="blue"
+          />
+          <MetricCard
+            title="Utilisasi Rata-rata"
+            value="0%"
+            subtitle="Beban kerja vs kapasitas efektif"
+            icon={Gauge}
+            accent="emerald"
+          />
+        </div>
+
+        <SectionCard>
+          <EmptyState
+            icon={Activity}
+            title={
+              !hasAnyStudy
+                ? 'Belum Ada Kajian Work Load Analysis (WLA)'
+                : hasFilters && totalStudyActivities > 0
+                ? 'Tidak Ada Aktivitas Pekerjaan pada Filter Ini'
+                : 'Data Aktivitas WLA Saat Ini Kosong (0)'
+            }
+            description={
+              hasFilters && totalStudyActivities > 0
+                ? 'Filter yang dipilih tidak memiliki aktivitas. Reset filter untuk menampilkan seluruh aktivitas kajian.'
+                : 'Total aktivitas, total workhour, dan kebutuhan personel WLA saat ini bernilai 0. Impor file Excel WLA, tambah aktivitas manual, atau muat kajian standar UP Kapuas.'
+            }
+            action={
               <div className="flex flex-wrap items-center justify-center gap-3">
-                {!hasAnyStudy && (
+                {hasFilters && totalStudyActivities > 0 && (
                   <button
                     type="button"
-                    disabled={seeding}
-                    onClick={async () => {
-                      setSeeding(true);
-                      try {
-                        await onSeedDefaultStudy();
-                      } finally {
-                        setSeeding(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold disabled:opacity-50"
+                    onClick={resetAllFilters}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-xs font-bold text-[#173B65] dark:text-slate-200"
                   >
-                    <Sparkles size={15} />
-                    {seeding ? 'Memuat Kajian Standar...' : 'Muat Kajian Standar UP Kapuas'}
+                    Reset Filter
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={onOpenImport}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                >
-                  <Upload size={15} />
-                  Impor Excel WLA
-                </button>
+                {canManage && (
+                  <>
+                    {onAddActivity && hasAnyStudy && (
+                      <button
+                        type="button"
+                        onClick={onAddActivity}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold"
+                      >
+                        <Activity size={15} />
+                        Tambah Aktivitas
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onOpenImport}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                    >
+                      <Upload size={15} />
+                      Impor Excel WLA
+                    </button>
+                    {(!hasAnyStudy || totalStudyActivities === 0) && (
+                      <button
+                        type="button"
+                        disabled={seeding}
+                        onClick={async () => {
+                          setSeeding(true);
+                          try {
+                            await onSeedDefaultStudy();
+                          } finally {
+                            setSeeding(false);
+                          }
+                        }}
+                        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#173B65] hover:bg-[#0072BC] text-white text-xs font-bold disabled:opacity-50"
+                      >
+                        <Sparkles size={15} />
+                        {seeding ? 'Memuat Kajian Standar...' : 'Muat Kajian Standar UP Kapuas'}
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
-            ) : undefined
-          }
-        />
-      </SectionCard>
+            }
+          />
+        </SectionCard>
+      </div>
     );
   }
 
@@ -194,13 +284,6 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
     'FTK Ideal': u.totalFtkIdeal,
     'Existing Aktif': u.totalEksisting,
   }));
-
-  const hasFilters =
-    bidangFilter !== 'ALL' ||
-    jabatanFilter !== 'ALL' ||
-    gradeFilter !== 'ALL' ||
-    lokasiFilter !== 'ALL' ||
-    kategoriFilter !== 'ALL';
 
   return (
     <div className="space-y-6">
@@ -300,13 +383,7 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
           {hasFilters && (
             <button
               type="button"
-              onClick={() => {
-                onChangeBidangFilter('ALL');
-                onChangeJabatanFilter('ALL');
-                onChangeGradeFilter('ALL');
-                onChangeLokasiFilter('ALL');
-                onChangeKategoriFilter('ALL');
-              }}
+              onClick={resetAllFilters}
               className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200"
             >
               Reset Filter
