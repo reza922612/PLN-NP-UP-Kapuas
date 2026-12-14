@@ -1209,7 +1209,7 @@
     },
     "WlaStudy": {
       "title": "WlaStudy",
-      "description": "Work Load Analysis (WLA) study header with version tracking and Draft/Review/Final governance",
+      "description": "Work Load Analysis (WLA) study header with version tracking and multi-stage approval governance",
       "type": "object",
       "properties": {
         "studyId": { "type": "string", "maxLength": 128 },
@@ -1217,13 +1217,17 @@
         "tahunKajian": { "type": "number" },
         "versiKajian": { "type": "string", "maxLength": 32 },
         "versionNumber": { "type": "number" },
-        "status": { "type": "string", "enum": ["Draft", "Review", "Final"] },
+        "status": { "type": "string", "enum": ["Draft", "Dalam Validasi", "Disetujui", "Final", "Revisi", "Review"] },
         "picPenyusun": { "type": "string", "maxLength": 256 },
         "reviewer": { "type": "string", "maxLength": 256 },
         "tanggalKajian": { "type": "string", "format": "date", "maxLength": 32 },
         "catatanPerubahan": { "type": "string", "maxLength": 1000 },
+        "catatanValidasi": { "type": "string", "maxLength": 1000 },
         "parentStudyId": { "type": "string", "maxLength": 128 },
         "unitScopeLabel": { "type": "string", "maxLength": 256 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 256 },
+        "approvedAt": { "type": "string", "maxLength": 64 },
         "finalizedByUid": { "type": "string", "maxLength": 128 },
         "finalizedByName": { "type": "string", "maxLength": 256 },
         "finalizedAt": { "type": "string", "maxLength": 64 },
@@ -1259,6 +1263,8 @@
         "jamKerjaPerHari": { "type": "number" },
         "menitKerjaPerHari": { "type": "number" },
         "metodePembulatan": { "type": "string", "enum": ["ceil", "round", "floor", "threshold_05"] },
+        "skenarioLabel": { "type": "string", "maxLength": 128 },
+        "bidangOverrides": { "type": "array" },
         "catatanSimulasi": { "type": "string", "maxLength": 1000 },
         "updatedByUid": { "type": "string", "maxLength": 128 },
         "updatedByName": { "type": "string", "maxLength": 256 },
@@ -1274,7 +1280,7 @@
     },
     "WlaActivity": {
       "title": "WlaActivity",
-      "description": "Work Load Analysis master activity record per unit, bidang, subbidang, and position",
+      "description": "Work Load Analysis master activity record per unit, bidang, plant site, and position",
       "type": "object",
       "properties": {
         "activityId": { "type": "string", "maxLength": 128 },
@@ -1284,9 +1290,14 @@
         "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
         "bidang": { "type": "string", "maxLength": 256 },
         "subBidang": { "type": "string", "maxLength": 256 },
+        "lokasiPembangkit": { "type": "string", "maxLength": 160 },
+        "kategoriAktivitas": { "type": "string", "maxLength": 160 },
         "namaJabatan": { "type": "string", "maxLength": 256 },
         "jenjangJabatan": { "type": "string", "maxLength": 128 },
         "positionGrade": { "type": "string", "maxLength": 64 },
+        "roleMul": { "type": "string", "maxLength": 160 },
+        "roleTeamLeader": { "type": "string", "maxLength": 160 },
+        "roleStaff": { "type": "string", "maxLength": 160 },
         "uraianJabatan": { "type": "string", "maxLength": 1000 },
         "targetKinerja": { "type": "string", "maxLength": 500 },
         "namaAktivitas": { "type": "string", "maxLength": 500 },
@@ -1315,7 +1326,7 @@
     },
     "WlaRiskItem": {
       "title": "WlaRiskItem",
-      "description": "Workload risk analysis and non-headcount / staffing mitigation plan (Analisa Resiko)",
+      "description": "Workload risk analysis and staffing/operational mitigation plan (Analisa Resiko)",
       "type": "object",
       "properties": {
         "riskId": { "type": "string", "maxLength": 128 },
@@ -1323,11 +1334,14 @@
         "nomorUrut": { "type": "number" },
         "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
         "bidang": { "type": "string", "maxLength": 256 },
+        "lokasiPembangkit": { "type": "string", "maxLength": 160 },
         "namaJabatan": { "type": "string", "maxLength": 256 },
         "risikoBebanKerja": { "type": "string", "maxLength": 500 },
         "penyebabRisiko": { "type": "string", "maxLength": 800 },
         "dampak": { "type": "string", "maxLength": 800 },
         "mitigasi": { "type": "string", "maxLength": 1000 },
+        "rekomendasiTindakLanjut": { "type": "string", "maxLength": 1000 },
+        "gapPersonel": { "type": "number" },
         "kategoriMitigasi": { "type": "string", "enum": ["Redistribusi Beban Kerja", "Otomatisasi & Digitalisasi", "Perbaikan Proses Kerja", "Pengaturan Shift / Kerja", "Penambahan / Pemenuhan SDM", "Pelatihan & Pengembangan Kompetensi"] },
         "pic": { "type": "string", "maxLength": 256 },
         "statusMitigasi": { "type": "string", "enum": ["Belum Dimulai", "Dalam Proses", "Selesai", "Pemantauan Berkala"] },
@@ -1350,15 +1364,50 @@
         "createdByUid", "createdByName", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
       ]
     },
+    "WlaFulfillmentRecommendation": {
+      "title": "WlaFulfillmentRecommendation",
+      "description": "Prioritized personnel fulfillment and TAD/PLN strategy recommendations per WLA study",
+      "type": "object",
+      "properties": {
+        "recommendationId": { "type": "string", "maxLength": 128 },
+        "studyId": { "type": "string", "maxLength": 128 },
+        "unitKerja": { "type": "string", "enum": ["UP Kapuas", "ULPLTD Sei Raya", "ULPLTG/D Siantan", "ULPLTD Ketapang", "ULPLTD Sanggau dan Sintang"] },
+        "bidang": { "type": "string", "maxLength": 256 },
+        "lokasiPembangkit": { "type": "string", "maxLength": 160 },
+        "namaJabatan": { "type": "string", "maxLength": 256 },
+        "kebutuhanWla": { "type": "number" },
+        "existingPln": { "type": "number" },
+        "existingTad": { "type": "number" },
+        "gapPersonel": { "type": "number" },
+        "utilisasiPct": { "type": "number" },
+        "prioritas": { "type": "string", "enum": ["Tinggi", "Menengah", "Rendah"] },
+        "strategiPemenuhan": { "type": "string", "enum": ["Penambahan Pegawai PLN", "Penambahan Tenaga Alih Daya (TAD)", "Redistribusi Pegawai Existing", "Redistribusi TAD Existing", "Pengembangan Kompetensi", "Digitalisasi / Penyederhanaan Proses", "Kombinasi Alternatif"] },
+        "rekomendasiJumlahPln": { "type": "number" },
+        "rekomendasiJumlahTad": { "type": "number" },
+        "alasanKajian": { "type": "string", "maxLength": 1000 },
+        "statusUsulan": { "type": "string", "enum": ["Usulan Analitik", "Dalam Review", "Disetujui", "Ditolak"] },
+        "catatanReviewer": { "type": "string", "maxLength": 1000 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "recommendationId", "studyId", "unitKerja", "bidang", "namaJabatan",
+        "kebutuhanWla", "existingPln", "existingTad", "gapPersonel", "utilisasiPct",
+        "prioritas", "strategiPemenuhan", "rekomendasiJumlahPln", "rekomendasiJumlahTad",
+        "alasanKajian", "statusUsulan", "updatedByUid", "updatedByName", "createdAt", "updatedAt"
+      ]
+    },
     "WlaAuditLog": {
       "title": "WlaAuditLog",
-      "description": "Immutable audit trail for WLA study parameters, activities, risks, version cloning, and FTK approvals",
+      "description": "Immutable audit trail for WLA study parameters, activities, risks, recommendations, version cloning, and FTK approvals",
       "type": "object",
       "properties": {
         "auditId": { "type": "string", "maxLength": 128 },
         "studyId": { "type": "string", "maxLength": 128 },
-        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "IMPORT", "STATUS_CHANGE", "VERSION_CLONE", "FTK_SYNC", "PARAMS"] },
-        "entityType": { "type": "string", "enum": ["study", "activity", "worktime_params", "risk", "bulk_import", "ftk_sync"] },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "IMPORT", "STATUS_CHANGE", "VERSION_CLONE", "FTK_SYNC", "PARAMS", "RECOMMENDATION"] },
+        "entityType": { "type": "string", "enum": ["study", "activity", "worktime_params", "risk", "bulk_import", "ftk_sync", "recommendation"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityLabel": { "type": "string", "maxLength": 256 },
         "changeSummary": { "type": "string", "maxLength": 512 },
@@ -2015,6 +2064,10 @@
     "wla_risk_analyses/{riskId}": {
       "schema": "WlaRiskItem",
       "description": "Workload risk analysis and mitigation records"
+    },
+    "wla_recommendations/{recommendationId}": {
+      "schema": "WlaFulfillmentRecommendation",
+      "description": "Prioritized personnel and TAD fulfillment recommendations per WLA study"
     },
     "wla_audit_logs/{auditId}": {
       "schema": "WlaAuditLog",

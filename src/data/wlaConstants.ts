@@ -1,8 +1,11 @@
 import {
   SppdUnitWork,
+  WlaFulfillmentPriority,
+  WlaFulfillmentStrategy,
   WlaMitigationCategory,
   WlaMitigationStatus,
   WlaRoundingMode,
+  WlaStudyStatus,
   WlaWorkTimeParams,
 } from '../types';
 
@@ -14,12 +17,37 @@ export const WLA_UNITS: SppdUnitWork[] = [
   'ULPLTD Sanggau dan Sintang',
 ];
 
+export const WLA_UNIT_LAYANAN_LIST: SppdUnitWork[] = [
+  'ULPLTD Sei Raya',
+  'ULPLTG/D Siantan',
+  'ULPLTD Ketapang',
+  'ULPLTD Sanggau dan Sintang',
+];
+
 export const WLA_UNIT_SHORT_LABELS: Record<SppdUnitWork, string> = {
-  'UP Kapuas': 'UP Kapuas',
+  'UP Kapuas': 'Kantor UP Kapuas',
   'ULPLTD Sei Raya': 'ULPLTD Sei Raya',
   'ULPLTG/D Siantan': 'ULPLTG/D Siantan',
   'ULPLTD Ketapang': 'ULPLTD Ketapang',
   'ULPLTD Sanggau dan Sintang': 'ULPLTD Sanggau & Sintang',
+};
+
+export const WLA_PLANT_LOCATIONS: Record<SppdUnitWork, string[]> = {
+  'UP Kapuas': ['Kantor UP Kapuas'],
+  'ULPLTD Sei Raya': ['PLTD Sei Raya', 'PLTD Sei Wie'],
+  'ULPLTG/D Siantan': ['PLTD Siantan', 'PLTG Siantan', 'PLTG/D Siantan'],
+  'ULPLTD Ketapang': ['PLTD Sukaharja'],
+  'ULPLTD Sanggau dan Sintang': ['PLTD Menyurai', 'PLTD Sawai Lama', 'PLTD Sawai Baru'],
+};
+
+export const getPlantsForWlaUnit = (unit?: SppdUnitWork | 'ALL' | 'KANTOR_UP'): string[] => {
+  if (!unit || unit === 'ALL') {
+    return Array.from(new Set(Object.values(WLA_PLANT_LOCATIONS).flat()));
+  }
+  if (unit === 'KANTOR_UP') {
+    return WLA_PLANT_LOCATIONS['UP Kapuas'];
+  }
+  return WLA_PLANT_LOCATIONS[unit] || [];
 };
 
 export interface WlaBidangNode {
@@ -30,7 +58,7 @@ export interface WlaBidangNode {
 
 export const WLA_UP_KAPUAS_BIDANG_STRUCTURE: WlaBidangNode[] = [
   {
-    bidang: 'Manager UP',
+    bidang: 'Manager Unit Pembangkitan Kapuas',
     subBidangs: ['Manajemen Unit Pembangkitan'],
     unitScope: 'UP Kapuas',
   },
@@ -49,6 +77,7 @@ export const WLA_UP_KAPUAS_BIDANG_STRUCTURE: WlaBidangNode[] = [
       'Rendal Pemeliharaan',
       'Management Outage',
       'Inventory Control dan Gudang',
+      'Administrasi Gudang',
       'Koordinasi Bidang Pemeliharaan',
     ],
     unitScope: 'UP Kapuas',
@@ -85,38 +114,78 @@ export const WLA_UP_KAPUAS_BIDANG_STRUCTURE: WlaBidangNode[] = [
   },
 ];
 
-export const WLA_UL_BIDANG_STRUCTURE: WlaBidangNode[] = [
-  {
+export const WLA_UL_COMMON_BIDANG_NODES: Record<string, WlaBidangNode> = {
+  manager: {
     bidang: 'Manager UL',
-    subBidangs: ['Manajemen Unit Layanan'],
+    subBidangs: ['Manajemen Unit Layanan', 'Administrasi Umum'],
     unitScope: 'UL',
   },
-  {
-    bidang: 'Bidang Operasi UL',
-    subBidangs: ['Operasi Pembangkit', 'Rendal Operasi UL'],
+  pemeliharaan: {
+    bidang: 'Bidang Pemeliharaan',
+    subBidangs: ['Pemeliharaan Mesin & Alat Bantu', 'Pemeliharaan Listrik, Kontrol & Instrumen', 'Logistik'],
     unitScope: 'UL',
   },
-  {
-    bidang: 'Bidang Pemeliharaan UL',
-    subBidangs: ['Pemeliharaan Mesin', 'Pemeliharaan Listrik & Kontrol'],
+  operasi: {
+    bidang: 'Bidang Operasi',
+    subBidangs: ['Operasi Pembangkit', 'Rendal Operasi UL', 'Kinerja Operasi'],
     unitScope: 'UL',
   },
-  {
-    bidang: 'Bidang K3, Lingkungan dan Keamanan UL',
-    subBidangs: ['K3, Lingkungan dan Keamanan'],
+  k3l: {
+    bidang: 'Bidang K3L dan Keamanan',
+    subBidangs: ['Keselamatan, Kesehatan Kerja, Lingkungan dan Keamanan'],
     unitScope: 'UL',
   },
-  {
-    bidang: 'Bidang Operasi dan Pemeliharaan UL',
+  opHar: {
+    bidang: 'Bidang Operasi dan Pemeliharaan',
     subBidangs: ['Operasi dan Pemeliharaan Terpadu'],
     unitScope: 'UL',
   },
+};
+
+export const WLA_UNIT_BIDANG_STRUCTURES: Record<SppdUnitWork, WlaBidangNode[]> = {
+  'UP Kapuas': WLA_UP_KAPUAS_BIDANG_STRUCTURE,
+  'ULPLTD Sei Raya': [
+    WLA_UL_COMMON_BIDANG_NODES.manager,
+    WLA_UL_COMMON_BIDANG_NODES.pemeliharaan,
+    WLA_UL_COMMON_BIDANG_NODES.operasi,
+    WLA_UL_COMMON_BIDANG_NODES.k3l,
+    WLA_UL_COMMON_BIDANG_NODES.opHar,
+  ],
+  'ULPLTG/D Siantan': [
+    WLA_UL_COMMON_BIDANG_NODES.manager,
+    WLA_UL_COMMON_BIDANG_NODES.pemeliharaan,
+    WLA_UL_COMMON_BIDANG_NODES.operasi,
+    WLA_UL_COMMON_BIDANG_NODES.k3l,
+  ],
+  'ULPLTD Ketapang': [
+    WLA_UL_COMMON_BIDANG_NODES.manager,
+    WLA_UL_COMMON_BIDANG_NODES.pemeliharaan,
+    WLA_UL_COMMON_BIDANG_NODES.operasi,
+    WLA_UL_COMMON_BIDANG_NODES.k3l,
+  ],
+  'ULPLTD Sanggau dan Sintang': [
+    WLA_UL_COMMON_BIDANG_NODES.manager,
+    WLA_UL_COMMON_BIDANG_NODES.pemeliharaan,
+    WLA_UL_COMMON_BIDANG_NODES.operasi,
+    WLA_UL_COMMON_BIDANG_NODES.k3l,
+    WLA_UL_COMMON_BIDANG_NODES.opHar,
+  ],
+};
+
+export const WLA_UL_BIDANG_STRUCTURE: WlaBidangNode[] = [
+  WLA_UL_COMMON_BIDANG_NODES.manager,
+  WLA_UL_COMMON_BIDANG_NODES.pemeliharaan,
+  WLA_UL_COMMON_BIDANG_NODES.operasi,
+  WLA_UL_COMMON_BIDANG_NODES.k3l,
+  WLA_UL_COMMON_BIDANG_NODES.opHar,
 ];
 
 export const getBidangStructureForUnit = (unit: SppdUnitWork): WlaBidangNode[] =>
-  unit === 'UP Kapuas' ? WLA_UP_KAPUAS_BIDANG_STRUCTURE : WLA_UL_BIDANG_STRUCTURE;
+  WLA_UNIT_BIDANG_STRUCTURES[unit] || WLA_UL_BIDANG_STRUCTURE;
 
-export const getAllBidangOptionsForUnit = (unit?: SppdUnitWork | 'ALL'): string[] => {
+export const getAllBidangOptionsForUnit = (
+  unit?: SppdUnitWork | 'ALL' | 'KANTOR_UP'
+): string[] => {
   if (!unit || unit === 'ALL') {
     return Array.from(
       new Set([
@@ -125,11 +194,28 @@ export const getAllBidangOptionsForUnit = (unit?: SppdUnitWork | 'ALL'): string[
       ])
     );
   }
+  if (unit === 'KANTOR_UP') {
+    return WLA_UP_KAPUAS_BIDANG_STRUCTURE.map((b) => b.bidang);
+  }
   return getBidangStructureForUnit(unit).map((b) => b.bidang);
 };
 
+export const WLA_ACTIVITY_CATEGORIES: string[] = [
+  'Aktivitas Rutin',
+  'Aktivitas Periodik',
+  'Aktivitas Insidentil',
+  'Aktivitas Administratif',
+  'Aktivitas Operasional',
+  'Aktivitas Pemeliharaan',
+  'Aktivitas K3L dan Keamanan',
+  'Aktivitas Engineering',
+  'Aktivitas Pengawasan',
+  'Aktivitas Pelaporan',
+  'Aktivitas Lainnya',
+];
+
 export const WLA_UP_KAPUAS_FLAT_LABELS: string[] = [
-  'Manager UP',
+  'Manager Unit Pembangkitan Kapuas',
   'Bidang Operasi',
   'Bidang Operasi – Rendal Operasi dan Niaga',
   'Bidang Operasi – Bahan Bakar',
@@ -187,6 +273,96 @@ export const WLA_ROUNDING_OPTIONS: { value: WlaRoundingMode; label: string; desc
   },
 ];
 
+export const WLA_WORKTIME_PRESETS: {
+  id: string;
+  label: string;
+  desc: string;
+  jamKerjaPerHari: number;
+  kelonggaranPribadiPct: number;
+}[] = [
+  {
+    id: 'standar-8h',
+    label: 'Standar 8 Jam Kerja / Hari',
+    desc: '480 menit/hari dengan kelonggaran pribadi 5% (~1.750 jam kerja efektif/tahun).',
+    jamKerjaPerHari: 8,
+    kelonggaranPribadiPct: 5,
+  },
+  {
+    id: 'efektif-6h',
+    label: 'Simulasi 6 Jam Kerja Efektif / Hari',
+    desc: '360 menit kerja efektif murni/hari (mengakomodasi waktu non-produktif/transisi di lapangan).',
+    jamKerjaPerHari: 6,
+    kelonggaranPribadiPct: 5,
+  },
+  {
+    id: 'efektif-7h',
+    label: 'Simulasi 7 Jam Kerja Efektif / Hari',
+    desc: '420 menit/hari untuk skenario beban kerja menengah.',
+    jamKerjaPerHari: 7,
+    kelonggaranPribadiPct: 5,
+  },
+];
+
+export const WLA_STUDY_STATUS_OPTIONS: WlaStudyStatus[] = [
+  'Draft',
+  'Dalam Validasi',
+  'Disetujui',
+  'Final',
+  'Revisi',
+];
+
+export const WLA_STUDY_STATUS_META: Record<
+  WlaStudyStatus,
+  { label: string; colorClass: string; desc: string }
+> = {
+  Draft: {
+    label: 'Draft',
+    colorClass: 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200',
+    desc: 'Penyusunan awal aktivitas dan parameter simulasi WLA.',
+  },
+  'Dalam Validasi': {
+    label: 'Dalam Validasi',
+    colorClass: 'bg-amber-500 text-white',
+    desc: 'Menunggu verifikasi atasan bidang / PIC WLA UP Kapuas.',
+  },
+  Review: {
+    label: 'Dalam Validasi',
+    colorClass: 'bg-amber-500 text-white',
+    desc: 'Sedang ditinjau oleh reviewer teknis.',
+  },
+  Disetujui: {
+    label: 'Disetujui',
+    colorClass: 'bg-sky-600 text-white',
+    desc: 'Sudah disetujui pejabat berwenang dan siap dikunci Final.',
+  },
+  Final: {
+    label: 'Final',
+    colorClass: 'bg-emerald-600 text-white',
+    desc: 'Baseline resmi terkunci untuk Kajian Kebutuhan Pegawai & FTK.',
+  },
+  Revisi: {
+    label: 'Revisi',
+    colorClass: 'bg-rose-600 text-white',
+    desc: 'Memerlukan perbaikan data beban kerja atau verifikasi ulang.',
+  },
+};
+
+export const WLA_FULFILLMENT_PRIORITIES: WlaFulfillmentPriority[] = [
+  'Tinggi',
+  'Menengah',
+  'Rendah',
+];
+
+export const WLA_FULFILLMENT_STRATEGIES: WlaFulfillmentStrategy[] = [
+  'Penambahan Pegawai PLN',
+  'Penambahan Tenaga Alih Daya (TAD)',
+  'Redistribusi Pegawai Existing',
+  'Redistribusi TAD Existing',
+  'Pengembangan Kompetensi',
+  'Digitalisasi / Penyederhanaan Proses',
+  'Kombinasi Alternatif',
+];
+
 export const WLA_MITIGATION_CATEGORIES: WlaMitigationCategory[] = [
   'Redistribusi Beban Kerja',
   'Otomatisasi & Digitalisasi',
@@ -219,12 +395,15 @@ export const DEFAULT_WLA_WORKTIME_PARAMS: Omit<
   jamKerjaPerHari: 8,
   menitKerjaPerHari: 480,
   metodePembulatan: 'ceil',
+  skenarioLabel: 'Standar 8 Jam Kerja/Hari',
+  bidangOverrides: [],
   catatanSimulasi:
     'Parameter dasar simulasi waktu kerja efektif tahunan mengacu pada kalender kerja 5 hari/minggu dan kebijakan jam kerja PT PLN Nusantara Power UP Kapuas.',
 };
 
 export type WlaReportPresetId =
   | 'wla-up-kapuas'
+  | 'wla-kantor-up'
   | 'wla-per-bidang'
   | 'wla-per-unit'
   | 'wla-per-jabatan'
@@ -233,44 +412,83 @@ export type WlaReportPresetId =
   | 'kebutuhan-personel'
   | 'gap-personel'
   | 'perbandingan-wla-ftk'
-  | 'analisis-risiko';
+  | 'analisis-risiko'
+  | 'kajian-kebutuhan-sdm'
+  | 'kajian-tad'
+  | 'kajian-pln'
+  | 'ringkasan-eksekutif';
 
 export interface WlaReportPresetMeta {
   id: WlaReportPresetId;
   title: string;
   subtitle: string;
   category: string;
+  supportsWordKajian?: boolean;
 }
 
 export const WLA_REPORT_PRESETS: WlaReportPresetMeta[] = [
   {
+    id: 'kajian-kebutuhan-sdm',
+    title: 'Kajian Kebutuhan Pegawai & TAD UP Kapuas (BAB I–VII)',
+    subtitle: 'Dokumen kajian lengkap 7 bab siap pengusulan penambahan/redistribusi personel (PDF & Word).',
+    category: 'Kajian Resmi',
+    supportsWordKajian: true,
+  },
+  {
+    id: 'kajian-pln',
+    title: 'Kajian Kebutuhan Pegawai PLN',
+    subtitle: 'Analisis khusus formasi pegawai organik PT PLN Nusantara Power vs kebutuhan beban kerja WLA.',
+    category: 'Kajian Resmi',
+    supportsWordKajian: true,
+  },
+  {
+    id: 'kajian-tad',
+    title: 'Kajian Kebutuhan Tenaga Alih Daya (TAD)',
+    subtitle: 'Evaluasi komposisi TAD existing, beban kerja penunjang/operasi, dan usulan kebutuhan TAD per site.',
+    category: 'Kajian Resmi',
+    supportsWordKajian: true,
+  },
+  {
+    id: 'ringkasan-eksekutif',
+    title: 'Executive Summary Kajian WLA',
+    subtitle: 'Ringkasan eksekutif indikator kunci, GAP personel, risiko kritis, dan prioritas usulan manajemen.',
+    category: 'Eksekutif',
+    supportsWordKajian: true,
+  },
+  {
     id: 'wla-up-kapuas',
-    title: 'Laporan WLA UP Kapuas Keseluruhan',
+    title: 'Laporan Konsolidasi WLA UP Kapuas',
     subtitle: 'Rekapitulasi menyeluruh beban kerja, kebutuhan personel WLA, eksisting, dan GAP seluruh UP Kapuas.',
     category: 'Eksekutif',
   },
   {
+    id: 'wla-kantor-up',
+    title: 'Laporan WLA Kantor UP Kapuas',
+    subtitle: 'Rekapitulasi khusus Bidang Kantor UP Kapuas (terpisah dari Unit Layanan).',
+    category: 'Per Unit',
+  },
+  {
     id: 'wla-per-bidang',
-    title: 'Laporan WLA per Bidang UP Kapuas',
-    subtitle: 'Analisis total workhour, utilisasi waktu, kebutuhan SDM, dan GAP pada tiap Bidang & Subbidang.',
+    title: 'Laporan WLA per Bidang & Subbidang',
+    subtitle: 'Analisis total workhour, utilisasi waktu, kebutuhan SDM, dan GAP pada tiap Bidang.',
     category: 'Per Bidang',
   },
   {
     id: 'wla-per-unit',
-    title: 'Laporan WLA per Unit Layanan',
-    subtitle: 'Perbandingan beban kerja dan kebutuhan tenaga kerja UP Kapuas serta 4 Unit Layanan.',
+    title: 'Laporan WLA per Unit Layanan & Pembangkit',
+    subtitle: 'Perbandingan beban kerja dan kebutuhan tenaga kerja Kantor UP Kapuas serta 4 Unit Layanan.',
     category: 'Per Unit',
   },
   {
     id: 'wla-per-jabatan',
-    title: 'Laporan WLA per Jabatan',
+    title: 'Laporan WLA per Jabatan (PLN / TAD / Gabungan)',
     subtitle: 'Evaluasi workhour, tingkat utilisasi (%), kebutuhan WLA, dan status GAP per jabatan.',
     category: 'Per Jabatan',
   },
   {
     id: 'wla-per-aktivitas',
-    title: 'Laporan Detail Aktivitas Pekerjaan',
-    subtitle: 'Daftar rincian seluruh aktivitas kerja, frekuensi, waktu standar (menit), output, dan manhour.',
+    title: 'Laporan Rekap Aktivitas WLA (Format Excel)',
+    subtitle: 'Daftar rincian aktivitas, MUL, Team Leader, Staff, frekuensi, waktu standar, output, dan workhour.',
     category: 'Aktivitas',
   },
   {
@@ -281,26 +499,26 @@ export const WLA_REPORT_PRESETS: WlaReportPresetMeta[] = [
   },
   {
     id: 'kebutuhan-personel',
-    title: 'Laporan Kebutuhan Personel WLA',
-    subtitle: 'Perhitungan FTE mentah vs pembulatan kebutuhan personel dan rekomendasi penempatan.',
+    title: 'Laporan Kebutuhan & Prioritas Usulan Personel',
+    subtitle: 'Perhitungan FTE mentah vs pembulatan kebutuhan personel dan prioritas pemenuhan Tinggi/Menengah/Rendah.',
     category: 'Personel',
   },
   {
     id: 'gap-personel',
-    title: 'Laporan GAP Personel WLA',
-    subtitle: 'Identifikasi jabatan kekurangan, terpenuhi, dan kelebihan personel berdasarkan selisih Eksisting – WLA.',
+    title: 'Laporan GAP Personel WLA (Kebutuhan − Existing)',
+    subtitle: 'Identifikasi jabatan kekurangan (GAP > 0), terpenuhi (GAP = 0), dan surplus berdasarkan Kebutuhan − Existing.',
     category: 'GAP',
   },
   {
     id: 'perbandingan-wla-ftk',
-    title: 'Laporan Perbandingan WLA vs FTK Ideal',
-    subtitle: 'Komparasi hasil kajian beban kerja (WLA) terhadap Formasi FTK Ideal dan pegawai eksisting SIMAP.',
+    title: 'Laporan Perbandingan WLA vs FTK Ideal vs Existing',
+    subtitle: 'Komparasi hasil kajian beban kerja (WLA) terhadap Formasi FTK Ideal, Pegawai PLN, dan TAD.',
     category: 'Komparasi FTK',
   },
   {
     id: 'analisis-risiko',
-    title: 'Laporan Analisis Risiko Beban Kerja',
-    subtitle: 'Matriks risiko beban kerja, penyebab, dampak operasional, mitigasi non-headcount, PIC, dan status.',
+    title: 'Risk Register & Analisis Risiko Beban Kerja',
+    subtitle: 'Matriks risiko 5×5, GAP terkait, dampak operasional, mitigasi, PIC, dan status tindak lanjut.',
     category: 'Risiko',
   },
 ];

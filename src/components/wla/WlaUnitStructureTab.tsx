@@ -8,22 +8,29 @@ import {
   Layers,
   AlertTriangle,
   CheckCircle2,
+  MapPin,
 } from 'lucide-react';
 import { SppdUnitWork } from '../../types';
 import {
+  WLA_PLANT_LOCATIONS,
   WLA_UNITS,
+  WLA_UNIT_LAYANAN_LIST,
   WLA_UNIT_SHORT_LABELS,
   WLA_UP_KAPUAS_BIDANG_STRUCTURE,
-  WLA_UL_BIDANG_STRUCTURE,
+  getBidangStructureForUnit,
 } from '../../data/wlaConstants';
-import { WlaWorkspaceEvaluation, normalizeWlaText } from '../../lib/wlaEngine';
+import {
+  WlaUnitScope,
+  WlaWorkspaceEvaluation,
+  normalizeWlaText,
+} from '../../lib/wlaEngine';
 import { SectionCard } from '../common/DashboardUI';
 import { cn } from '../../lib/utils';
 
 interface WlaUnitStructureTabProps {
   evaluation: WlaWorkspaceEvaluation;
-  unitScope: 'ALL' | SppdUnitWork;
-  onSelectUnitScope: (scope: 'ALL' | SppdUnitWork) => void;
+  unitScope: WlaUnitScope;
+  onSelectUnitScope: (scope: WlaUnitScope) => void;
   onDrillDown: (unit: SppdUnitWork, bidang?: string) => void;
 }
 
@@ -65,7 +72,7 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
           kebutuhanWla,
           eksisting,
           ftkIdeal,
-          gap: eksisting - kebutuhanWla,
+          gap: kebutuhanWla - eksisting,
         };
       });
 
@@ -73,6 +80,8 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
         Math.round(matched.reduce((s, x) => s + x.totalWorkhourJam, 0) * 100) / 100;
       const totalKebutuhanWla = matched.reduce((s, x) => s + x.kebutuhanPersonelWla, 0);
       const totalEksisting = matched.reduce((s, x) => s + x.pegawaiEksisting, 0);
+      const totalPln = matched.reduce((s, x) => s + x.existingPln, 0);
+      const totalTad = matched.reduce((s, x) => s + x.existingTad, 0);
       const totalFtk = matched.reduce((s, x) => s + x.ftkIdeal, 0);
       const totalActivities = matched.reduce((s, x) => s + x.activityCount, 0);
 
@@ -84,23 +93,26 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
         totalWorkhourJam,
         totalKebutuhanWla,
         totalEksisting,
+        totalPln,
+        totalTad,
         totalFtk,
-        gap: totalEksisting - totalKebutuhanWla,
+        gap: totalKebutuhanWla - totalEksisting,
       };
     });
   }, [evaluation.jabatanEvaluations]);
 
-  const ulUnits = WLA_UNITS.filter((u) => u !== 'UP Kapuas');
-
   const ulBreakdown = useMemo(() => {
     const posList = evaluation.jabatanEvaluations.filter((j) => j.unitKerja === selectedUl);
-    return WLA_UL_BIDANG_STRUCTURE.map((node) => {
+    const structure = getBidangStructureForUnit(selectedUl);
+    return structure.map((node) => {
       const nodeNorm = normalizeWlaText(node.bidang);
       const matched = posList.filter((p) => normalizeWlaText(p.bidang) === nodeNorm);
       const workhourJam =
         Math.round(matched.reduce((s, x) => s + x.totalWorkhourJam, 0) * 100) / 100;
       const kebutuhanWla = matched.reduce((s, x) => s + x.kebutuhanPersonelWla, 0);
       const eksisting = matched.reduce((s, x) => s + x.pegawaiEksisting, 0);
+      const existingPln = matched.reduce((s, x) => s + x.existingPln, 0);
+      const existingTad = matched.reduce((s, x) => s + x.existingTad, 0);
       const ftkIdeal = matched.reduce((s, x) => s + x.ftkIdeal, 0);
       const activityCount = matched.reduce((s, x) => s + x.activityCount, 0);
       return {
@@ -111,8 +123,10 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
         workhourJam,
         kebutuhanWla,
         eksisting,
+        existingPln,
+        existingTad,
         ftkIdeal,
-        gap: eksisting - kebutuhanWla,
+        gap: kebutuhanWla - eksisting,
       };
     });
   }, [evaluation.jabatanEvaluations, selectedUl]);
@@ -123,12 +137,18 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {WLA_UNITS.map((unit) => {
           const summary = evaluation.byUnit.find((u) => u.label === unit);
-          const selected = unitScope === unit;
+          const selected =
+            unitScope === unit || (unitScope === 'KANTOR_UP' && unit === 'UP Kapuas');
           const gap = summary?.totalGapPersonel ?? 0;
+          const plants = WLA_PLANT_LOCATIONS[unit] || [];
           return (
             <div
               key={unit}
-              onClick={() => onSelectUnitScope(selected ? 'ALL' : unit)}
+              onClick={() =>
+                onSelectUnitScope(
+                  selected ? 'ALL' : unit === 'UP Kapuas' ? 'KANTOR_UP' : unit
+                )
+              }
               className={cn(
                 'corporate-card p-4 cursor-pointer transition-all hover:border-[#0072BC]/50',
                 selected && 'ring-2 ring-[#0072BC] border-[#0072BC]'
@@ -139,11 +159,16 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
                   <div className="w-8 h-8 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] flex items-center justify-center shrink-0">
                     <Building2 size={15} />
                   </div>
-                  <h4 className="text-xs font-extrabold text-[#173B65] dark:text-slate-100 truncate">
-                    {WLA_UNIT_SHORT_LABELS[unit]}
-                  </h4>
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-extrabold text-[#173B65] dark:text-slate-100 truncate">
+                      {WLA_UNIT_SHORT_LABELS[unit]}
+                    </h4>
+                    <p className="text-[10px] text-slate-400 truncate">
+                      {plants.join(', ')}
+                    </p>
+                  </div>
                 </div>
-                {gap < 0 ? (
+                {gap > 0 ? (
                   <AlertTriangle size={14} className="text-red-500 shrink-0" />
                 ) : (
                   <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />
@@ -174,10 +199,10 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
                   <p
                     className={cn(
                       'font-extrabold',
-                      gap < 0
+                      gap > 0
                         ? 'text-red-600 dark:text-red-400'
-                        : gap > 0
-                        ? 'text-amber-600 dark:text-amber-400'
+                        : gap < 0
+                        ? 'text-sky-600 dark:text-sky-400'
                         : 'text-emerald-600 dark:text-emerald-400'
                     )}
                   >
@@ -186,13 +211,17 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
                 </div>
               </div>
 
+              <div className="mt-2 text-[10px] text-slate-400 font-semibold tabular-nums">
+                PLN: {summary?.totalExistingPln || 0} · TAD: {summary?.totalExistingTad || 0}
+              </div>
+
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onDrillDown(unit);
                 }}
-                className="mt-3 w-full py-1.5 rounded-lg bg-[#F4F8FB] dark:bg-[#091426] hover:bg-[#EAF6FC] dark:hover:bg-[#0072BC]/20 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] inline-flex items-center justify-center gap-1 transition-colors"
+                className="mt-2.5 w-full py-1.5 rounded-lg bg-[#F4F8FB] dark:bg-[#091426] hover:bg-[#EAF6FC] dark:hover:bg-[#0072BC]/20 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] inline-flex items-center justify-center gap-1 transition-colors"
               >
                 Lihat Aktivitas Unit <ArrowRight size={12} />
               </button>
@@ -201,18 +230,18 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
         })}
       </div>
 
-      {/* Section A: Struktur Organisasi WLA UP Kapuas (7 Bidang / 18 Node) */}
+      {/* Section A: Struktur Organisasi WLA Kantor UP Kapuas */}
       <SectionCard
-        title="A. Struktur Organisasi Beban Kerja UP Kapuas (Bidang & Subbidang)"
-        subtitle="Pemetaan Manager UP, Bidang Operasi, Pemeliharaan, Engineering, Business Support, K3 & Keamanan, dan Lingkungan"
+        title="A. Struktur Organisasi WLA Kantor UP Kapuas (Terpisah dari Unit Layanan)"
+        subtitle="Manager UP Kapuas, Bidang Operasi, Pemeliharaan, Engineering, Business Support, K3 & Keamanan, dan Lingkungan"
         icon={GitBranch}
         action={
           <button
             type="button"
             onClick={() => onDrillDown('UP Kapuas')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0072BC] text-white text-xs font-bold hover:bg-[#173B65]"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0072BC] text-white text-xs font-bold hover:bg-[#173B65] whitespace-nowrap shrink-0"
           >
-            Buka Master UP Kapuas <ArrowRight size={13} />
+            Buka Master Kantor UP <ArrowRight size={13} />
           </button>
         }
       >
@@ -229,7 +258,7 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
                   </h4>
                   <p className="text-[10px] font-semibold text-slate-400 tabular-nums">
                     {blk.jabatanCount} Jabatan · {blk.totalActivities} Aktivitas ·{' '}
-                    {fmt(blk.totalWorkhourJam, 0)} Jam/Thn
+                    {fmt(blk.totalWorkhourJam, 0)} Jam/Thn · PLN {blk.totalPln} / TAD {blk.totalTad}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0 tabular-nums">
@@ -273,11 +302,11 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
                       </span>
                       <span
                         className={cn(
-                          'min-w-[52px] text-right',
-                          sub.gap < 0
+                          'min-w-[60px] text-right',
+                          sub.gap > 0
                             ? 'text-red-600 dark:text-red-400'
-                            : sub.gap > 0
-                            ? 'text-amber-600 dark:text-amber-400'
+                            : sub.gap < 0
+                            ? 'text-sky-600 dark:text-sky-400'
                             : 'text-emerald-600 dark:text-emerald-400'
                         )}
                       >
@@ -292,20 +321,20 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
         </div>
       </SectionCard>
 
-      {/* Section B: Struktur Bidang pada 4 Unit Layanan */}
+      {/* Section B: Struktur Bidang & Lokasi Pembangkit 4 Unit Layanan */}
       <SectionCard
-        title="B. Struktur Bidang Unit Layanan (ULPLTD / ULPLTG-D)"
-        subtitle="Pilih Unit Layanan untuk meninjau rincian beban kerja per bidang (Manager UL, Operasi, Pemeliharaan, K3L)"
+        title="B. Struktur Bidang & Lokasi Pembangkit pada 4 Unit Layanan"
+        subtitle={`Pembangkit ${selectedUl}: ${(WLA_PLANT_LOCATIONS[selectedUl] || []).join(', ')}`}
         icon={Layers}
         action={
           <div className="flex flex-wrap gap-1.5">
-            {ulUnits.map((ul) => (
+            {WLA_UNIT_LAYANAN_LIST.map((ul) => (
               <button
                 key={ul}
                 type="button"
                 onClick={() => setSelectedUl(ul)}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors',
+                  'px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0',
                   selectedUl === ul
                     ? 'bg-[#0072BC] text-white'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-[#EAF6FC]'
@@ -317,76 +346,100 @@ const WlaUnitStructureTab: React.FC<WlaUnitStructureTabProps> = ({
           </div>
         }
       >
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                <th className="py-2.5 pr-4">Bidang Unit Layanan</th>
-                <th className="py-2.5 px-3">Subbidang Cakupan</th>
-                <th className="py-2.5 px-3 text-right">Jabatan</th>
-                <th className="py-2.5 px-3 text-right">Aktivitas</th>
-                <th className="py-2.5 px-3 text-right">Total Workhour</th>
-                <th className="py-2.5 px-3 text-right">Kebutuhan WLA</th>
-                <th className="py-2.5 px-3 text-right">Eksisting SIMAP</th>
-                <th className="py-2.5 px-3 text-right">GAP (Eks–WLA)</th>
-                <th className="py-2.5 pl-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {ulBreakdown.map((row) => (
-                <tr key={row.bidang} className="hover:bg-[#F8FBFD] dark:hover:bg-slate-800/40">
-                  <td className="py-3 pr-4 font-bold text-[#173B65] dark:text-slate-100">
-                    {row.bidang}
-                  </td>
-                  <td className="py-3 px-3 text-[11px] text-slate-500 dark:text-slate-400">
-                    {row.subBidangs.join(' · ')}
-                  </td>
-                  <td className="py-3 px-3 text-right font-semibold tabular-nums">
-                    {row.jabatanCount}
-                  </td>
-                  <td className="py-3 px-3 text-right font-semibold tabular-nums">
-                    {row.activityCount}
-                  </td>
-                  <td className="py-3 px-3 text-right font-bold text-[#173B65] dark:text-slate-100 tabular-nums">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock size={12} className="text-[#0072BC]" />
-                      {fmt(row.workhourJam, 1)} Jam
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right font-extrabold text-[#0072BC] dark:text-[#72C8F1] tabular-nums">
-                    <span className="inline-flex items-center gap-1">
-                      <Users size={12} />
-                      {row.kebutuhanWla} Org
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right font-bold tabular-nums">
-                    {row.eksisting} Org
-                  </td>
-                  <td
-                    className={cn(
-                      'py-3 px-3 text-right font-extrabold tabular-nums',
-                      row.gap < 0
-                        ? 'text-red-600 dark:text-red-400'
-                        : row.gap > 0
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    )}
-                  >
-                    {row.gap > 0 ? `+${row.gap}` : row.gap}
-                  </td>
-                  <td className="py-3 pl-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onDrillDown(selectedUl, row.bidang)}
-                      className="px-2.5 py-1 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors"
-                    >
-                      Buka
-                    </button>
-                  </td>
+        <div className="space-y-4">
+          {/* Site / Lokasi Pembangkit pills summary for selected UL */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(WLA_PLANT_LOCATIONS[selectedUl] || []).map((plant) => {
+              const siteSum = evaluation.byLokasiPembangkit.find((s) =>
+                s.label.includes(plant)
+              );
+              return (
+                <div
+                  key={plant}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-800 text-[11px]"
+                >
+                  <MapPin size={12} className="text-[#0072BC]" />
+                  <span className="font-bold text-[#173B65] dark:text-slate-100">{plant}</span>
+                  <span className="text-slate-500 tabular-nums">
+                    {siteSum ? `${fmt(siteSum.totalWorkhourJam, 0)} jam · WLA ${siteSum.totalKebutuhanWla} org` : '0 aktivitas'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  <th className="py-2.5 pr-4">Bidang Unit Layanan</th>
+                  <th className="py-2.5 px-3">Subbidang Cakupan</th>
+                  <th className="py-2.5 px-3 text-right">Jabatan</th>
+                  <th className="py-2.5 px-3 text-right">Aktivitas</th>
+                  <th className="py-2.5 px-3 text-right">Total Workhour</th>
+                  <th className="py-2.5 px-3 text-right">Kebutuhan WLA</th>
+                  <th className="py-2.5 px-3 text-right">PLN / TAD</th>
+                  <th className="py-2.5 px-3 text-right">GAP (Keb−Eks)</th>
+                  <th className="py-2.5 pl-3 text-right">Aksi</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {ulBreakdown.map((row) => (
+                  <tr key={row.bidang} className="hover:bg-[#F8FBFD] dark:hover:bg-slate-800/40">
+                    <td className="py-3 pr-4 font-bold text-[#173B65] dark:text-slate-100">
+                      {row.bidang}
+                    </td>
+                    <td className="py-3 px-3 text-[11px] text-slate-500 dark:text-slate-400">
+                      {row.subBidangs.join(' · ')}
+                    </td>
+                    <td className="py-3 px-3 text-right font-semibold tabular-nums">
+                      {row.jabatanCount}
+                    </td>
+                    <td className="py-3 px-3 text-right font-semibold tabular-nums">
+                      {row.activityCount}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold text-[#173B65] dark:text-slate-100 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock size={12} className="text-[#0072BC]" />
+                        {fmt(row.workhourJam, 1)} Jam
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right font-extrabold text-[#0072BC] dark:text-[#72C8F1] tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Users size={12} />
+                        {row.kebutuhanWla} Org
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold tabular-nums whitespace-nowrap">
+                      {row.existingPln} / {row.existingTad}{' '}
+                      <span className="text-slate-400">({row.eksisting})</span>
+                    </td>
+                    <td
+                      className={cn(
+                        'py-3 px-3 text-right font-extrabold tabular-nums',
+                        row.gap > 0
+                          ? 'text-red-600 dark:text-red-400'
+                          : row.gap < 0
+                          ? 'text-sky-600 dark:text-sky-400'
+                          : 'text-emerald-600 dark:text-emerald-400'
+                      )}
+                    >
+                      {row.gap > 0 ? `+${row.gap}` : row.gap}
+                    </td>
+                    <td className="py-3 pl-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onDrillDown(selectedUl, row.bidang)}
+                        className="px-2.5 py-1 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#0072BC] hover:text-white transition-colors"
+                      >
+                        Buka
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </SectionCard>
     </div>

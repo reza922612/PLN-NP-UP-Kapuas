@@ -1,12 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, Calculator, Save, Loader2, Upload } from 'lucide-react';
-import { Employee, SppdUnitWork, WlaActivity } from '../../types';
+import { Employee, SppdUnitWork, TadEmployee, WlaActivity } from '../../types';
 import {
   getAllBidangOptionsForUnit,
   getBidangStructureForUnit,
+  getPlantsForWlaUnit,
+  WLA_ACTIVITY_CATEGORIES,
   WLA_SATUAN_OPTIONS,
   WLA_UNITS,
 } from '../../data/wlaConstants';
+import {
+  isEmployeeActiveInOrg,
+  resolveEmployeeBidang,
+  resolveEmployeeUnit,
+} from '../../data/orgUnits';
 import {
   FTK_DEFAULT_GRADE_OPTIONS,
   FTK_DEFAULT_JABATAN_TEMPLATES,
@@ -21,6 +28,7 @@ interface WlaActivityModalProps {
   defaultUnit: SppdUnitWork;
   nextNomorUrut: number;
   employees?: Employee[];
+  tadEmployees?: TadEmployee[];
   onOpenExcelImport?: () => void;
   onClose: () => void;
   onSave: (
@@ -51,6 +59,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
   defaultUnit,
   nextNomorUrut,
   employees = [],
+  tadEmployees = [],
   onOpenExcelImport,
   onClose,
   onSave,
@@ -59,9 +68,14 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
   const [unitKerja, setUnitKerja] = useState<SppdUnitWork>(defaultUnit);
   const [bidang, setBidang] = useState('');
   const [subBidang, setSubBidang] = useState('');
+  const [lokasiPembangkit, setLokasiPembangkit] = useState('');
+  const [kategoriAktivitas, setKategoriAktivitas] = useState('Aktivitas Rutin');
   const [namaJabatan, setNamaJabatan] = useState('');
   const [jenjangJabatan, setJenjangJabatan] = useState('Generalist 2');
   const [positionGrade, setPositionGrade] = useState('11');
+  const [roleMul, setRoleMul] = useState('');
+  const [roleTeamLeader, setRoleTeamLeader] = useState('');
+  const [roleStaff, setRoleStaff] = useState('');
   const [uraianJabatan, setUraianJabatan] = useState('');
   const [targetKinerja, setTargetKinerja] = useState('');
   const [namaAktivitas, setNamaAktivitas] = useState('');
@@ -82,9 +96,16 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
       setUnitKerja(editing.unitKerja);
       setBidang(editing.bidang);
       setSubBidang(editing.subBidang || '-');
+      setLokasiPembangkit(
+        editing.lokasiPembangkit || getPlantsForWlaUnit(editing.unitKerja)[0] || ''
+      );
+      setKategoriAktivitas(editing.kategoriAktivitas || 'Aktivitas Rutin');
       setNamaJabatan(editing.namaJabatan);
       setJenjangJabatan(editing.jenjangJabatan || 'Generalist 2');
       setPositionGrade(editing.positionGrade || '-');
+      setRoleMul(editing.roleMul || '');
+      setRoleTeamLeader(editing.roleTeamLeader || '');
+      setRoleStaff(editing.roleStaff || '');
       setUraianJabatan(editing.uraianJabatan || '');
       setTargetKinerja(editing.targetKinerja || '');
       setNamaAktivitas(editing.namaAktivitas);
@@ -95,15 +116,20 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
       setHasilKerjaOutput(editing.hasilKerjaOutput || '');
       setKeterangan(editing.keterangan || '');
     } else {
-      const defBidang = defaultUnit === 'UP Kapuas' ? 'Operasi' : 'Operasi UL';
+      const defBidang = defaultUnit === 'UP Kapuas' ? 'Bidang Operasi' : 'Bidang Operasi';
       const firstSto = FTK_NEW_STO_CATALOG.find((item) => item.unitKerja === defaultUnit);
       setNomorUrut(nextNomorUrut);
       setUnitKerja(defaultUnit);
       setBidang(firstSto?.bidang || defBidang);
       setSubBidang(firstSto?.subBidang || '-');
+      setLokasiPembangkit(getPlantsForWlaUnit(defaultUnit)[0] || '');
+      setKategoriAktivitas('Aktivitas Rutin');
       setNamaJabatan('');
       setJenjangJabatan('Generalist 2');
       setPositionGrade('11');
+      setRoleMul('');
+      setRoleTeamLeader('');
+      setRoleStaff('');
       setUraianJabatan('');
       setTargetKinerja('');
       setNamaAktivitas('');
@@ -117,31 +143,49 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
   }, [open, editing, defaultUnit, nextNomorUrut]);
 
   const activeEmployees = useMemo(
-    () => employees.filter((emp) => !emp.status || emp.status === 'Active'),
+    () => employees.filter(isEmployeeActiveInOrg),
     [employees]
   );
+
+  const activeTad = useMemo(
+    () => tadEmployees.filter((t) => t.statusAktif !== 'Nonaktif'),
+    [tadEmployees]
+  );
+
+  const plantOptions = useMemo(() => {
+    const base = getPlantsForWlaUnit(unitKerja);
+    if (lokasiPembangkit && !base.includes(lokasiPembangkit)) {
+      return [lokasiPembangkit, ...base];
+    }
+    return base;
+  }, [unitKerja, lokasiPembangkit]);
 
   const jabatanOptions = useMemo(() => {
     const unitFirstSto = FTK_NEW_STO_CATALOG.filter((item) => item.unitKerja === unitKerja).map(
       (item) => item.namaJabatan
     );
     const simapUnitPositions = activeEmployees
-      .filter((emp) => !emp.unitWork || emp.unitWork === unitKerja)
-      .map((emp) => emp.positionName)
+      .filter((emp) => resolveEmployeeUnit(emp) === unitKerja)
+      .map((emp) => emp.jabatanLengkap)
       .filter(Boolean);
     const simapAllPositions = activeEmployees
-      .map((emp) => emp.positionName)
+      .map((emp) => emp.jabatanLengkap)
+      .filter(Boolean);
+    const tadPositions = activeTad
+      .filter((t) => !t.unitKerja || t.unitKerja === unitKerja)
+      .map((t) => t.jabatan)
       .filter(Boolean);
     return Array.from(
       new Set([
         ...(namaJabatan ? [namaJabatan] : []),
         ...unitFirstSto,
         ...simapUnitPositions,
+        ...tadPositions,
         ...simapAllPositions,
         ...FTK_DEFAULT_JABATAN_TEMPLATES,
       ])
     );
-  }, [unitKerja, activeEmployees, namaJabatan]);
+  }, [unitKerja, activeEmployees, activeTad, namaJabatan]);
 
   const handleSelectOrTypeJabatan = (nextJabatan: string) => {
     setNamaJabatan(nextJabatan);
@@ -165,35 +209,45 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
 
     const empMatch =
       activeEmployees.find(
-        (emp) => emp.unitWork === unitKerja && normalizeKey(emp.positionName) === target
-      ) || activeEmployees.find((emp) => normalizeKey(emp.positionName) === target);
+        (emp) =>
+          resolveEmployeeUnit(emp) === unitKerja &&
+          normalizeKey(emp.jabatanLengkap) === target
+      ) || activeEmployees.find((emp) => normalizeKey(emp.jabatanLengkap) === target);
 
     if (empMatch) {
-      if (empMatch.bidang) setBidang(empMatch.bidang);
-      if (empMatch.subBidang) setSubBidang(empMatch.subBidang);
+      const empBid = resolveEmployeeBidang(empMatch);
+      if (empBid) setBidang(empBid);
+      if (empMatch.subUnit) setSubBidang(empMatch.subUnit);
       if (empMatch.jenjangJabatan) setJenjangJabatan(empMatch.jenjangJabatan);
       if (empMatch.positionGrade) setPositionGrade(empMatch.positionGrade);
+      return;
+    }
+
+    const tadMatch = activeTad.find((t) => normalizeKey(t.jabatan) === target);
+    if (tadMatch && tadMatch.bidang) {
+      setBidang(tadMatch.bidang);
     }
   };
 
   const bidangOptions = useMemo(() => {
-    const stoBidangs = FTK_NEW_STO_CATALOG.filter((item) => item.unitKerja === unitKerja).map(
-      (item) => item.bidang
-    );
     const empBidangs = activeEmployees
-      .filter((emp) => !emp.unitWork || emp.unitWork === unitKerja)
-      .map((emp) => emp.bidang)
+      .filter((emp) => resolveEmployeeUnit(emp) === unitKerja)
+      .map((emp) => resolveEmployeeBidang(emp))
+      .filter((b): b is string => Boolean(b && b.trim()));
+    const tadBidangs = activeTad
+      .filter((t) => t.unitKerja === unitKerja)
+      .map((t) => t.bidang)
       .filter((b): b is string => Boolean(b && b.trim()));
     const opts = Array.from(
       new Set([
-        ...stoBidangs,
-        ...empBidangs,
         ...getAllBidangOptionsForUnit(unitKerja),
+        ...empBidangs,
+        ...tadBidangs,
       ])
     );
     if (bidang && !opts.includes(bidang)) return [bidang, ...opts];
     return opts;
-  }, [unitKerja, bidang, activeEmployees]);
+  }, [unitKerja, bidang, activeEmployees, activeTad]);
 
   const subBidangOptions = useMemo(() => {
     const stoSubs = FTK_NEW_STO_CATALOG.filter(
@@ -202,15 +256,15 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
     const empSubs = activeEmployees
       .filter(
         (emp) =>
-          (!emp.unitWork || emp.unitWork === unitKerja) &&
-          (!bidang || emp.bidang === bidang)
+          resolveEmployeeUnit(emp) === unitKerja &&
+          (!bidang || resolveEmployeeBidang(emp) === bidang)
       )
-      .map((emp) => emp.subBidang)
+      .map((emp) => emp.subUnit)
       .filter((s): s is string => Boolean(s && s.trim()));
     const struct = getBidangStructureForUnit(unitKerja);
     const matched = struct.find((b) => b.bidang === bidang);
     const list = Array.from(
-      new Set([...stoSubs, ...empSubs, ...(matched ? matched.subBidangs : []), '-'])
+      new Set([...(matched ? matched.subBidangs : []), ...stoSubs, ...empSubs, '-'])
     );
     if (subBidang && !list.includes(subBidang)) return [subBidang, ...list];
     return list;
@@ -264,11 +318,16 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
         {
           nomorUrut,
           unitKerja,
-          bidang: bidang.trim() || 'Operasi',
+          bidang: bidang.trim() || 'Bidang Operasi',
           subBidang: subBidang.trim() || '-',
+          lokasiPembangkit: lokasiPembangkit.trim() || null,
+          kategoriAktivitas: kategoriAktivitas.trim() || 'Aktivitas Rutin',
           namaJabatan: namaJabatan.trim(),
           jenjangJabatan: jenjangJabatan.trim() || 'Generalist 2',
           positionGrade: positionGrade.trim() || '-',
+          roleMul: roleMul.trim() || null,
+          roleTeamLeader: roleTeamLeader.trim() || null,
+          roleStaff: roleStaff.trim() || null,
           uraianJabatan: uraianJabatan.trim(),
           targetKinerja: targetKinerja.trim(),
           namaAktivitas: namaAktivitas.trim(),
@@ -299,7 +358,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
               {editing ? 'Edit Aktivitas Beban Kerja (WLA)' : 'Tambah Aktivitas Beban Kerja Baru'}
             </h3>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Atribut form diselaraskan dengan Data Pegawai SIMAP &amp; katalog jabatan. Total Workhour dihitung otomatis.
+              Menggunakan master struktur organisasi Data Pegawai SIMAP &amp; Tenaga Alih Daya (TAD). Workhour dihitung otomatis.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -333,7 +392,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
           {/* Live Workhour Formula Banner */}
           <div className="p-4 rounded-xl bg-[#EAF6FC]/80 dark:bg-[#0072BC]/15 border border-[#72C8F1]/40 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[#0072BC] text-white flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-[#0072BC] text-white flex items-center justify-center shrink-0">
                 <Calculator size={17} />
               </div>
               <div>
@@ -358,7 +417,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                Nomor Urut
+                No Aktivitas
               </label>
               <input
                 type="number"
@@ -369,7 +428,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-2">
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Unit Kerja *
               </label>
@@ -378,16 +437,11 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
                 onChange={(e) => {
                   const nextUnit = e.target.value as SppdUnitWork;
                   setUnitKerja(nextUnit);
-                  const firstSto = FTK_NEW_STO_CATALOG.find((item) => item.unitKerja === nextUnit);
-                  if (firstSto) {
-                    setBidang(firstSto.bidang);
-                    setSubBidang(firstSto.subBidang);
-                  } else {
-                    const struct = getBidangStructureForUnit(nextUnit);
-                    if (struct[0]) {
-                      setBidang(struct[0].bidang);
-                      setSubBidang(struct[0].subBidangs[0] || '-');
-                    }
+                  setLokasiPembangkit(getPlantsForWlaUnit(nextUnit)[0] || '');
+                  const struct = getBidangStructureForUnit(nextUnit);
+                  if (struct[0]) {
+                    setBidang(struct[0].bidang);
+                    setSubBidang(struct[0].subBidangs[0] || '-');
                   }
                 }}
                 className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
@@ -400,25 +454,36 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
               </select>
             </div>
 
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Lokasi Pembangkit
+              </label>
+              <select
+                value={lokasiPembangkit}
+                onChange={(e) => setLokasiPembangkit(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+              >
+                <option value="">-- Umum / Semua Lokasi --</option>
+                {plantOptions.map((pl) => (
+                  <option key={pl} value={pl}>
+                    {pl}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="sm:col-span-2">
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                Bidang *
+                Bidang * (Master Organisasi SIMAP)
               </label>
               <select
                 value={bidang}
                 onChange={(e) => {
                   const nextBidang = e.target.value;
                   setBidang(nextBidang);
-                  const stoSub = FTK_NEW_STO_CATALOG.find(
-                    (item) => item.unitKerja === unitKerja && item.bidang === nextBidang
-                  );
-                  if (stoSub) {
-                    setSubBidang(stoSub.subBidang);
-                  } else {
-                    const struct = getBidangStructureForUnit(unitKerja);
-                    const matched = struct.find((b) => b.bidang === nextBidang);
-                    if (matched?.subBidangs[0]) setSubBidang(matched.subBidangs[0]);
-                  }
+                  const struct = getBidangStructureForUnit(unitKerja);
+                  const matched = struct.find((b) => b.bidang === nextBidang);
+                  if (matched?.subBidangs[0]) setSubBidang(matched.subBidangs[0]);
                 }}
                 className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
               >
@@ -449,7 +514,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
 
             <div className="sm:col-span-2">
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                Nama Jabatan * (Ketik atau pilih dari Data Pegawai)
+                Nama Jabatan * (Data Pegawai SIMAP / TAD)
               </label>
               <input
                 type="text"
@@ -501,6 +566,65 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
               </select>
             </div>
 
+            {/* Role Matrix from REKAP AKTIVITAS (MUL / Team Leader / Staff) + Kategori */}
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                MUL (Master Unit Leader)
+              </label>
+              <input
+                type="text"
+                value={roleMul}
+                onChange={(e) => setRoleMul(e.target.value)}
+                placeholder="Role MUL (opsional)"
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs text-[#173B65] dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Team Leader
+              </label>
+              <input
+                type="text"
+                value={roleTeamLeader}
+                onChange={(e) => setRoleTeamLeader(e.target.value)}
+                placeholder="Role Team Leader (opsional)"
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs text-[#173B65] dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Staff / Pelaksana
+              </label>
+              <input
+                type="text"
+                value={roleStaff}
+                onChange={(e) => setRoleStaff(e.target.value)}
+                placeholder="Role Staff / TAD (opsional)"
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs text-[#173B65] dark:text-slate-100"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Kategori Aktivitas
+              </label>
+              <input
+                type="text"
+                list="wla-kategori-list"
+                value={kategoriAktivitas}
+                onChange={(e) => setKategoriAktivitas(e.target.value)}
+                placeholder="Pilih atau ketik kategori..."
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+              />
+              <datalist id="wla-kategori-list">
+                {WLA_ACTIVITY_CATEGORIES.map((kat) => (
+                  <option key={kat} value={kat} />
+                ))}
+              </datalist>
+            </div>
+
             <div className="sm:col-span-2">
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Uraian Jabatan
@@ -529,7 +653,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
 
             <div className="sm:col-span-4">
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                Nama Aktivitas / Pekerjaan *
+                Aktivitas / Uraian Pekerjaan *
               </label>
               <input
                 type="text"
@@ -573,7 +697,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
 
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                Waktu / Tugas (Menit) *
+                Waktu / Satuan Tugas (Menit) *
               </label>
               <input
                 type="number"
@@ -587,7 +711,7 @@ const WlaActivityModal: React.FC<WlaActivityModalProps> = ({
 
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                Jml Personel Dibutuhkan *
+                Jml Personil Dibutuhkan *
               </label>
               <input
                 type="number"

@@ -4,6 +4,8 @@ import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
 import {
+  WlaFulfillmentRecommendation,
+  WlaHeadcountMode,
   WlaRoundingMode,
   WlaStudy,
   WlaWorkTimeParams,
@@ -20,12 +22,16 @@ export interface WlaReportDocument {
   title: string;
   subtitle: string;
   unitScopeLabel: string;
+  headcountModeLabel: string;
   studyTitle: string;
   studyMeta: string;
   generatedAtLabel: string;
   kpis: { label: string; value: string }[];
   columns: string[];
   rows: (string | number)[][];
+  picPenyusun?: string;
+  reviewerName?: string;
+  approvedByName?: string;
 }
 
 const formatNumberId = (val: number, decimals = 0): string =>
@@ -34,17 +40,28 @@ const formatNumberId = (val: number, decimals = 0): string =>
     maximumFractionDigits: decimals,
   });
 
+export const formatWlaScopeLabel = (scope: WlaWorkspaceEvaluation['unitScope']): string => {
+  if (scope === 'ALL') return 'Konsolidasi UP Kapuas (Kantor UP + 4 Unit Layanan)';
+  if (scope === 'KANTOR_UP') return 'Kantor UP Kapuas';
+  return scope;
+};
+
+export const formatHeadcountModeLabel = (mode: WlaHeadcountMode): string => {
+  if (mode === 'pln') return 'Pegawai PLN';
+  if (mode === 'tad') return 'Tenaga Alih Daya (TAD)';
+  return 'Gabungan (PLN + TAD)';
+};
+
 export const buildWlaReportDocument = (
   presetId: WlaReportPresetId,
   evalData: WlaWorkspaceEvaluation,
-  study?: WlaStudy | null
+  study?: WlaStudy | null,
+  persistedRecommendations: WlaFulfillmentRecommendation[] = []
 ): WlaReportDocument => {
   const preset =
     WLA_REPORT_PRESETS.find((p) => p.id === presetId) || WLA_REPORT_PRESETS[0];
-  const unitScopeLabel =
-    evalData.unitScope === 'ALL'
-      ? 'Seluruh Unit UP Kapuas (Gabungan)'
-      : evalData.unitScope;
+  const unitScopeLabel = formatWlaScopeLabel(evalData.unitScope);
+  const headcountModeLabel = formatHeadcountModeLabel(evalData.headcountMode);
   const studyTitle = study
     ? `${study.title} (${study.tahunKajian} · ${study.versiKajian})`
     : 'Kajian WLA UP Kapuas 2026 (v1.0)';
@@ -57,16 +74,17 @@ export const buildWlaReportDocument = (
 
   const k = evalData.kpis;
   const ewt = evalData.effectiveWorkTime;
+  const gapSign = k.totalGapPersonel > 0 ? `+${k.totalGapPersonel}` : `${k.totalGapPersonel}`;
   const kpis = [
     { label: 'Total Aktivitas', value: `${k.totalAktivitas} Aktivitas` },
     { label: 'Total Workhour', value: `${formatNumberId(k.totalWorkhourJam, 1)} Jam` },
     { label: 'Kebutuhan WLA', value: `${k.totalKebutuhanPersonelWla} Org` },
-    { label: 'Pegawai Eksisting', value: `${k.totalPegawaiEksisting} Org` },
+    { label: `Existing (${headcountModeLabel})`, value: `${k.totalPegawaiEksisting} Org` },
     {
-      label: 'GAP (Eksisting - WLA)',
-      value: `${k.totalGapPersonel > 0 ? `+${k.totalGapPersonel}` : k.totalGapPersonel} Org`,
+      label: 'GAP (Kebutuhan - Existing)',
+      value: `${gapSign} Org`,
     },
-    { label: 'FTK Ideal', value: `${k.totalFtkIdeal} Org` },
+    { label: 'PLN / TAD', value: `${k.totalExistingPln} / ${k.totalExistingTad} Org` },
     { label: 'Utilisasi Rata-rata', value: `${k.tingkatUtilisasiRataRata}%` },
     { label: 'Jam Efektif/Pegawai', value: `${formatNumberId(ewt.waktuKerjaEfektifJam, 1)} Jam/Thn` },
   ];
@@ -74,23 +92,220 @@ export const buildWlaReportDocument = (
   let columns: string[] = [];
   let rows: (string | number)[][] = [];
 
+  const mergedRecs = evalData.autoRecommendations.map((auto) => {
+    const saved = persistedRecommendations.find(
+      (r) => r.recommendationId === auto.recommendationId && r.studyId === study?.studyId
+    );
+    return {
+      ...auto,
+      prioritas: saved?.prioritas || auto.prioritas,
+      strategiPemenuhan: saved?.strategiPemenuhan || auto.strategiPemenuhan,
+      rekomendasiJumlahPln:
+        saved !== undefined ? saved.rekomendasiJumlahPln : auto.rekomendasiJumlahPln,
+      rekomendasiJumlahTad:
+        saved !== undefined ? saved.rekomendasiJumlahTad : auto.rekomendasiJumlahTad,
+      statusUsulan: saved?.statusUsulan || 'Usulan Analitik',
+      alasanKajian: saved?.alasanKajian || auto.alasanKajian,
+    };
+  });
+
   switch (presetId) {
-    case 'wla-up-kapuas':
+    case 'kajian-kebutuhan-sdm':
     case 'kebutuhan-personel': {
       columns = [
         'No',
         'Unit Kerja',
         'Bidang',
-        'Subbidang',
+        'Lokasi Pembangkit',
+        'Nama Jabatan',
+        'Kebutuhan WLA',
+        'Existing PLN',
+        'Existing TAD',
+        'GAP (Keb - Eks)',
+        'Prioritas',
+        'Strategi Pemenuhan',
+        'Usulan PLN',
+        'Usulan TAD',
+        'Status Usulan',
+      ];
+      rows = mergedRecs.map((rec, i) => [
+        i + 1,
+        rec.unitKerja,
+        rec.bidang,
+        rec.lokasiPembangkit || '-',
+        rec.namaJabatan,
+        rec.kebutuhanWla,
+        rec.existingPln,
+        rec.existingTad,
+        rec.gapPersonel,
+        rec.prioritas,
+        rec.strategiPemenuhan,
+        rec.rekomendasiJumlahPln,
+        rec.rekomendasiJumlahTad,
+        rec.statusUsulan,
+      ]);
+      break;
+    }
+
+    case 'kajian-pln': {
+      columns = [
+        'No',
+        'Unit Kerja',
+        'Bidang',
+        'Nama Jabatan',
+        'Grade',
+        'Workhour (Jam)',
+        'Kebutuhan WLA',
+        'Existing PLN',
+        'GAP PLN (Keb - PLN)',
+        'FTK Ideal',
+        'Utilisasi (%)',
+        'Status',
+      ];
+      rows = evalData.jabatanEvaluations.map((j, i) => {
+        const gapPln = j.kebutuhanPersonelWla - j.existingPln;
+        const st =
+          gapPln > 0
+            ? 'Kekurangan Pegawai PLN'
+            : gapPln === 0
+            ? 'Terpenuhi PLN'
+            : 'Surplus PLN';
+        return [
+          i + 1,
+          j.unitKerja,
+          j.bidang,
+          j.namaJabatan,
+          j.positionGrade || '-',
+          j.totalWorkhourJam,
+          j.kebutuhanPersonelWla,
+          j.existingPln,
+          gapPln,
+          j.ftkIdeal,
+          `${j.tingkatUtilisasiPct}%`,
+          st,
+        ];
+      });
+      break;
+    }
+
+    case 'kajian-tad': {
+      columns = [
+        'No',
+        'Unit Kerja',
+        'Bidang',
+        'Lokasi Pembangkit',
+        'Nama Jabatan',
+        'Workhour (Jam)',
+        'Kebutuhan WLA',
+        'Existing PLN',
+        'Existing TAD',
+        'Total Existing',
+        'GAP Gabungan',
+        'Potensi Kebutuhan TAD',
+      ];
+      rows = evalData.jabatanEvaluations.map((j, i) => {
+        const rec = mergedRecs.find(
+          (r) =>
+            r.unitKerja === j.unitKerja &&
+            r.namaJabatan.toLowerCase() === j.namaJabatan.toLowerCase()
+        );
+        return [
+          i + 1,
+          j.unitKerja,
+          j.bidang,
+          j.lokasiPembangkit || '-',
+          j.namaJabatan,
+          j.totalWorkhourJam,
+          j.kebutuhanPersonelWla,
+          j.existingPln,
+          j.existingTad,
+          j.existingGabungan,
+          j.gapGabungan,
+          rec?.rekomendasiJumlahTad ?? Math.max(0, j.gapGabungan),
+        ];
+      });
+      break;
+    }
+
+    case 'ringkasan-eksekutif': {
+      columns = [
+        'No',
+        'Unit Kerja',
+        'Jml Jabatan',
+        'Total Workhour (Jam)',
+        'Kebutuhan WLA',
+        'Existing PLN',
+        'Existing TAD',
+        'Total Existing',
+        'GAP (Keb - Eks)',
+        'FTK Ideal',
+        'Pemenuhan (%)',
+        'Utilisasi (%)',
+      ];
+      rows = evalData.byUnit.map((u, i) => [
+        i + 1,
+        u.label,
+        u.jabatanCount,
+        u.totalWorkhourJam,
+        u.totalKebutuhanWla,
+        u.totalExistingPln,
+        u.totalExistingTad,
+        u.totalExistingGabungan,
+        u.totalGapPersonel,
+        u.totalFtkIdeal,
+        `${u.persentasePemenuhan}%`,
+        `${u.tingkatUtilisasiPct}%`,
+      ]);
+      break;
+    }
+
+    case 'wla-kantor-up': {
+      columns = [
+        'No',
+        'Bidang Kantor UP Kapuas',
+        'Jml Jabatan',
+        'Jml Aktivitas',
+        'Total Workhour (Jam)',
+        'FTE Mentah',
+        'Kebutuhan WLA',
+        'Existing PLN',
+        'Existing TAD',
+        'GAP (Keb - Eks)',
+        'Pemenuhan (%)',
+        'Utilisasi (%)',
+      ];
+      rows = evalData.byKantorUp.map((b, i) => [
+        i + 1,
+        b.label,
+        b.jabatanCount,
+        b.activityCount,
+        b.totalWorkhourJam,
+        b.fteMentahTotal,
+        b.totalKebutuhanWla,
+        b.totalExistingPln,
+        b.totalExistingTad,
+        b.totalGapPersonel,
+        `${b.persentasePemenuhan}%`,
+        `${b.tingkatUtilisasiPct}%`,
+      ]);
+      break;
+    }
+
+    case 'wla-up-kapuas': {
+      columns = [
+        'No',
+        'Unit Kerja',
+        'Bidang',
+        'Lokasi Pembangkit',
         'Nama Jabatan',
         'Grade',
         'Aktivitas',
-        'Workhour (Menit)',
         'Workhour (Jam)',
         'FTE Mentah',
         'Kebutuhan WLA',
-        'Eksisting',
-        'GAP',
+        'PLN',
+        'TAD',
+        'GAP (Keb - Eks)',
         'Utilisasi (%)',
         'Status',
       ];
@@ -98,15 +313,15 @@ export const buildWlaReportDocument = (
         i + 1,
         j.unitKerja,
         j.bidang,
-        j.subBidang || '-',
+        j.lokasiPembangkit || '-',
         j.namaJabatan,
         j.positionGrade || '-',
         j.activityCount,
-        Math.round(j.totalWorkhourMenit),
         j.totalWorkhourJam,
         j.fteMentah,
         j.kebutuhanPersonelWla,
-        j.pegawaiEksisting,
+        j.existingPln,
+        j.existingTad,
         j.gapPersonel,
         `${j.tingkatUtilisasiPct}%`,
         j.statusKebutuhan,
@@ -120,12 +335,13 @@ export const buildWlaReportDocument = (
         'Bidang',
         'Jabatan',
         'Aktivitas',
-        'Total Workhour (Menit)',
-        'Total Workhour (Jam)',
+        'Workhour (Menit)',
+        'Workhour (Jam)',
         'FTE Mentah',
         'Kebutuhan WLA',
-        'Eksisting',
-        'GAP (Eks - WLA)',
+        'PLN',
+        'TAD',
+        'GAP (Keb - Eks)',
         'Pemenuhan (%)',
         'Utilisasi (%)',
       ];
@@ -138,7 +354,8 @@ export const buildWlaReportDocument = (
         b.totalWorkhourJam,
         b.fteMentahTotal,
         b.totalKebutuhanWla,
-        b.totalEksisting,
+        b.totalExistingPln,
+        b.totalExistingTad,
         b.totalGapPersonel,
         `${b.persentasePemenuhan}%`,
         `${b.tingkatUtilisasiPct}%`,
@@ -152,11 +369,12 @@ export const buildWlaReportDocument = (
         'Unit Kerja',
         'Jml Jabatan',
         'Jml Aktivitas',
-        'Total Workhour (Jam)',
+        'Workhour (Jam)',
         'FTE Mentah',
         'Kebutuhan WLA',
-        'Eksisting',
-        'GAP',
+        'Existing PLN',
+        'Existing TAD',
+        'GAP (Keb - Eks)',
         'FTK Ideal',
         'Pemenuhan (%)',
         'Utilisasi (%)',
@@ -169,7 +387,8 @@ export const buildWlaReportDocument = (
         u.totalWorkhourJam,
         u.fteMentahTotal,
         u.totalKebutuhanWla,
-        u.totalEksisting,
+        u.totalExistingPln,
+        u.totalExistingTad,
         u.totalGapPersonel,
         u.totalFtkIdeal,
         `${u.persentasePemenuhan}%`,
@@ -183,14 +402,15 @@ export const buildWlaReportDocument = (
         'No',
         'Unit Kerja',
         'Bidang',
+        'Lokasi',
         'Nama Jabatan',
-        'Jenjang',
         'Grade',
         'Workhour (Jam)',
         'FTE Mentah',
         'Kebutuhan WLA',
-        'Eksisting',
-        'GAP',
+        'PLN',
+        'TAD',
+        'GAP (Keb - Eks)',
         'Utilisasi (%)',
         'Aktivitas Dominan',
       ];
@@ -198,13 +418,14 @@ export const buildWlaReportDocument = (
         i + 1,
         j.unitKerja,
         j.bidang,
+        j.lokasiPembangkit || '-',
         j.namaJabatan,
-        j.jenjangJabatan,
         j.positionGrade || '-',
         j.totalWorkhourJam,
         j.fteMentah,
         j.kebutuhanPersonelWla,
-        j.pegawaiEksisting,
+        j.existingPln,
+        j.existingTad,
         j.gapPersonel,
         `${j.tingkatUtilisasiPct}%`,
         j.topActivityName,
@@ -217,30 +438,36 @@ export const buildWlaReportDocument = (
         'No',
         'Unit Kerja',
         'Bidang',
-        'Nama Jabatan',
-        'Nama Aktivitas / Pekerjaan',
-        'Frekuensi/Thn',
-        'Satuan',
-        'Waktu (Menit)',
+        'Lokasi Pembangkit',
+        'Kategori',
+        'Jabatan',
+        'Aktivitas',
+        'MUL / TL / Staff',
+        'Frek/Thn',
+        'Menit',
         'Personel',
-        'Output',
-        'Total Menit',
-        'Total Jam',
+        'Workhour (Menit)',
+        'Workhour (Jam)',
       ];
-      rows = evalData.evaluatedActivities.map((ev, i) => [
-        i + 1,
-        ev.activity.unitKerja,
-        ev.activity.bidang,
-        ev.activity.namaJabatan,
-        ev.activity.namaAktivitas,
-        ev.activity.frekuensiPerTahun,
-        ev.activity.satuanPekerjaan,
-        ev.activity.waktuMenit,
-        ev.activity.jumlahPersonelDibutuhkan,
-        ev.activity.hasilKerjaOutput || '-',
-        ev.totalWorkhourMenit,
-        ev.totalWorkhourJam,
-      ]);
+      rows = evalData.evaluatedActivities.map((ev, i) => {
+        const a = ev.activity;
+        const roleChain = [a.roleMul, a.roleTeamLeader, a.roleStaff].filter(Boolean).join(' / ') || '-';
+        return [
+          i + 1,
+          a.unitKerja,
+          a.bidang,
+          a.lokasiPembangkit || '-',
+          a.kategoriAktivitas || 'Aktivitas Rutin',
+          a.namaJabatan,
+          a.namaAktivitas,
+          roleChain,
+          a.frekuensiPerTahun,
+          a.waktuMenit,
+          a.jumlahPersonelDibutuhkan,
+          ev.totalWorkhourMenit,
+          ev.totalWorkhourJam,
+        ];
+      });
       break;
     }
 
@@ -267,22 +494,28 @@ export const buildWlaReportDocument = (
         'No',
         'Unit Kerja',
         'Bidang',
+        'Lokasi Pembangkit',
         'Nama Jabatan',
         'Kebutuhan WLA',
-        'Eksisting SIMAP',
-        'GAP (Eks - WLA)',
+        'Existing PLN',
+        'Existing TAD',
+        'Existing Aktif',
+        'GAP (Keb - Eks)',
         'Status GAP',
         'Pemenuhan (%)',
         'Utilisasi (%)',
       ];
       rows = [...evalData.jabatanEvaluations]
-        .sort((a, b) => a.gapPersonel - b.gapPersonel)
+        .sort((a, b) => b.gapPersonel - a.gapPersonel)
         .map((j, i) => [
           i + 1,
           j.unitKerja,
           j.bidang,
+          j.lokasiPembangkit || '-',
           j.namaJabatan,
           j.kebutuhanPersonelWla,
+          j.existingPln,
+          j.existingTad,
           j.pegawaiEksisting,
           j.gapPersonel,
           j.statusKebutuhan,
@@ -302,9 +535,10 @@ export const buildWlaReportDocument = (
         'FTE Mentah',
         'Kebutuhan WLA',
         'FTK Ideal',
-        'Eksisting SIMAP',
+        'Existing PLN',
+        'Existing TAD',
         'Selisih (WLA - FTK)',
-        'GAP WLA (Eks - WLA)',
+        'GAP WLA (Keb - Eks)',
         'Keterangan Keselarasan',
       ];
       rows = evalData.jabatanEvaluations.map((j, i) => {
@@ -325,7 +559,8 @@ export const buildWlaReportDocument = (
           j.fteMentah,
           j.kebutuhanPersonelWla,
           j.ftkIdeal,
-          j.pegawaiEksisting,
+          j.existingPln,
+          j.existingTad,
           j.selisihWlaVsFtk,
           j.gapPersonel,
           alignNote,
@@ -339,12 +574,11 @@ export const buildWlaReportDocument = (
         'No',
         'Unit Kerja',
         'Bidang',
+        'Lokasi',
         'Jabatan',
         'Risiko Beban Kerja',
-        'Penyebab',
         'Dampak',
-        'Mitigasi',
-        'Kategori',
+        'Mitigasi & Tindak Lanjut',
         'PIC',
         'Status',
         'L',
@@ -356,12 +590,11 @@ export const buildWlaReportDocument = (
         i + 1,
         r.unitKerja,
         r.bidang,
+        r.lokasiPembangkit || '-',
         r.namaJabatan,
         r.risikoBebanKerja,
-        r.penyebabRisiko,
         r.dampak,
-        r.mitigasi,
-        r.kategoriMitigasi,
+        r.rekomendasiTindakLanjut || r.mitigasi,
         r.pic,
         r.statusMitigasi,
         r.likelihood,
@@ -378,12 +611,16 @@ export const buildWlaReportDocument = (
     title: preset.title,
     subtitle: preset.subtitle,
     unitScopeLabel,
+    headcountModeLabel,
     studyTitle,
     studyMeta,
     generatedAtLabel,
     kpis,
     columns,
     rows,
+    picPenyusun: study?.picPenyusun || 'Tim SDM UP Kapuas',
+    reviewerName: study?.reviewer || 'Assistant Manager Business Support',
+    approvedByName: study?.approvedByName || 'Manager Unit Pembangkitan Kapuas',
   };
 };
 
@@ -403,92 +640,92 @@ const getExcelRoundingFormula = (fteCellRef: string, mode: WlaRoundingMode): str
 };
 
 /**
- * Exports full multi-sheet WLA Workbook preserving live Excel formulas (=K*M*N, =SUM(...), =ROUNDUP(...), etc.)
+ * Exports full multi-sheet WLA Workbook preserving live Excel formulas (=O*Q*R, =SUM(...), =ROUNDUP(...), GAP = Kebutuhan - Existing)
  */
 export const exportWlaWorkbookWithFormulas = (params: {
   evaluation: WlaWorkspaceEvaluation;
   study?: WlaStudy | null;
   workTimeParams?: WlaWorkTimeParams | null;
+  recommendations?: WlaFulfillmentRecommendation[];
 }): XLSX.WorkBook => {
-  const { evaluation, study, workTimeParams } = params;
+  const { evaluation, study, workTimeParams, recommendations = [] } = params;
   const p = { ...DEFAULT_WLA_WORKTIME_PARAMS, ...(workTimeParams || {}) };
   const roundingMode: WlaRoundingMode = p.metodePembulatan || 'ceil';
   const wb = XLSX.utils.book_new();
 
-  const unitScopeLabel =
-    evaluation.unitScope === 'ALL' ? 'UP Kapuas Keseluruhan' : evaluation.unitScope;
+  const unitScopeLabel = formatWlaScopeLabel(evaluation.unitScope);
+  const modeLabel = formatHeadcountModeLabel(evaluation.headcountMode);
 
-  // 1. Sheet Ringkasan Eksekutif
   const actCount = evaluation.evaluatedActivities.length;
   const jabCount = evaluation.jabatanEvaluations.length;
   const actTotalRow = actCount + 2;
   const jabTotalRow = jabCount + 2;
 
+  // 1. Sheet Ringkasan Eksekutif
   const summaryAoA: (string | number | { t: string; f: string })[][] = [
     ['PT PLN NUSANTARA POWER - UNIT PEMBANGKITAN KAPUAS'],
     ['WORK LOAD ANALYSIS (WLA) – ANALISIS BEBAN KERJA DAN KEBUTUHAN TENAGA KERJA'],
     ['Kajian Aktif', study ? `${study.title} (${study.tahunKajian} · ${study.versiKajian})` : 'Kajian WLA 2026'],
     ['Status Kajian', study?.status || 'Draft'],
     ['Cakupan Unit', unitScopeLabel],
+    ['Mode Pembanding Existing', modeLabel],
     ['Tanggal Ekspor', format(new Date(), 'dd MMMM yyyy HH:mm', { locale: idLocale })],
     [],
     ['RINGKASAN EKSEKUTIF (OTOMATIS FORMULA)', 'NILAI', 'SATUAN'],
     [
       'Total Aktivitas Kerja',
-      actCount > 0 ? { t: 'n', f: `COUNTA('REKAP AKTIVITAS'!J2:J${actCount + 1})` } : 0,
+      actCount > 0 ? { t: 'n', f: `COUNTA('REKAP AKTIVITAS'!M2:M${actCount + 1})` } : 0,
       'Aktivitas',
     ],
     [
       'Total Workhour (Menit/Tahun)',
-      actCount > 0 ? { t: 'n', f: `'REKAP AKTIVITAS'!P${actTotalRow}` } : 0,
+      actCount > 0 ? { t: 'n', f: `'REKAP AKTIVITAS'!S${actTotalRow}` } : 0,
       'Menit/Thn',
     ],
     [
       'Total Workhour (Jam/Manhour)',
-      actCount > 0 ? { t: 'n', f: `'REKAP AKTIVITAS'!Q${actTotalRow}` } : 0,
+      actCount > 0 ? { t: 'n', f: `'REKAP AKTIVITAS'!T${actTotalRow}` } : 0,
       'Jam/Thn',
     ],
-    [
-      'Waktu Kerja Efektif per Pegawai',
-      { t: 'n', f: 'SIMULASI!C19' },
-      'Menit/Thn',
-    ],
-    [
-      'Waktu Kerja Efektif per Pegawai (Jam)',
-      { t: 'n', f: 'SIMULASI!C20' },
-      'Jam/Thn',
-    ],
+    ['Waktu Kerja Efektif per Pegawai', { t: 'n', f: 'SIMULASI!C19' }, 'Menit/Thn'],
+    ['Waktu Kerja Efektif per Pegawai (Jam)', { t: 'n', f: 'SIMULASI!C20' }, 'Jam/Thn'],
     [
       'Total Kebutuhan Personel WLA',
-      jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!L${jabTotalRow}` } : 0,
-      'Orang',
-    ],
-    [
-      'Total Pegawai Eksisting SIMAP',
       jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!M${jabTotalRow}` } : 0,
       'Orang',
     ],
     [
-      'Total GAP Personel (Eksisting - WLA)',
+      'Total Existing Pegawai PLN',
       jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!N${jabTotalRow}` } : 0,
       'Orang',
     ],
     [
-      'Total FTK Ideal Pembanding',
+      'Total Existing Tenaga Alih Daya (TAD)',
+      jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!O${jabTotalRow}` } : 0,
+      'Orang',
+    ],
+    [
+      `Total Existing Aktif (${modeLabel})`,
+      jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!P${jabTotalRow}` } : 0,
+      'Orang',
+    ],
+    [
+      'Total GAP Personel (Kebutuhan - Existing)',
       jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!Q${jabTotalRow}` } : 0,
       'Orang',
     ],
     [
-      'Jumlah Risiko Beban Kerja Teridentifikasi',
-      evaluation.filteredRisks.length,
-      'Risiko',
+      'Total FTK Ideal Pembanding',
+      jabCount > 0 ? { t: 'n', f: `'Rekap per Jabatan & FTK'!T${jabTotalRow}` } : 0,
+      'Orang',
     ],
+    ['Jumlah Risiko Beban Kerja Teridentifikasi', evaluation.filteredRisks.length, 'Risiko'],
   ];
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoA);
-  wsSummary['!cols'] = [{ wch: 44 }, { wch: 24 }, { wch: 16 }];
+  wsSummary['!cols'] = [{ wch: 46 }, { wch: 24 }, { wch: 16 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan Eksekutif');
 
-  // 2. Sheet SIMULASI (C19 is exact effective minutes/year!)
+  // 2. Sheet SIMULASI (C19 is exact effective minutes/year)
   const simAoA: (string | number | { t: string; f: string })[][] = [
     ['SIMULASI WAKTU KERJA EFEKTIF PEGAWAI (SIMULASI)'],
     ['Kajian', study?.title || 'WLA UP Kapuas', 'Tahun', p.tahunKajian],
@@ -517,29 +754,32 @@ export const exportWlaWorkbookWithFormulas = (params: {
   wsSim['!cols'] = [{ wch: 6 }, { wch: 44 }, { wch: 16 }, { wch: 14 }, { wch: 36 }];
   XLSX.utils.book_append_sheet(wb, wsSim, 'SIMULASI');
 
-  // 3. Sheet REKAP AKTIVITAS (18 cols including Menit & Jam live formulas)
+  // 3. Sheet REKAP AKTIVITAS (21 cols matching Master Prompt §2 & §3 + =O*Q*R)
   const rekapHeaders = [
-    'Nomor',
+    'No',
     'Unit Kerja',
     'Bidang',
     'Subbidang',
-    'Nama Jabatan',
+    'Lokasi Pembangkit',
+    'Kategori Aktivitas',
+    'Jabatan',
     'Jenjang Jabatan',
     'Position Grade',
-    'Uraian Jabatan',
-    'Target Kinerja',
-    'Nama Aktivitas / Pekerjaan',
-    'Frekuensi per Tahun',
+    'MUL',
+    'Team Leader',
+    'Staff',
+    'Aktivitas',
+    'Hasil Kerja',
+    'Frekuensi/Tahun',
     'Satuan Pekerjaan',
-    'Waktu per Satuan Tugas (Menit)',
-    'Jumlah Personel Dibutuhkan',
-    'Hasil Kerja / Output',
-    'Total Workhour (Menit)',
-    'Total Workhour (Jam / Manhour)',
+    'Waktu Menit per Satuan Tugas',
+    'Jumlah Personil yang Dibutuhkan',
+    'Workhour Menit',
+    'Workhour Jam',
     'Keterangan',
   ];
-  const rekapRows: (string | number | { t: string; f: string })[][] = evaluation.evaluatedActivities.map(
-    (ev, idx) => {
+  const rekapRows: (string | number | { t: string; f: string })[][] =
+    evaluation.evaluatedActivities.map((ev, idx) => {
       const r = idx + 2;
       const a = ev.activity;
       return [
@@ -547,28 +787,33 @@ export const exportWlaWorkbookWithFormulas = (params: {
         a.unitKerja,
         a.bidang,
         a.subBidang || '-',
+        a.lokasiPembangkit || '-',
+        a.kategoriAktivitas || 'Aktivitas Rutin',
         a.namaJabatan,
         a.jenjangJabatan || '-',
         a.positionGrade || '-',
-        a.uraianJabatan || '-',
-        a.targetKinerja || '-',
+        a.roleMul || '-',
+        a.roleTeamLeader || '-',
+        a.roleStaff || '-',
         a.namaAktivitas,
+        a.hasilKerjaOutput || '-',
         a.frekuensiPerTahun,
         a.satuanPekerjaan,
         a.waktuMenit,
         a.jumlahPersonelDibutuhkan,
-        a.hasilKerjaOutput || '-',
-        { t: 'n', f: `K${r}*M${r}*N${r}` },
-        { t: 'n', f: `P${r}/60` },
+        { t: 'n', f: `O${r}*Q${r}*R${r}` },
+        { t: 'n', f: `S${r}/60` },
         a.keterangan || '-',
       ];
-    }
-  );
+    });
   const rekapFooter: (string | number | { t: string; f: string })[] =
     actCount > 0
       ? [
           '',
           'TOTAL KESELURUHAN',
+          '',
+          '',
+          '',
           '',
           '',
           '',
@@ -582,8 +827,8 @@ export const exportWlaWorkbookWithFormulas = (params: {
           '',
           '',
           '',
-          { t: 'n', f: `SUM(P2:P${actCount + 1})` },
-          { t: 'n', f: `SUM(Q2:Q${actCount + 1})` },
+          { t: 'n', f: `SUM(S2:S${actCount + 1})` },
+          { t: 'n', f: `SUM(T2:T${actCount + 1})` },
           '',
         ]
       : [];
@@ -594,33 +839,37 @@ export const exportWlaWorkbookWithFormulas = (params: {
     ...(rekapFooter.length > 0 ? [rekapFooter] : []),
   ]);
   wsRekap['!cols'] = [
-    { wch: 8 },
+    { wch: 7 },
     { wch: 24 },
     { wch: 24 },
-    { wch: 26 },
-    { wch: 28 },
-    { wch: 20 },
-    { wch: 14 },
-    { wch: 32 },
-    { wch: 30 },
-    { wch: 42 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 20 },
-    { wch: 18 },
-    { wch: 30 },
+    { wch: 24 },
     { wch: 20 },
     { wch: 22 },
     { wch: 28 },
+    { wch: 18 },
+    { wch: 13 },
+    { wch: 20 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 42 },
+    { wch: 30 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 22 },
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 26 },
   ];
   XLSX.utils.book_append_sheet(wb, wsRekap, 'REKAP AKTIVITAS');
 
-  // 4. Sheet Rekap per Jabatan & FTK (live formulas linking to SIMULASI!$C$19)
+  // 4. Sheet Rekap per Jabatan & FTK (21 cols A..U)
   const jabHeaders = [
     'No',
     'Unit Kerja',
     'Bidang',
     'Subbidang',
+    'Lokasi Pembangkit',
     'Nama Jabatan',
     'Jenjang',
     'Position Grade',
@@ -629,8 +878,10 @@ export const exportWlaWorkbookWithFormulas = (params: {
     'Total Workhour (Jam)',
     'FTE Mentah',
     'Kebutuhan Personel WLA',
-    'Pegawai Eksisting SIMAP',
-    'GAP Personel (Eksisting - WLA)',
+    'Existing PLN',
+    'Existing TAD',
+    `Existing Aktif (${modeLabel})`,
+    'GAP Personel (Kebutuhan - Existing)',
     'Status Kebutuhan',
     'Utilisasi (%)',
     'FTK Ideal',
@@ -644,26 +895,29 @@ export const exportWlaWorkbookWithFormulas = (params: {
         j.unitKerja,
         j.bidang,
         j.subBidang || '-',
+        j.lokasiPembangkit || '-',
         j.namaJabatan,
         j.jenjangJabatan,
         j.positionGrade || '-',
         j.activityCount,
         j.totalWorkhourMenit,
-        { t: 'n', f: `I${r}/60` },
-        { t: 'n', f: `I${r}/SIMULASI!$C$19` },
-        { t: 'n', f: getExcelRoundingFormula(`K${r}`, roundingMode) },
+        { t: 'n', f: `J${r}/60` },
+        { t: 'n', f: `J${r}/SIMULASI!$C$19` },
+        { t: 'n', f: getExcelRoundingFormula(`L${r}`, roundingMode) },
+        j.existingPln,
+        j.existingTad,
         j.pegawaiEksisting,
-        { t: 'n', f: `M${r}-L${r}` },
+        { t: 'n', f: `M${r}-P${r}` },
         {
           t: 's',
-          f: `IF(N${r}<0,"Kekurangan Personel",IF(N${r}=0,"Kebutuhan Terpenuhi","Kelebihan Personel"))`,
+          f: `IF(Q${r}>0,"Kekurangan Personel",IF(Q${r}=0,"Kebutuhan Terpenuhi","Kelebihan Personel"))`,
         },
         {
           t: 'n',
-          f: `IF(M${r}>0,ROUND((I${r}/(M${r}*SIMULASI!$C$19))*100,1),IF(I${r}>0,100,0))`,
+          f: `IF(P${r}>0,ROUND((J${r}/(P${r}*SIMULASI!$C$19))*100,1),IF(J${r}>0,100,0))`,
         },
         j.ftkIdeal,
-        { t: 'n', f: `L${r}-Q${r}` },
+        { t: 'n', f: `M${r}-T${r}` },
       ];
     });
   const jabFooter: (string | number | { t: string; f: string })[] =
@@ -673,23 +927,26 @@ export const exportWlaWorkbookWithFormulas = (params: {
           'TOTAL',
           '',
           '',
+          '',
           `${jabCount} Jabatan`,
           '',
           '',
-          { t: 'n', f: `SUM(H2:H${jabCount + 1})` },
           { t: 'n', f: `SUM(I2:I${jabCount + 1})` },
           { t: 'n', f: `SUM(J2:J${jabCount + 1})` },
           { t: 'n', f: `SUM(K2:K${jabCount + 1})` },
           { t: 'n', f: `SUM(L2:L${jabCount + 1})` },
           { t: 'n', f: `SUM(M2:M${jabCount + 1})` },
           { t: 'n', f: `SUM(N2:N${jabCount + 1})` },
+          { t: 'n', f: `SUM(O2:O${jabCount + 1})` },
+          { t: 'n', f: `SUM(P2:P${jabCount + 1})` },
+          { t: 'n', f: `SUM(Q2:Q${jabCount + 1})` },
           '',
           {
             t: 'n',
-            f: `IF(M${jabTotalRow}>0,ROUND((I${jabTotalRow}/(M${jabTotalRow}*SIMULASI!$C$19))*100,1),0)`,
+            f: `IF(P${jabTotalRow}>0,ROUND((J${jabTotalRow}/(P${jabTotalRow}*SIMULASI!$C$19))*100,1),0)`,
           },
-          { t: 'n', f: `SUM(Q2:Q${jabCount + 1})` },
-          { t: 'n', f: `SUM(R2:R${jabCount + 1})` },
+          { t: 'n', f: `SUM(T2:T${jabCount + 1})` },
+          { t: 'n', f: `SUM(U2:U${jabCount + 1})` },
         ]
       : [];
 
@@ -702,17 +959,20 @@ export const exportWlaWorkbookWithFormulas = (params: {
     { wch: 6 },
     { wch: 24 },
     { wch: 24 },
-    { wch: 26 },
+    { wch: 24 },
+    { wch: 20 },
     { wch: 30 },
-    { wch: 20 },
-    { wch: 14 },
-    { wch: 12 },
-    { wch: 20 },
     { wch: 18 },
-    { wch: 14 },
+    { wch: 13 },
+    { wch: 12 },
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 13 },
     { wch: 20 },
+    { wch: 13 },
+    { wch: 13 },
     { wch: 20 },
-    { wch: 22 },
+    { wch: 24 },
     { wch: 22 },
     { wch: 14 },
     { wch: 12 },
@@ -720,10 +980,13 @@ export const exportWlaWorkbookWithFormulas = (params: {
   ];
   XLSX.utils.book_append_sheet(wb, wsJab, 'Rekap per Jabatan & FTK');
 
-  // 5. Sheet Rekap per Bidang
-  const bidCount = evaluation.byBidang.length;
-  const bidRows: (string | number | { t: string; f: string })[][] = evaluation.byBidang.map(
-    (b, idx) => {
+  // 5. Helper builder for Aggregate sheets (Bidang, Unit, Kantor UP, Lokasi)
+  const buildAggregateSheet = (
+    firstColHeader: string,
+    items: typeof evaluation.byBidang
+  ): XLSX.WorkSheet => {
+    const cnt = items.length;
+    const rows: (string | number | { t: string; f: string })[][] = items.map((b, idx) => {
       const r = idx + 2;
       return [
         idx + 1,
@@ -734,118 +997,156 @@ export const exportWlaWorkbookWithFormulas = (params: {
         { t: 'n', f: `E${r}/60` },
         b.fteMentahTotal,
         b.totalKebutuhanWla,
+        b.totalExistingPln,
+        b.totalExistingTad,
         b.totalEksisting,
-        { t: 'n', f: `I${r}-H${r}` },
-        { t: 'n', f: `IF(H${r}>0,ROUND((I${r}/H${r})*100,1),100)` },
-        { t: 'n', f: `IF(I${r}>0,ROUND((E${r}/(I${r}*SIMULASI!$C$19))*100,1),100)` },
+        { t: 'n', f: `H${r}-K${r}` },
+        { t: 'n', f: `IF(H${r}>0,ROUND((K${r}/H${r})*100,1),100)` },
+        { t: 'n', f: `IF(K${r}>0,ROUND((E${r}/(K${r}*SIMULASI!$C$19))*100,1),100)` },
       ];
-    }
-  );
-  const wsBid = XLSX.utils.aoa_to_sheet([
-    [
-      'No',
-      'Bidang',
-      'Jml Jabatan',
-      'Jml Aktivitas',
-      'Workhour (Menit)',
-      'Workhour (Jam)',
-      'FTE Mentah',
-      'Kebutuhan WLA',
-      'Eksisting',
-      'GAP (Eks - WLA)',
-      'Pemenuhan (%)',
-      'Utilisasi (%)',
-    ],
-    ...bidRows,
-    ...(bidCount > 0
-      ? [
-          [
-            '',
-            'TOTAL',
-            { t: 'n', f: `SUM(C2:C${bidCount + 1})` },
-            { t: 'n', f: `SUM(D2:D${bidCount + 1})` },
-            { t: 'n', f: `SUM(E2:E${bidCount + 1})` },
-            { t: 'n', f: `SUM(F2:F${bidCount + 1})` },
-            { t: 'n', f: `SUM(G2:G${bidCount + 1})` },
-            { t: 'n', f: `SUM(H2:H${bidCount + 1})` },
-            { t: 'n', f: `SUM(I2:I${bidCount + 1})` },
-            { t: 'n', f: `SUM(J2:J${bidCount + 1})` },
-            '',
-            '',
-          ],
-        ]
-      : []),
-  ]);
-  wsBid['!cols'] = [
-    { wch: 6 },
-    { wch: 30 },
-    { wch: 12 },
-    { wch: 12 },
-    { wch: 18 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 14 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsBid, 'Rekap per Bidang');
+    });
+    const ws = XLSX.utils.aoa_to_sheet([
+      [
+        'No',
+        firstColHeader,
+        'Jml Jabatan',
+        'Jml Aktivitas',
+        'Workhour (Menit)',
+        'Workhour (Jam)',
+        'FTE Mentah',
+        'Kebutuhan WLA',
+        'Existing PLN',
+        'Existing TAD',
+        `Existing (${modeLabel})`,
+        'GAP (Kebutuhan - Existing)',
+        'Pemenuhan (%)',
+        'Utilisasi (%)',
+      ],
+      ...rows,
+      ...(cnt > 0
+        ? [
+            [
+              '',
+              'TOTAL',
+              { t: 'n', f: `SUM(C2:C${cnt + 1})` },
+              { t: 'n', f: `SUM(D2:D${cnt + 1})` },
+              { t: 'n', f: `SUM(E2:E${cnt + 1})` },
+              { t: 'n', f: `SUM(F2:F${cnt + 1})` },
+              { t: 'n', f: `SUM(G2:G${cnt + 1})` },
+              { t: 'n', f: `SUM(H2:H${cnt + 1})` },
+              { t: 'n', f: `SUM(I2:I${cnt + 1})` },
+              { t: 'n', f: `SUM(J2:J${cnt + 1})` },
+              { t: 'n', f: `SUM(K2:K${cnt + 1})` },
+              { t: 'n', f: `SUM(L2:L${cnt + 1})` },
+              '',
+              '',
+            ],
+          ]
+        : []),
+    ]);
+    ws['!cols'] = [
+      { wch: 6 },
+      { wch: 30 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 18 },
+      { wch: 16 },
+      { wch: 13 },
+      { wch: 15 },
+      { wch: 13 },
+      { wch: 13 },
+      { wch: 18 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 14 },
+    ];
+    return ws;
+  };
 
-  // 6. Sheet Rekap per Unit
-  const unitRows: (string | number | { t: string; f: string })[][] = evaluation.byUnit.map(
-    (u, idx) => {
-      const r = idx + 2;
-      return [
-        idx + 1,
-        u.label,
-        u.jabatanCount,
-        u.activityCount,
-        u.totalWorkhourMenit,
-        { t: 'n', f: `E${r}/60` },
-        u.fteMentahTotal,
-        u.totalKebutuhanWla,
-        u.totalEksisting,
-        { t: 'n', f: `I${r}-H${r}` },
-        u.totalFtkIdeal,
-        { t: 'n', f: `IF(H${r}>0,ROUND((I${r}/H${r})*100,1),100)` },
-      ];
-    }
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildAggregateSheet('Bidang', evaluation.byBidang),
+    'Rekap per Bidang'
   );
-  const wsUnit = XLSX.utils.aoa_to_sheet([
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildAggregateSheet('Unit Kerja', evaluation.byUnit),
+    'Rekap per Unit'
+  );
+  if (evaluation.byLokasiPembangkit.length > 0) {
+    XLSX.utils.book_append_sheet(
+      wb,
+      buildAggregateSheet('Lokasi Pembangkit', evaluation.byLokasiPembangkit),
+      'Rekap Lokasi Pembangkit'
+    );
+  }
+
+  // 6. Sheet Rekomendasi & Prioritas Usulan
+  const recRows = evaluation.autoRecommendations.map((auto, idx) => {
+    const saved = recommendations.find(
+      (r) => r.recommendationId === auto.recommendationId && r.studyId === study?.studyId
+    );
+    return [
+      idx + 1,
+      auto.unitKerja,
+      auto.bidang,
+      auto.lokasiPembangkit || '-',
+      auto.namaJabatan,
+      auto.kebutuhanWla,
+      auto.existingPln,
+      auto.existingTad,
+      auto.gapPersonel,
+      `${auto.utilisasiPct}%`,
+      saved?.prioritas || auto.prioritas,
+      saved?.strategiPemenuhan || auto.strategiPemenuhan,
+      saved !== undefined ? saved.rekomendasiJumlahPln : auto.rekomendasiJumlahPln,
+      saved !== undefined ? saved.rekomendasiJumlahTad : auto.rekomendasiJumlahTad,
+      saved?.statusUsulan || 'Usulan Analitik',
+      saved?.alasanKajian || auto.alasanKajian,
+    ];
+  });
+  const wsRec = XLSX.utils.aoa_to_sheet([
     [
       'No',
       'Unit Kerja',
-      'Jml Jabatan',
-      'Jml Aktivitas',
-      'Workhour (Menit)',
-      'Workhour (Jam)',
-      'FTE Mentah',
+      'Bidang',
+      'Lokasi Pembangkit',
+      'Nama Jabatan',
       'Kebutuhan WLA',
-      'Eksisting SIMAP',
-      'GAP (Eks - WLA)',
-      'FTK Ideal',
-      'Pemenuhan (%)',
+      'Existing PLN',
+      'Existing TAD',
+      'GAP (Keb - Eks)',
+      'Utilisasi',
+      'Prioritas',
+      'Strategi Pemenuhan',
+      'Usulan PLN',
+      'Usulan TAD',
+      'Status Usulan',
+      'Justifikasi Kajian',
     ],
-    ...unitRows,
+    ...recRows,
   ]);
-  wsUnit['!cols'] = [
+  wsRec['!cols'] = [
     { wch: 6 },
+    { wch: 24 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 28 },
+    { wch: 14 },
+    { wch: 13 },
+    { wch: 13 },
+    { wch: 15 },
+    { wch: 11 },
+    { wch: 12 },
     { wch: 28 },
     { wch: 12 },
     { wch: 12 },
     { wch: 18 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 16 },
-    { wch: 14 },
-    { wch: 14 },
+    { wch: 44 },
   ];
-  XLSX.utils.book_append_sheet(wb, wsUnit, 'Rekap per Unit');
+  XLSX.utils.book_append_sheet(wb, wsRec, 'Prioritas Usulan SDM');
 
-  // 7. Sheet Analisa Resiko (with L*I formula & Risk Level formula)
+  // 7. Sheet Analisa Resiko (N = L, O = I, P = N*O, Q = Risk Level)
   const riskRows: (string | number | { t: string; f: string })[][] =
     evaluation.filteredRisks.map((rk, idx) => {
       const r = idx + 2;
@@ -853,20 +1154,23 @@ export const exportWlaWorkbookWithFormulas = (params: {
         rk.nomorUrut || idx + 1,
         rk.unitKerja,
         rk.bidang,
+        rk.lokasiPembangkit || '-',
         rk.namaJabatan,
+        rk.gapPersonel ?? '-',
         rk.risikoBebanKerja,
         rk.penyebabRisiko,
         rk.dampak,
         rk.mitigasi,
+        rk.rekomendasiTindakLanjut || '-',
         rk.kategoriMitigasi,
         rk.pic,
         rk.statusMitigasi,
         rk.likelihood,
         rk.impact,
-        { t: 'n', f: `L${r}*M${r}` },
+        { t: 'n', f: `O${r}*P${r}` },
         {
           t: 's',
-          f: `IF(N${r}>=16,"Ekstrem",IF(N${r}>=10,"Tinggi",IF(N${r}>=5,"Sedang","Rendah")))`,
+          f: `IF(Q${r}>=16,"Ekstrem",IF(Q${r}>=10,"Tinggi",IF(Q${r}>=5,"Sedang","Rendah")))`,
         },
         rk.keterangan || '-',
       ];
@@ -876,11 +1180,14 @@ export const exportWlaWorkbookWithFormulas = (params: {
       'Nomor',
       'Unit Kerja',
       'Bidang',
+      'Lokasi Pembangkit',
       'Jabatan',
+      'GAP Personel',
       'Risiko Beban Kerja',
       'Penyebab Risiko',
       'Dampak',
       'Mitigasi',
+      'Rekomendasi Tindak Lanjut',
       'Kategori Mitigasi',
       'PIC',
       'Status Mitigasi',
@@ -893,22 +1200,25 @@ export const exportWlaWorkbookWithFormulas = (params: {
     ...riskRows,
   ]);
   wsRisk['!cols'] = [
-    { wch: 8 },
+    { wch: 7 },
     { wch: 24 },
     { wch: 24 },
+    { wch: 20 },
     { wch: 26 },
+    { wch: 12 },
     { wch: 36 },
     { wch: 34 },
     { wch: 32 },
-    { wch: 38 },
+    { wch: 36 },
+    { wch: 34 },
     { wch: 24 },
-    { wch: 24 },
+    { wch: 22 },
     { wch: 18 },
-    { wch: 11 },
+    { wch: 10 },
+    { wch: 10 },
     { wch: 11 },
     { wch: 12 },
-    { wch: 12 },
-    { wch: 28 },
+    { wch: 26 },
   ];
   XLSX.utils.book_append_sheet(wb, wsRisk, 'Analisa Resiko');
 
@@ -919,6 +1229,7 @@ export const downloadWlaMasterWorkbook = (params: {
   evaluation: WlaWorkspaceEvaluation;
   study?: WlaStudy | null;
   workTimeParams?: WlaWorkTimeParams | null;
+  recommendations?: WlaFulfillmentRecommendation[];
 }): void => {
   const wb = exportWlaWorkbookWithFormulas(params);
   const datePart = format(new Date(), 'yyyyMMdd');
@@ -935,13 +1246,14 @@ export const exportWlaReportToExcel = (docData: WlaReportDocument): void => {
     ['Kajian WLA', docData.studyTitle],
     ['Metadata Kajian', docData.studyMeta],
     ['Cakupan Unit', docData.unitScopeLabel],
+    ['Mode Pembanding Existing', docData.headcountModeLabel],
     ['Tanggal Cetak', docData.generatedAtLabel],
     [],
     ['RINGKASAN KPI UTAMA', 'NILAI'],
     ...docData.kpis.map((k) => [k.label, k.value]),
   ];
   const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
-  wsSummary['!cols'] = [{ wch: 40 }, { wch: 36 }];
+  wsSummary['!cols'] = [{ wch: 42 }, { wch: 38 }];
   XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan KPI');
 
   const wsData = XLSX.utils.aoa_to_sheet([docData.columns, ...docData.rows]);
@@ -979,13 +1291,19 @@ export const exportWlaReportToPdf = (docData: WlaReportDocument): void => {
   pdf.setFont('helvetica', 'normal');
   pdf.text(`WLA — ${docData.title}`, 12, 17);
 
-  pdf.setFontSize(8);
-  pdf.text(`Kajian: ${docData.studyTitle} | Unit: ${docData.unitScopeLabel}`, pageW - 12, 10, {
-    align: 'right',
-  });
-  pdf.text(`${docData.studyMeta} | Dicetak: ${docData.generatedAtLabel}`, pageW - 12, 17, {
-    align: 'right',
-  });
+  pdf.setFontSize(7.8);
+  pdf.text(
+    `Kajian: ${docData.studyTitle} | Cakupan: ${docData.unitScopeLabel}`,
+    pageW - 12,
+    10,
+    { align: 'right' }
+  );
+  pdf.text(
+    `${docData.studyMeta} · Mode: ${docData.headcountModeLabel} · ${docData.generatedAtLabel}`,
+    pageW - 12,
+    17,
+    { align: 'right' }
+  );
 
   const kpiPairs = docData.kpis.slice(0, 4);
   const boxW = (pageW - 24 - 9) / 4;
@@ -996,12 +1314,12 @@ export const exportWlaReportToPdf = (docData: WlaReportDocument): void => {
     pdf.roundedRect(x, 30, boxW, 14, 2, 2, 'FD');
 
     pdf.setTextColor(90, 105, 125);
-    pdf.setFontSize(6.8);
+    pdf.setFontSize(6.6);
     pdf.setFont('helvetica', 'bold');
     pdf.text(kpi.label.toUpperCase(), x + 3, 35.5);
 
     pdf.setTextColor(23, 59, 101);
-    pdf.setFontSize(10);
+    pdf.setFontSize(9.5);
     pdf.text(kpi.value, x + 3, 41.5);
   });
 
@@ -1010,8 +1328,8 @@ export const exportWlaReportToPdf = (docData: WlaReportDocument): void => {
     head: [docData.columns],
     body: docData.rows.map((r) => r.map((c) => String(c))),
     styles: {
-      fontSize: isWide ? 6.8 : 7.8,
-      cellPadding: 2,
+      fontSize: isWide ? 6.4 : 7.6,
+      cellPadding: 1.8,
       textColor: [30, 41, 59],
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
@@ -1020,12 +1338,12 @@ export const exportWlaReportToPdf = (docData: WlaReportDocument): void => {
       fillColor: [0, 114, 188],
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-      fontSize: isWide ? 6.8 : 7.8,
+      fontSize: isWide ? 6.5 : 7.6,
     },
     alternateRowStyles: {
       fillColor: [248, 251, 253],
     },
-    margin: { left: 12, right: 12, bottom: 14 },
+    margin: { left: 12, right: 12, bottom: 16 },
     didDrawPage: (data) => {
       const pageCount = pdf.getNumberOfPages();
       pdf.setFontSize(7.5);
@@ -1037,6 +1355,33 @@ export const exportWlaReportToPdf = (docData: WlaReportDocument): void => {
         { align: 'center' }
       );
     },
+  });
+
+  // Signature block on final page if room remains
+  const finalY = (pdf as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || 120;
+  const pageH = pdf.internal.pageSize.getHeight();
+  let sigY = finalY + 12;
+  if (sigY + 28 > pageH - 12) {
+    pdf.addPage();
+    sigY = 24;
+  }
+  const colW = (pageW - 24) / 3;
+  const signers = [
+    { role: 'Disusun oleh', name: docData.picPenyusun || 'Tim SDM UP Kapuas' },
+    { role: 'Diperiksa oleh', name: docData.reviewerName || 'Assistant Manager Business Support' },
+    { role: 'Disetujui oleh', name: docData.approvedByName || 'Manager Unit Pembangkitan Kapuas' },
+  ];
+  pdf.setFontSize(8);
+  pdf.setTextColor(71, 85, 105);
+  signers.forEach((s, i) => {
+    const cx = 12 + colW * i + colW / 2;
+    pdf.setFont('helvetica', 'normal');
+    pdf.text(s.role, cx, sigY, { align: 'center' });
+    pdf.line(12 + colW * i + 10, sigY + 16, 12 + colW * (i + 1) - 10, sigY + 16);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setTextColor(23, 59, 101);
+    pdf.text(s.name, cx, sigY + 21, { align: 'center' });
+    pdf.setTextColor(71, 85, 105);
   });
 
   const slug = docData.presetId.replace(/[^a-z0-9-]/gi, '-');
@@ -1073,6 +1418,10 @@ export const printWlaReportDocument = (docData: WlaReportDocument): void => {
   th { background: #173B65; color: #fff; text-align: left; padding: 6px 7px; font-size: 9px; border: 1px solid #173B65; }
   td { padding: 5px 7px; border: 1px solid #e2e8f0; font-size: 9px; vertical-align: top; }
   tr:nth-child(even) td { background: #f8fbfd; }
+  .signatures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 28px; page-break-inside: avoid; }
+  .sig-box { text-align: center; font-size: 10px; color: #475569; }
+  .sig-line { margin: 46px 18px 6px; border-bottom: 1px solid #94a3b8; }
+  .sig-name { font-weight: 700; color: #173B65; }
 </style>
 </head>
 <body>
@@ -1084,7 +1433,7 @@ export const printWlaReportDocument = (docData: WlaReportDocument): void => {
     </div>
     <div class="meta">
       <div><strong>Kajian:</strong> ${escapeHtml(docData.studyTitle)}</div>
-      <div><strong>Unit:</strong> ${escapeHtml(docData.unitScopeLabel)}</div>
+      <div><strong>Cakupan:</strong> ${escapeHtml(docData.unitScopeLabel)} (${escapeHtml(docData.headcountModeLabel)})</div>
       <div><strong>Dicetak:</strong> ${escapeHtml(docData.generatedAtLabel)}</div>
     </div>
   </div>
@@ -1107,6 +1456,23 @@ export const printWlaReportDocument = (docData: WlaReportDocument): void => {
         .join('')}
     </tbody>
   </table>
+  <div class="signatures">
+    <div class="sig-box">
+      <div>Disusun oleh</div>
+      <div class="sig-line"></div>
+      <div class="sig-name">${escapeHtml(docData.picPenyusun || 'Tim SDM UP Kapuas')}</div>
+    </div>
+    <div class="sig-box">
+      <div>Diperiksa oleh</div>
+      <div class="sig-line"></div>
+      <div class="sig-name">${escapeHtml(docData.reviewerName || 'Assistant Manager Business Support')}</div>
+    </div>
+    <div class="sig-box">
+      <div>Disetujui oleh</div>
+      <div class="sig-line"></div>
+      <div class="sig-name">${escapeHtml(docData.approvedByName || 'Manager Unit Pembangkitan Kapuas')}</div>
+    </div>
+  </div>
 </body>
 </html>`;
 

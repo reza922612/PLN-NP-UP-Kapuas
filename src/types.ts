@@ -1185,9 +1185,28 @@ export interface FtkAuditLogEntry {
   createdAt: any;
 }
 
-export type WlaStudyStatus = 'Draft' | 'Review' | 'Final';
+export type WlaStudyStatus =
+  | 'Draft'
+  | 'Dalam Validasi'
+  | 'Disetujui'
+  | 'Final'
+  | 'Revisi'
+  | 'Review';
 export type WlaRoundingMode = 'ceil' | 'round' | 'floor' | 'threshold_05';
 export type WlaRiskLevel = 'Rendah' | 'Sedang' | 'Tinggi' | 'Ekstrem';
+export type WlaHeadcountMode = 'pln' | 'tad' | 'gabungan';
+export type WlaScopeLevel = 'kantor_up' | 'unit_layanan' | 'konsolidasi';
+export type WlaFulfillmentPriority = 'Tinggi' | 'Menengah' | 'Rendah';
+export type WlaFulfillmentStrategy =
+  | 'Penambahan Pegawai PLN'
+  | 'Penambahan Tenaga Alih Daya (TAD)'
+  | 'Redistribusi Pegawai Existing'
+  | 'Redistribusi TAD Existing'
+  | 'Pengembangan Kompetensi'
+  | 'Digitalisasi / Penyederhanaan Proses'
+  | 'Kombinasi Alternatif';
+export type WlaRecommendationStatus = 'Usulan Analitik' | 'Dalam Review' | 'Disetujui' | 'Ditolak';
+
 export type WlaMitigationStatus =
   | 'Belum Dimulai'
   | 'Dalam Proses'
@@ -1201,6 +1220,14 @@ export type WlaMitigationCategory =
   | 'Penambahan / Pemenuhan SDM'
   | 'Pelatihan & Pengembangan Kompetensi';
 
+export interface WlaBidangWorkTimeOverride {
+  unitKerja: SppdUnitWork;
+  bidang: string;
+  jamKerjaPerHari: number;
+  kelonggaranPribadiPct: number;
+  catatan?: string;
+}
+
 export interface WlaStudy {
   id?: string;
   studyId: string;
@@ -1213,8 +1240,12 @@ export interface WlaStudy {
   reviewer?: string | null;
   tanggalKajian: string;
   catatanPerubahan?: string | null;
+  catatanValidasi?: string | null;
   parentStudyId?: string | null;
   unitScopeLabel: string;
+  approvedByUid?: string | null;
+  approvedByName?: string | null;
+  approvedAt?: string | null;
   finalizedByUid?: string | null;
   finalizedByName?: string | null;
   finalizedAt?: string | null;
@@ -1242,6 +1273,8 @@ export interface WlaWorkTimeParams {
   jamKerjaPerHari: number;
   menitKerjaPerHari: number;
   metodePembulatan: WlaRoundingMode;
+  skenarioLabel?: string | null;
+  bidangOverrides?: WlaBidangWorkTimeOverride[] | null;
   catatanSimulasi?: string | null;
   updatedByUid: string;
   updatedByName: string;
@@ -1258,9 +1291,14 @@ export interface WlaActivity {
   unitKerja: SppdUnitWork;
   bidang: string;
   subBidang: string;
+  lokasiPembangkit?: string | null;
+  kategoriAktivitas?: string | null;
   namaJabatan: string;
   jenjangJabatan: string;
   positionGrade: string;
+  roleMul?: string | null;
+  roleTeamLeader?: string | null;
+  roleStaff?: string | null;
   uraianJabatan: string;
   targetKinerja: string;
   namaAktivitas: string;
@@ -1287,11 +1325,14 @@ export interface WlaRiskItem {
   nomorUrut: number;
   unitKerja: SppdUnitWork;
   bidang: string;
+  lokasiPembangkit?: string | null;
   namaJabatan: string;
   risikoBebanKerja: string;
   penyebabRisiko: string;
   dampak: string;
   mitigasi: string;
+  rekomendasiTindakLanjut?: string | null;
+  gapPersonel?: number | null;
   kategoriMitigasi: WlaMitigationCategory;
   pic: string;
   statusMitigasi: WlaMitigationStatus;
@@ -1308,6 +1349,32 @@ export interface WlaRiskItem {
   updatedAt: any;
 }
 
+export interface WlaFulfillmentRecommendation {
+  id?: string;
+  recommendationId: string;
+  studyId: string;
+  unitKerja: SppdUnitWork;
+  bidang: string;
+  lokasiPembangkit?: string | null;
+  namaJabatan: string;
+  kebutuhanWla: number;
+  existingPln: number;
+  existingTad: number;
+  gapPersonel: number;
+  utilisasiPct: number;
+  prioritas: WlaFulfillmentPriority;
+  strategiPemenuhan: WlaFulfillmentStrategy;
+  rekomendasiJumlahPln: number;
+  rekomendasiJumlahTad: number;
+  alasanKajian: string;
+  statusUsulan: WlaRecommendationStatus;
+  catatanReviewer?: string | null;
+  updatedByUid: string;
+  updatedByName: string;
+  createdAt: any;
+  updatedAt: any;
+}
+
 export type WlaAuditAction =
   | 'CREATE'
   | 'UPDATE'
@@ -1316,7 +1383,8 @@ export type WlaAuditAction =
   | 'STATUS_CHANGE'
   | 'VERSION_CLONE'
   | 'FTK_SYNC'
-  | 'PARAMS';
+  | 'PARAMS'
+  | 'RECOMMENDATION';
 
 export type WlaAuditEntityType =
   | 'study'
@@ -1324,7 +1392,8 @@ export type WlaAuditEntityType =
   | 'worktime_params'
   | 'risk'
   | 'bulk_import'
-  | 'ftk_sync';
+  | 'ftk_sync'
+  | 'recommendation';
 
 export interface WlaAuditLogEntry {
   id?: string;

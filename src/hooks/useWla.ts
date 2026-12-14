@@ -20,6 +20,7 @@ import {
   WlaAuditAction,
   WlaAuditEntityType,
   WlaAuditLogEntry,
+  WlaFulfillmentRecommendation,
   WlaRiskItem,
   WlaStudy,
   WlaStudyStatus,
@@ -82,6 +83,7 @@ export const useWla = (enabled: boolean = true) => {
   const [activities, setActivities] = useState<WlaActivity[]>([]);
   const [risks, setRisks] = useState<WlaRiskItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<WlaAuditLogEntry[]>([]);
+  const [recommendations, setRecommendations] = useState<WlaFulfillmentRecommendation[]>([]);
   const [ftkFormations, setFtkFormations] = useState<FtkFormationRecord[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -95,7 +97,7 @@ export const useWla = (enabled: boolean = true) => {
     }
 
     setLoading(true);
-    let pending = 6;
+    let pending = 7;
     const markReady = () => {
       pending -= 1;
       if (pending <= 0) setLoading(false);
@@ -157,6 +159,20 @@ export const useWla = (enabled: boolean = true) => {
       }
     );
 
+    const unsubRecommendations = onSnapshot(
+      collection(db, 'wla_recommendations'),
+      (snap) => {
+        setRecommendations(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as WlaFulfillmentRecommendation) }))
+        );
+        markReady();
+      },
+      (err) => {
+        console.warn('WLA recommendations listener warning:', err.message);
+        markReady();
+      }
+    );
+
     const unsubAudit = onSnapshot(
       query(collection(db, 'wla_audit_logs'), orderBy('createdAt', 'desc'), limit(250)),
       (snap) => {
@@ -190,6 +206,7 @@ export const useWla = (enabled: boolean = true) => {
       unsubParams();
       unsubActivities();
       unsubRisks();
+      unsubRecommendations();
       unsubAudit();
       unsubFtk();
     };
@@ -561,6 +578,8 @@ export const useWla = (enabled: boolean = true) => {
         jamKerjaPerHari: sourceParams.jamKerjaPerHari,
         menitKerjaPerHari: sourceParams.menitKerjaPerHari,
         metodePembulatan: sourceParams.metodePembulatan,
+        skenarioLabel: sourceParams.skenarioLabel || null,
+        bidangOverrides: sourceParams.bidangOverrides || [],
         catatanSimulasi: sourceParams.catatanSimulasi || null,
         updatedByUid: actor.uid,
         updatedByName: actor.name,
@@ -578,7 +597,8 @@ export const useWla = (enabled: boolean = true) => {
           act.unitKerja,
           act.bidang,
           act.namaJabatan,
-          act.namaAktivitas
+          act.namaAktivitas,
+          act.lokasiPembangkit
         );
         ops.push((b) => {
           b.set(doc(db, 'wla_activities', activityId), {
@@ -589,9 +609,14 @@ export const useWla = (enabled: boolean = true) => {
             unitKerja: act.unitKerja,
             bidang: act.bidang,
             subBidang: act.subBidang,
+            lokasiPembangkit: act.lokasiPembangkit || null,
+            kategoriAktivitas: act.kategoriAktivitas || null,
             namaJabatan: act.namaJabatan,
             jenjangJabatan: act.jenjangJabatan,
             positionGrade: act.positionGrade,
+            roleMul: act.roleMul || null,
+            roleTeamLeader: act.roleTeamLeader || null,
+            roleStaff: act.roleStaff || null,
             uraianJabatan: act.uraianJabatan,
             targetKinerja: act.targetKinerja,
             namaAktivitas: act.namaAktivitas,
@@ -622,11 +647,14 @@ export const useWla = (enabled: boolean = true) => {
             nomorUrut: rk.nomorUrut,
             unitKerja: rk.unitKerja,
             bidang: rk.bidang,
+            lokasiPembangkit: rk.lokasiPembangkit || null,
             namaJabatan: rk.namaJabatan,
             risikoBebanKerja: rk.risikoBebanKerja,
             penyebabRisiko: rk.penyebabRisiko,
             dampak: rk.dampak,
             mitigasi: rk.mitigasi,
+            rekomendasiTindakLanjut: rk.rekomendasiTindakLanjut || null,
+            gapPersonel: rk.gapPersonel ?? null,
             kategoriMitigasi: rk.kategoriMitigasi,
             pic: rk.pic,
             statusMitigasi: rk.statusMitigasi,
@@ -696,6 +724,7 @@ export const useWla = (enabled: boolean = true) => {
       reviewer?: string | null;
       tanggalKajian?: string;
       catatanPerubahan?: string | null;
+      catatanValidasi?: string | null;
       unitScopeLabel?: string;
     }
   ): Promise<void> => {
@@ -705,6 +734,7 @@ export const useWla = (enabled: boolean = true) => {
     }
     const actor = getActorMeta();
     const nextStatus = patch.status || study.status;
+    const isApproving = nextStatus === 'Disetujui' && study.status !== 'Disetujui';
     const isFinalizing = nextStatus === 'Final' && study.status !== 'Final';
 
     try {
@@ -730,8 +760,29 @@ export const useWla = (enabled: boolean = true) => {
               ? clampStr(patch.catatanPerubahan, 1000)
               : null
             : study.catatanPerubahan || null,
+        catatanValidasi:
+          patch.catatanValidasi !== undefined
+            ? patch.catatanValidasi
+              ? clampStr(patch.catatanValidasi, 1000)
+              : null
+            : study.catatanValidasi || null,
         parentStudyId: study.parentStudyId || null,
         unitScopeLabel: clampStr(patch.unitScopeLabel ?? study.unitScopeLabel, 256, 'UP Kapuas & 4 Unit Layanan'),
+        approvedByUid: isApproving
+          ? actor.uid
+          : nextStatus === 'Disetujui' || nextStatus === 'Final'
+          ? study.approvedByUid || null
+          : null,
+        approvedByName: isApproving
+          ? actor.name
+          : nextStatus === 'Disetujui' || nextStatus === 'Final'
+          ? study.approvedByName || null
+          : null,
+        approvedAt: isApproving
+          ? new Date().toISOString()
+          : nextStatus === 'Disetujui' || nextStatus === 'Final'
+          ? study.approvedAt || null
+          : null,
         finalizedByUid: isFinalizing
           ? actor.uid
           : nextStatus === 'Final'
@@ -812,6 +863,8 @@ export const useWla = (enabled: boolean = true) => {
       jamKerjaPerHari,
       menitKerjaPerHari,
       metodePembulatan: input.metodePembulatan || 'ceil',
+      skenarioLabel: input.skenarioLabel ? clampStr(input.skenarioLabel, 128) : null,
+      bidangOverrides: Array.isArray(input.bidangOverrides) ? input.bidangOverrides.slice(0, 50) : [],
       catatanSimulasi: input.catatanSimulasi ? clampStr(input.catatanSimulasi, 1000) : null,
       updatedByUid: actor.uid,
       updatedByName: actor.name,
@@ -903,7 +956,8 @@ export const useWla = (enabled: boolean = true) => {
       input.unitKerja,
       input.bidang,
       input.namaJabatan,
-      input.namaAktivitas
+      input.namaAktivitas,
+      input.lokasiPembangkit
     );
 
     const studyActCount = activities.filter((a) => a.studyId === studyId).length;
@@ -915,9 +969,14 @@ export const useWla = (enabled: boolean = true) => {
       unitKerja: input.unitKerja,
       bidang: clampStr(input.bidang, 256, 'Bidang Operasi'),
       subBidang: clampStr(input.subBidang, 256, '-'),
+      lokasiPembangkit: input.lokasiPembangkit ? clampStr(input.lokasiPembangkit, 160) : null,
+      kategoriAktivitas: input.kategoriAktivitas ? clampStr(input.kategoriAktivitas, 160) : 'Aktivitas Rutin',
       namaJabatan: clampStr(input.namaJabatan, 256),
       jenjangJabatan: clampStr(input.jenjangJabatan, 128, 'Pelaksana / Operator'),
       positionGrade: clampStr(input.positionGrade, 64, '-'),
+      roleMul: input.roleMul ? clampStr(input.roleMul, 160) : null,
+      roleTeamLeader: input.roleTeamLeader ? clampStr(input.roleTeamLeader, 160) : null,
+      roleStaff: input.roleStaff ? clampStr(input.roleStaff, 160) : null,
       uraianJabatan: clampStr(input.uraianJabatan, 1000, ''),
       targetKinerja: clampStr(input.targetKinerja, 500, ''),
       namaAktivitas: clampStr(input.namaAktivitas, 500),
@@ -1008,9 +1067,14 @@ export const useWla = (enabled: boolean = true) => {
       unitKerja: source.unitKerja,
       bidang: source.bidang,
       subBidang: source.subBidang,
+      lokasiPembangkit: source.lokasiPembangkit || null,
+      kategoriAktivitas: source.kategoriAktivitas || null,
       namaJabatan: source.namaJabatan,
       jenjangJabatan: source.jenjangJabatan,
       positionGrade: source.positionGrade,
+      roleMul: source.roleMul || null,
+      roleTeamLeader: source.roleTeamLeader || null,
+      roleStaff: source.roleStaff || null,
       uraianJabatan: source.uraianJabatan,
       targetKinerja: source.targetKinerja,
       namaAktivitas: `${source.namaAktivitas} (Salinan)`,
@@ -1090,11 +1154,14 @@ export const useWla = (enabled: boolean = true) => {
       nomorUrut: Math.max(0, Math.min(100000, Number(input.nomorUrut) || studyRiskCount + 1)),
       unitKerja: input.unitKerja,
       bidang: clampStr(input.bidang, 256, 'Bidang Operasi'),
+      lokasiPembangkit: input.lokasiPembangkit ? clampStr(input.lokasiPembangkit, 160) : null,
       namaJabatan: clampStr(input.namaJabatan, 256),
       risikoBebanKerja: clampStr(input.risikoBebanKerja, 500),
       penyebabRisiko: clampStr(input.penyebabRisiko, 800, '-'),
       dampak: clampStr(input.dampak, 800, '-'),
       mitigasi: clampStr(input.mitigasi, 1000),
+      rekomendasiTindakLanjut: input.rekomendasiTindakLanjut ? clampStr(input.rekomendasiTindakLanjut, 1000) : null,
+      gapPersonel: typeof input.gapPersonel === 'number' && Number.isFinite(input.gapPersonel) ? input.gapPersonel : null,
       kategoriMitigasi: input.kategoriMitigasi,
       pic: clampStr(input.pic, 256),
       statusMitigasi: input.statusMitigasi,
@@ -1220,7 +1287,7 @@ export const useWla = (enabled: boolean = true) => {
         ? Math.round(params.newStudyYear)
         : Math.max(2026, new Date().getFullYear());
 
-    const validActs = activityRows.filter((r) => r.action !== 'error');
+    const validActs = activityRows.filter((r) => r.action !== 'error' && r.action !== 'skip');
     const validRisks = riskRows.filter((r) => r.action !== 'error');
     const skippedErrors =
       activityRows.filter((r) => r.action === 'error').length +
@@ -1390,7 +1457,8 @@ export const useWla = (enabled: boolean = true) => {
         row.unitKerja,
         row.bidang,
         row.namaJabatan,
-        row.namaAktivitas
+        row.namaAktivitas,
+        row.lokasiPembangkit
       );
 
       if (existing) {
@@ -1404,9 +1472,14 @@ export const useWla = (enabled: boolean = true) => {
             unitKerja: row.unitKerja,
             bidang: clampStr(row.bidang, 256, existing.bidang),
             subBidang: clampStr(row.subBidang, 256, existing.subBidang),
+            lokasiPembangkit: row.lokasiPembangkit ? clampStr(row.lokasiPembangkit, 160) : existing.lokasiPembangkit ?? null,
+            kategoriAktivitas: row.kategoriAktivitas ? clampStr(row.kategoriAktivitas, 160) : existing.kategoriAktivitas ?? 'Aktivitas Rutin',
             namaJabatan: clampStr(row.namaJabatan, 256, existing.namaJabatan),
             jenjangJabatan: clampStr(row.jenjangJabatan, 128, existing.jenjangJabatan),
             positionGrade: clampStr(row.positionGrade, 64, existing.positionGrade),
+            roleMul: row.roleMul ? clampStr(row.roleMul, 160) : existing.roleMul ?? null,
+            roleTeamLeader: row.roleTeamLeader ? clampStr(row.roleTeamLeader, 160) : existing.roleTeamLeader ?? null,
+            roleStaff: row.roleStaff ? clampStr(row.roleStaff, 160) : existing.roleStaff ?? null,
             uraianJabatan: clampStr(row.uraianJabatan, 1000, existing.uraianJabatan),
             targetKinerja: clampStr(row.targetKinerja, 500, existing.targetKinerja),
             namaAktivitas: clampStr(row.namaAktivitas, 500, existing.namaAktivitas),
@@ -1438,9 +1511,14 @@ export const useWla = (enabled: boolean = true) => {
             unitKerja: row.unitKerja,
             bidang: clampStr(row.bidang, 256, 'Bidang Operasi'),
             subBidang: clampStr(row.subBidang, 256, '-'),
+            lokasiPembangkit: row.lokasiPembangkit ? clampStr(row.lokasiPembangkit, 160) : null,
+            kategoriAktivitas: row.kategoriAktivitas ? clampStr(row.kategoriAktivitas, 160) : 'Aktivitas Rutin',
             namaJabatan: clampStr(row.namaJabatan, 256),
             jenjangJabatan: clampStr(row.jenjangJabatan, 128, 'Generalist 2'),
             positionGrade: clampStr(row.positionGrade, 64, '-'),
+            roleMul: row.roleMul ? clampStr(row.roleMul, 160) : null,
+            roleTeamLeader: row.roleTeamLeader ? clampStr(row.roleTeamLeader, 160) : null,
+            roleStaff: row.roleStaff ? clampStr(row.roleStaff, 160) : null,
             uraianJabatan: clampStr(row.uraianJabatan, 1000, ''),
             targetKinerja: clampStr(row.targetKinerja, 500, ''),
             namaAktivitas: clampStr(row.namaAktivitas, 500),
@@ -1480,11 +1558,14 @@ export const useWla = (enabled: boolean = true) => {
           nomorUrut: no,
           unitKerja: rk.unitKerja,
           bidang: clampStr(rk.bidang, 256, 'Bidang Operasi'),
+          lokasiPembangkit: rk.lokasiPembangkit ? clampStr(rk.lokasiPembangkit, 160) : null,
           namaJabatan: clampStr(rk.namaJabatan, 256),
           risikoBebanKerja: clampStr(rk.risikoBebanKerja, 500),
           penyebabRisiko: clampStr(rk.penyebabRisiko, 800, '-'),
           dampak: clampStr(rk.dampak, 800, '-'),
           mitigasi: clampStr(rk.mitigasi, 1000),
+          rekomendasiTindakLanjut: rk.rekomendasiTindakLanjut ? clampStr(rk.rekomendasiTindakLanjut, 1000) : null,
+          gapPersonel: null,
           kategoriMitigasi: rk.kategoriMitigasi,
           pic: clampStr(rk.pic, 256),
           statusMitigasi: rk.statusMitigasi,
@@ -1731,11 +1812,91 @@ export const useWla = (enabled: boolean = true) => {
     }
   };
 
+  const saveRecommendation = async (
+    studyId: string,
+    input: Omit<
+      WlaFulfillmentRecommendation,
+      'id' | 'updatedByUid' | 'updatedByName' | 'createdAt' | 'updatedAt'
+    >,
+    existing?: WlaFulfillmentRecommendation | null
+  ): Promise<void> => {
+    if (!canManage) throw new Error('Akses ditolak.');
+    assertStudyEditable(studyId);
+    const actor = getActorMeta();
+    const recId = existing?.recommendationId || input.recommendationId || genDocId('wlarec');
+
+    const cleanFields = {
+      recommendationId: recId,
+      studyId,
+      unitKerja: input.unitKerja,
+      bidang: clampStr(input.bidang, 256, 'Umum'),
+      lokasiPembangkit: input.lokasiPembangkit ? clampStr(input.lokasiPembangkit, 160) : null,
+      namaJabatan: clampStr(input.namaJabatan, 256),
+      kebutuhanWla: Math.max(0, Number(input.kebutuhanWla) || 0),
+      existingPln: Math.max(0, Number(input.existingPln) || 0),
+      existingTad: Math.max(0, Number(input.existingTad) || 0),
+      gapPersonel: Number(input.gapPersonel) || 0,
+      utilisasiPct: Math.max(0, Number(input.utilisasiPct) || 0),
+      prioritas: input.prioritas,
+      strategiPemenuhan: input.strategiPemenuhan,
+      rekomendasiJumlahPln: Math.max(0, Number(input.rekomendasiJumlahPln) || 0),
+      rekomendasiJumlahTad: Math.max(0, Number(input.rekomendasiJumlahTad) || 0),
+      alasanKajian: clampStr(input.alasanKajian, 1000, '-'),
+      statusUsulan: input.statusUsulan || 'Usulan Analitik',
+      catatanReviewer: input.catatanReviewer ? clampStr(input.catatanReviewer, 1000) : null,
+      updatedByUid: actor.uid,
+      updatedByName: actor.name,
+    };
+
+    try {
+      const batch = writeBatch(db);
+      const ref = doc(db, 'wla_recommendations', recId);
+      if (existing) {
+        batch.update(ref, {
+          ...cleanFields,
+          createdAt: existing.createdAt,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(ref, {
+          ...cleanFields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      appendAuditToBatch(batch, {
+        studyId,
+        action: 'RECOMMENDATION',
+        entityType: 'recommendation',
+        entityId: recId,
+        entityLabel: `${cleanFields.namaJabatan} (${cleanFields.prioritas})`,
+        changeSummary: `Menyimpan usulan pemenuhan SDM (${cleanFields.strategiPemenuhan} · PLN +${cleanFields.rekomendasiJumlahPln}, TAD +${cleanFields.rekomendasiJumlahTad}) [${cleanFields.statusUsulan}].`,
+        afterData: {
+          prioritas: cleanFields.prioritas,
+          strategiPemenuhan: cleanFields.strategiPemenuhan,
+          rekomendasiJumlahPln: cleanFields.rekomendasiJumlahPln,
+          rekomendasiJumlahTad: cleanFields.rekomendasiJumlahTad,
+          statusUsulan: cleanFields.statusUsulan,
+        },
+      });
+
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        existing ? OperationType.UPDATE : OperationType.CREATE,
+        `wla_recommendations/${recId}`
+      );
+    }
+  };
+
   return {
     studies,
     workTimeParamsList,
     activities,
     risks,
+    recommendations,
     auditLogs,
     ftkFormations,
     loading,
@@ -1751,6 +1912,7 @@ export const useWla = (enabled: boolean = true) => {
     deleteActivity,
     saveRiskItem,
     deleteRiskItem,
+    saveRecommendation,
     executeWlaWorkbookImport,
     syncApprovedRecommendationsToFtk,
   };

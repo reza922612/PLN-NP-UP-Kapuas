@@ -8,11 +8,16 @@ import {
 } from '../../types';
 import {
   getAllBidangOptionsForUnit,
+  getPlantsForWlaUnit,
   WLA_MITIGATION_CATEGORIES,
   WLA_MITIGATION_STATUS_OPTIONS,
   WLA_UNITS,
 } from '../../data/wlaConstants';
-import { computeRiskScoreAndLevel } from '../../lib/wlaEngine';
+import {
+  computeRiskScoreAndLevel,
+  normalizeWlaText,
+  WlaJabatanEvaluation,
+} from '../../lib/wlaEngine';
 import { cn } from '../../lib/utils';
 
 interface WlaRiskModalProps {
@@ -21,6 +26,7 @@ interface WlaRiskModalProps {
   defaultUnit: SppdUnitWork;
   nextNomorUrut: number;
   knownPositions: string[];
+  jabatanEvaluations?: WlaJabatanEvaluation[];
   onClose: () => void;
   onSave: (
     input: Omit<
@@ -47,17 +53,21 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
   defaultUnit,
   nextNomorUrut,
   knownPositions,
+  jabatanEvaluations = [],
   onClose,
   onSave,
 }) => {
   const [nomorUrut, setNomorUrut] = useState(nextNomorUrut);
   const [unitKerja, setUnitKerja] = useState<SppdUnitWork>(defaultUnit);
   const [bidang, setBidang] = useState('');
+  const [lokasiPembangkit, setLokasiPembangkit] = useState('');
   const [namaJabatan, setNamaJabatan] = useState('');
+  const [gapPersonel, setGapPersonel] = useState<string>('');
   const [risikoBebanKerja, setRisikoBebanKerja] = useState('');
   const [penyebabRisiko, setPenyebabRisiko] = useState('');
   const [dampak, setDampak] = useState('');
   const [mitigasi, setMitigasi] = useState('');
+  const [rekomendasiTindakLanjut, setRekomendasiTindakLanjut] = useState('');
   const [kategoriMitigasi, setKategoriMitigasi] =
     useState<WlaMitigationCategory>('Redistribusi Beban Kerja');
   const [pic, setPic] = useState('');
@@ -76,11 +86,20 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
       setNomorUrut(editing.nomorUrut || nextNomorUrut);
       setUnitKerja(editing.unitKerja);
       setBidang(editing.bidang);
+      setLokasiPembangkit(
+        editing.lokasiPembangkit || getPlantsForWlaUnit(editing.unitKerja)[0] || ''
+      );
       setNamaJabatan(editing.namaJabatan);
+      setGapPersonel(
+        typeof editing.gapPersonel === 'number' && Number.isFinite(editing.gapPersonel)
+          ? String(editing.gapPersonel)
+          : ''
+      );
       setRisikoBebanKerja(editing.risikoBebanKerja);
       setPenyebabRisiko(editing.penyebabRisiko || '');
       setDampak(editing.dampak || '');
       setMitigasi(editing.mitigasi);
+      setRekomendasiTindakLanjut(editing.rekomendasiTindakLanjut || '');
       setKategoriMitigasi(editing.kategoriMitigasi);
       setPic(editing.pic);
       setStatusMitigasi(editing.statusMitigasi);
@@ -90,12 +109,15 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
     } else {
       setNomorUrut(nextNomorUrut);
       setUnitKerja(defaultUnit);
-      setBidang(defaultUnit === 'UP Kapuas' ? 'Bidang Operasi' : 'Bidang Operasi UL');
+      setBidang(getAllBidangOptionsForUnit(defaultUnit)[0] || 'Bidang Operasi');
+      setLokasiPembangkit(getPlantsForWlaUnit(defaultUnit)[0] || '');
       setNamaJabatan('');
+      setGapPersonel('');
       setRisikoBebanKerja('');
       setPenyebabRisiko('');
       setDampak('');
       setMitigasi('');
+      setRekomendasiTindakLanjut('');
       setKategoriMitigasi('Redistribusi Beban Kerja');
       setPic('');
       setStatusMitigasi('Belum Dimulai');
@@ -111,6 +133,40 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
     return opts;
   }, [unitKerja, bidang]);
 
+  const plantOptions = useMemo(() => {
+    const opts = getPlantsForWlaUnit(unitKerja);
+    if (lokasiPembangkit && !opts.includes(lokasiPembangkit)) {
+      return [lokasiPembangkit, ...opts];
+    }
+    return opts;
+  }, [unitKerja, lokasiPembangkit]);
+
+  useEffect(() => {
+    if (!open || editing) return;
+    const plants = getPlantsForWlaUnit(unitKerja);
+    if (plants.length > 0 && !plants.includes(lokasiPembangkit)) {
+      setLokasiPembangkit(plants[0]);
+    }
+  }, [unitKerja, open, editing, lokasiPembangkit]);
+
+  const matchedJabatanEval = useMemo(() => {
+    const jabNorm = normalizeWlaText(namaJabatan);
+    if (!jabNorm) return null;
+    return (
+      jabatanEvaluations.find(
+        (j) => j.unitKerja === unitKerja && normalizeWlaText(j.namaJabatan) === jabNorm
+      ) || null
+    );
+  }, [jabatanEvaluations, unitKerja, namaJabatan]);
+
+  useEffect(() => {
+    if (!open || editing || !matchedJabatanEval) return;
+    setGapPersonel(String(matchedJabatanEval.gapPersonel));
+    if (matchedJabatanEval.lokasiPembangkit && matchedJabatanEval.lokasiPembangkit !== '-') {
+      setLokasiPembangkit(matchedJabatanEval.lokasiPembangkit);
+    }
+  }, [open, editing, matchedJabatanEval]);
+
   const riskPreview = useMemo(
     () => computeRiskScoreAndLevel(likelihood, impact),
     [likelihood, impact]
@@ -125,6 +181,11 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
       return;
     }
 
+    const parsedGap =
+      gapPersonel.trim() !== '' && Number.isFinite(Number(gapPersonel))
+        ? Number(gapPersonel)
+        : null;
+
     setSaving(true);
     setErrorMsg('');
     try {
@@ -133,11 +194,14 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
           nomorUrut,
           unitKerja,
           bidang: bidang.trim() || 'Bidang Operasi',
+          lokasiPembangkit: lokasiPembangkit.trim() || null,
           namaJabatan: namaJabatan.trim(),
+          gapPersonel: parsedGap,
           risikoBebanKerja: risikoBebanKerja.trim(),
           penyebabRisiko: penyebabRisiko.trim() || '-',
           dampak: dampak.trim() || '-',
           mitigasi: mitigasi.trim(),
+          rekomendasiTindakLanjut: rekomendasiTindakLanjut.trim() || null,
           kategoriMitigasi,
           pic: pic.trim(),
           statusMitigasi,
@@ -166,7 +230,7 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
                 {editing ? 'Edit Analisis Risiko Beban Kerja' : 'Tambah Analisis Risiko Beban Kerja'}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Kaji risiko operasional & strategi mitigasi (otomatisasi, redistribusi, perbaikan proses, maupun pemenuhan SDM).
+                Kaji risiko operasional, GAP personel terkait, lokasi pembangkit, serta strategi mitigasi &amp; tindak lanjut.
               </p>
             </div>
           </div>
@@ -249,6 +313,24 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
 
             <div>
               <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Lokasi Pembangkit
+              </label>
+              <select
+                value={lokasiPembangkit}
+                onChange={(e) => setLokasiPembangkit(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+              >
+                <option value="">-- Pilih Lokasi --</option>
+                {plantOptions.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Jabatan Terdampak *
               </label>
               <input
@@ -264,6 +346,30 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
                   <option key={p} value={p} />
                 ))}
               </datalist>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[10px] font-bold uppercase text-slate-500">
+                  GAP Personel (Keb−Eks)
+                </label>
+                {matchedJabatanEval && (
+                  <button
+                    type="button"
+                    onClick={() => setGapPersonel(String(matchedJabatanEval.gapPersonel))}
+                    className="text-[9.5px] font-extrabold text-[#0072BC] hover:underline"
+                  >
+                    Ambil WLA ({matchedJabatanEval.gapPersonel > 0 ? `+${matchedJabatanEval.gapPersonel}` : matchedJabatanEval.gapPersonel})
+                  </button>
+                )}
+              </div>
+              <input
+                type="number"
+                value={gapPersonel}
+                onChange={(e) => setGapPersonel(e.target.value)}
+                placeholder="Opsional (+ kekurangan)"
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 tabular-nums"
+              />
             </div>
 
             <div className="sm:col-span-3">
@@ -294,7 +400,7 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                  Dampak Operasional & K3
+                  Dampak Operasional &amp; K3
                 </label>
                 <textarea
                   rows={2}
@@ -366,6 +472,19 @@ const WlaRiskModal: React.FC<WlaRiskModalProps> = ({
                 value={mitigasi}
                 onChange={(e) => setMitigasi(e.target.value)}
                 placeholder="Contoh: Digitalisasi workflow, penjadwalan rotasi shift, atau pemenuhan personel..."
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs text-[#173B65] dark:text-slate-100"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Rekomendasi Tindak Lanjut (Usulan SDM / Organisasi)
+              </label>
+              <textarea
+                rows={2}
+                value={rekomendasiTindakLanjut}
+                onChange={(e) => setRekomendasiTindakLanjut(e.target.value)}
+                placeholder="Contoh: Usulkan penambahan 2 operator TAD pada PLTD Sei Raya atau cross-training teknisi..."
                 className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs text-[#173B65] dark:text-slate-100"
               />
             </div>

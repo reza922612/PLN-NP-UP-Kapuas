@@ -2226,8 +2226,9 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'studyId', 'title', 'tahunKajian', 'versiKajian', 'versionNumber', 'status',
-               'picPenyusun', 'reviewer', 'tanggalKajian', 'catatanPerubahan', 'parentStudyId',
-               'unitScopeLabel', 'finalizedByUid', 'finalizedByName', 'finalizedAt',
+               'picPenyusun', 'reviewer', 'tanggalKajian', 'catatanPerubahan', 'catatanValidasi',
+               'parentStudyId', 'unitScopeLabel', 'approvedByUid', 'approvedByName', 'approvedAt',
+               'finalizedByUid', 'finalizedByName', 'finalizedAt',
                'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
                'createdAt', 'updatedAt'
              ]) &&
@@ -2236,7 +2237,7 @@ service cloud.firestore {
              data.tahunKajian is int && data.tahunKajian >= 2024 && data.tahunKajian <= 2050 &&
              data.versiKajian is string && data.versiKajian.size() > 0 && data.versiKajian.size() <= 32 &&
              data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 1000 &&
-             data.status in ['Draft', 'Review', 'Final'] &&
+             data.status in ['Draft', 'Dalam Validasi', 'Disetujui', 'Final', 'Revisi', 'Review'] &&
              data.updatedByUid == request.auth.uid;
     }
 
@@ -2279,7 +2280,8 @@ service cloud.firestore {
                'paramId', 'studyId', 'tahunKajian', 'hariKerjaPertahun', 'cutiTahunan', 'cutiBesar',
                'hariLiburNasional', 'estimasiSppdDinasLuar', 'upacaraNasional', 'kegiatanRutinPerusahaan',
                'kelonggaranPribadiPct', 'jamKerjaPerHari', 'menitKerjaPerHari', 'metodePembulatan',
-               'catatanSimulasi', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+               'skenarioLabel', 'bidangOverrides', 'catatanSimulasi', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
              ]) &&
              data.paramId == paramId &&
              isValidId(data.studyId) &&
@@ -2287,6 +2289,7 @@ service cloud.firestore {
              data.jamKerjaPerHari is number && data.jamKerjaPerHari > 0 &&
              data.menitKerjaPerHari is number && data.menitKerjaPerHari > 0 &&
              data.metodePembulatan in ['ceil', 'round', 'floor', 'threshold_05'] &&
+             (!('bidangOverrides' in data) || data.bidangOverrides == null || (data.bidangOverrides is list && data.bidangOverrides.size() <= 50)) &&
              data.updatedByUid == request.auth.uid;
     }
 
@@ -2315,7 +2318,10 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'activityId', 'studyId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
-               'namaJabatan', 'jenjangJabatan', 'positionGrade', 'uraianJabatan', 'targetKinerja',
+               'lokasiPembangkit', 'kategoriAktivitas',
+               'namaJabatan', 'jenjangJabatan', 'positionGrade',
+               'roleMul', 'roleTeamLeader', 'roleStaff',
+               'uraianJabatan', 'targetKinerja',
                'namaAktivitas', 'frekuensiPerTahun', 'satuanPekerjaan', 'waktuMenit',
                'jumlahPersonelDibutuhkan', 'hasilKerjaOutput', 'totalWorkhourMenit', 'keterangan',
                'isActive', 'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
@@ -2355,9 +2361,9 @@ service cloud.firestore {
                'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'riskId', 'studyId', 'nomorUrut', 'unitKerja', 'bidang', 'namaJabatan',
-               'risikoBebanKerja', 'penyebabRisiko', 'dampak', 'mitigasi', 'kategoriMitigasi',
-               'pic', 'statusMitigasi', 'likelihood', 'impact', 'riskScore', 'riskLevel',
+               'riskId', 'studyId', 'nomorUrut', 'unitKerja', 'bidang', 'lokasiPembangkit', 'namaJabatan',
+               'risikoBebanKerja', 'penyebabRisiko', 'dampak', 'mitigasi', 'rekomendasiTindakLanjut', 'gapPersonel',
+               'kategoriMitigasi', 'pic', 'statusMitigasi', 'likelihood', 'impact', 'riskScore', 'riskLevel',
                'keterangan', 'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
                'createdAt', 'updatedAt'
              ]) &&
@@ -2394,6 +2400,54 @@ service cloud.firestore {
                     canModifyWlaStudyChildrenExisting(existing().studyId);
     }
 
+    function isValidWlaRecommendation(data, recId) {
+      return data.keys().hasAll([
+               'recommendationId', 'studyId', 'unitKerja', 'bidang', 'namaJabatan',
+               'kebutuhanWla', 'existingPln', 'existingTad', 'gapPersonel', 'utilisasiPct',
+               'prioritas', 'strategiPemenuhan', 'rekomendasiJumlahPln', 'rekomendasiJumlahTad',
+               'alasanKajian', 'statusUsulan', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'recommendationId', 'studyId', 'unitKerja', 'bidang', 'lokasiPembangkit', 'namaJabatan',
+               'kebutuhanWla', 'existingPln', 'existingTad', 'gapPersonel', 'utilisasiPct',
+               'prioritas', 'strategiPemenuhan', 'rekomendasiJumlahPln', 'rekomendasiJumlahTad',
+               'alasanKajian', 'statusUsulan', 'catatanReviewer', 'updatedByUid', 'updatedByName',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.recommendationId == recId &&
+             isValidId(data.studyId) &&
+             isValidWlaUnit(data.unitKerja) &&
+             data.prioritas in ['Tinggi', 'Menengah', 'Rendah'] &&
+             data.strategiPemenuhan in [
+               'Penambahan Pegawai PLN',
+               'Penambahan Tenaga Alih Daya (TAD)',
+               'Redistribusi Pegawai Existing',
+               'Redistribusi TAD Existing',
+               'Pengembangan Kompetensi',
+               'Digitalisasi / Penyederhanaan Proses',
+               'Kombinasi Alternatif'
+             ] &&
+             data.statusUsulan in ['Usulan Analitik', 'Dalam Review', 'Disetujui', 'Ditolak'] &&
+             data.rekomendasiJumlahPln is number && data.rekomendasiJumlahPln >= 0 &&
+             data.rekomendasiJumlahTad is number && data.rekomendasiJumlahTad >= 0 &&
+             data.updatedByUid == request.auth.uid;
+    }
+
+    match /wla_recommendations/{recommendationId} {
+      allow get: if isValidId(recommendationId) && isViewer();
+      allow list: if isViewer();
+      allow create, update: if isValidId(recommendationId) && isAdmin() &&
+                            isValidWlaRecommendation(incoming(), recommendationId) &&
+                            incoming().updatedAt == request.time &&
+                            (
+                              (request.method == 'create' && canModifyWlaStudyChildrenAfter(incoming().studyId) && incoming().createdAt == request.time) ||
+                              (request.method == 'update' && canModifyWlaStudyChildrenExisting(existing().studyId) && incoming().recommendationId == existing().recommendationId && incoming().studyId == existing().studyId && incoming().createdAt == existing().createdAt)
+                            );
+      allow delete: if isValidId(recommendationId) && isAdmin() &&
+                    canModifyWlaStudyChildrenExisting(existing().studyId);
+    }
+
     function isValidWlaAuditLog(data, auditId) {
       return data.keys().hasAll([
                'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
@@ -2406,8 +2460,8 @@ service cloud.firestore {
              ]) &&
              data.auditId == auditId &&
              (!('studyId' in data) || data.studyId == null || isValidId(data.studyId)) &&
-             data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'STATUS_CHANGE', 'VERSION_CLONE', 'FTK_SYNC', 'PARAMS'] &&
-             data.entityType in ['study', 'activity', 'worktime_params', 'risk', 'bulk_import', 'ftk_sync'] &&
+             data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT', 'STATUS_CHANGE', 'VERSION_CLONE', 'FTK_SYNC', 'PARAMS', 'RECOMMENDATION'] &&
+             data.entityType in ['study', 'activity', 'worktime_params', 'risk', 'bulk_import', 'ftk_sync', 'recommendation'] &&
              data.actorUid == request.auth.uid &&
              data.createdAt == request.time;
     }

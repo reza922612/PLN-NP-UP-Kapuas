@@ -10,18 +10,23 @@ import {
   Save,
   Loader2,
   X,
+  Send,
+  RotateCcw,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   Employee,
   FtkFormationRecord,
+  TadEmployee,
   WlaActivity,
   WlaAuditLogEntry,
   WlaStudy,
   WlaStudyStatus,
   WlaWorkTimeParams,
 } from '../../types';
+import { WLA_STUDY_STATUS_META } from '../../data/wlaConstants';
 import { compareWlaStudies } from '../../lib/wlaEngine';
-import { ConfirmDialog, SectionCard } from '../common/DashboardUI';
+import { SectionCard } from '../common/DashboardUI';
 import { cn } from '../../lib/utils';
 
 interface WlaVersioningTabProps {
@@ -30,6 +35,7 @@ interface WlaVersioningTabProps {
   allActivities: WlaActivity[];
   allParams: WlaWorkTimeParams[];
   employees: Employee[];
+  tadEmployees?: TadEmployee[];
   ftkFormations: FtkFormationRecord[];
   auditLogs: WlaAuditLogEntry[];
   canManage: boolean;
@@ -62,6 +68,7 @@ interface WlaVersioningTabProps {
       reviewer?: string | null;
       tanggalKajian?: string;
       catatanPerubahan?: string | null;
+      catatanValidasi?: string | null;
     }
   ) => Promise<void>;
 }
@@ -69,12 +76,21 @@ interface WlaVersioningTabProps {
 const fmt = (n: number, dec = 0) =>
   n.toLocaleString('id-ID', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
+interface PendingStatusTransition {
+  study: WlaStudy;
+  targetStatus: WlaStudyStatus;
+  title: string;
+  description: string;
+  confirmLabel: string;
+}
+
 const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
   studies,
   activeStudy,
   allActivities,
   allParams,
   employees,
+  tadEmployees = [],
   ftkFormations,
   auditLogs,
   canManage,
@@ -97,7 +113,8 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
   const [cloneNotes, setCloneNotes] = useState('');
   const [cloning, setCloning] = useState(false);
 
-  const [finalizeConfirmStudy, setFinalizeConfirmStudy] = useState<WlaStudy | null>(null);
+  const [pendingTransition, setPendingTransition] = useState<PendingStatusTransition | null>(null);
+  const [transitionNote, setTransitionNote] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
 
   const [compareStudyIdA, setCompareStudyIdA] = useState<string>(studies[1]?.studyId || studies[0]?.studyId || '');
@@ -118,9 +135,10 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
       activitiesB: allActivities.filter((a) => a.studyId === studyB.studyId),
       paramsB: allParams.find((p) => p.studyId === studyB.studyId) || null,
       employees,
+      tadEmployees,
       ftkFormations,
     });
-  }, [studyA, studyB, allActivities, allParams, employees, ftkFormations]);
+  }, [studyA, studyB, allActivities, allParams, employees, tadEmployees, ftkFormations]);
 
   const filteredAuditLogs = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
@@ -175,12 +193,39 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
     }
   };
 
+  const openStatusTransition = (
+    study: WlaStudy,
+    targetStatus: WlaStudyStatus,
+    title: string,
+    description: string,
+    confirmLabel: string
+  ) => {
+    setTransitionNote(study.catatanValidasi || '');
+    setPendingTransition({ study, targetStatus, title, description, confirmLabel });
+  };
+
+  const handleConfirmTransition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingTransition) return;
+    setUpdatingStatus(true);
+    try {
+      await onUpdateStudyStatus(pendingTransition.study, {
+        status: pendingTransition.targetStatus,
+        catatanValidasi: transitionNote.trim() || null,
+      });
+      setPendingTransition(null);
+      setTransitionNote('');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Study Registry & Lifecycle */}
+      {/* Study Registry & 5-Stage Lifecycle */}
       <SectionCard
-        title="Daftar Versi & Siklus Hidup Kajian WLA"
-        subtitle="Kelola dokumen kajian tahunan (Draft → Review → Final Terkunci) dan buat revisi tanpa merusak histori"
+        title="Daftar Versi & Siklus Validasi Kajian WLA"
+        subtitle="Alur persetujuan kajian (Draft → Dalam Validasi → Disetujui → Final / Revisi) dan pembandingan versi"
         icon={GitCommit}
         action={
           canManage && (
@@ -190,7 +235,7 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
                 setNewTitle(`Kajian WLA UP Kapuas ${newYear}`);
                 setNewModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold whitespace-nowrap shrink-0"
             >
               <Plus size={14} />
               Buat Kajian Baru
@@ -203,32 +248,34 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
             const isActive = activeStudy?.studyId === st.studyId;
             const actCount = allActivities.filter((a) => a.studyId === st.studyId).length;
             const lockedForActor = st.status === 'Final' && !isSuperAdmin;
+            const meta = WLA_STUDY_STATUS_META[st.status] || WLA_STUDY_STATUS_META.Draft;
+            const isDraftOrRevisi = st.status === 'Draft' || st.status === 'Revisi';
+            const isInValidation = st.status === 'Dalam Validasi' || st.status === 'Review';
+            const isApproved = st.status === 'Disetujui';
+
             return (
               <div
                 key={st.studyId}
                 className={cn(
-                  'p-4 rounded-xl border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4',
+                  'p-4 rounded-xl border transition-all flex flex-col xl:flex-row xl:items-center justify-between gap-4',
                   isActive
                     ? 'bg-[#EAF6FC]/60 dark:bg-[#0072BC]/15 border-[#0072BC]'
                     : 'bg-[#F8FBFD] dark:bg-[#091426] border-slate-200 dark:border-slate-800'
                 )}
               >
-                <div className="space-y-1 min-w-0">
+                <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2 py-0.5 rounded bg-[#173B65] text-white text-[10px] font-extrabold tabular-nums">
                       {st.tahunKajian} · {st.versiKajian}
                     </span>
                     <span
                       className={cn(
-                        'px-2 py-0.5 rounded text-[10px] font-extrabold',
-                        st.status === 'Final'
-                          ? 'bg-emerald-600 text-white'
-                          : st.status === 'Review'
-                          ? 'bg-amber-500 text-white'
-                          : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200'
+                        'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold',
+                        meta.colorClass
                       )}
                     >
-                      {st.status === 'Final' ? 'Final (Terkunci)' : st.status}
+                      {st.status === 'Final' && <Lock size={10} />}
+                      {meta.label}
                     </span>
                     {isActive && (
                       <span className="text-[10px] font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase">
@@ -242,9 +289,20 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     PIC: <strong>{st.picPenyusun}</strong> · Tanggal: {st.tanggalKajian} ·{' '}
                     <span className="tabular-nums">{actCount} aktivitas tercatat</span>
+                    {st.approvedByName && (
+                      <>
+                        {' '}
+                        · Disetujui oleh: <strong>{st.approvedByName}</strong>
+                      </>
+                    )}
                   </p>
                   {st.catatanPerubahan && (
                     <p className="text-[11px] text-slate-500 italic">{st.catatanPerubahan}</p>
+                  )}
+                  {st.catatanValidasi && (
+                    <p className="text-[11px] text-[#0072BC] dark:text-[#72C8F1] font-semibold">
+                      Catatan Validasi: {st.catatanValidasi}
+                    </p>
                   )}
                 </div>
 
@@ -253,7 +311,7 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
                     <button
                       type="button"
                       onClick={() => onSelectStudy(st.studyId)}
-                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-200 hover:border-[#0072BC]"
+                      className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#0E1A2E] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-200 hover:border-[#0072BC] whitespace-nowrap"
                     >
                       Buka Kajian
                     </button>
@@ -267,36 +325,86 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
                         setCloneTitle(`${st.title.replace(/\s*\(v\d+\.\d+\)$/i, '')} (Revisi)`);
                         setCloneNotes(`Revisi lanjutan dari ${st.versiKajian}`);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-xs font-bold text-[#173B65] dark:text-slate-200"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-xs font-bold text-[#173B65] dark:text-slate-200 whitespace-nowrap"
                     >
                       <CopyPlus size={13} />
                       Buat Revisi Baru
                     </button>
                   )}
 
-                  {canManage && !lockedForActor && st.status === 'Draft' && (
+                  {canManage && !lockedForActor && isDraftOrRevisi && (
                     <button
                       type="button"
                       disabled={updatingStatus}
-                      onClick={async () => {
-                        setUpdatingStatus(true);
-                        try {
-                          await onUpdateStudyStatus(st, { status: 'Review' });
-                        } finally {
-                          setUpdatingStatus(false);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold"
+                      onClick={() =>
+                        openStatusTransition(
+                          st,
+                          'Dalam Validasi',
+                          'Ajukan Validasi Kajian WLA',
+                          `Ajukan kajian "${st.title}" (${st.versiKajian}) ke tahap Dalam Validasi untuk ditinjau pejabat berwenang.`,
+                          'Ajukan Validasi'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold whitespace-nowrap"
                     >
-                      Ajukan Review
+                      <Send size={12} />
+                      Ajukan Validasi
                     </button>
                   )}
 
-                  {canManage && !lockedForActor && st.status !== 'Final' && (
+                  {canManage && !lockedForActor && isInValidation && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={() =>
+                          openStatusTransition(
+                            st,
+                            'Disetujui',
+                            'Setujui Kajian WLA',
+                            `Tandai kajian "${st.title}" (${st.versiKajian}) sebagai Disetujui sebelum dikunci Final.`,
+                            'Setujui Kajian'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold whitespace-nowrap"
+                      >
+                        <ShieldCheck size={12} />
+                        Setujui Kajian
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingStatus}
+                        onClick={() =>
+                          openStatusTransition(
+                            st,
+                            'Revisi',
+                            'Kembalikan Kajian untuk Revisi',
+                            `Kembalikan kajian "${st.title}" (${st.versiKajian}) ke status Revisi dan tuliskan catatan perbaikan.`,
+                            'Minta Revisi'
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold whitespace-nowrap"
+                      >
+                        <RotateCcw size={12} />
+                        Minta Revisi
+                      </button>
+                    </>
+                  )}
+
+                  {canManage && !lockedForActor && (isApproved || isInValidation || isDraftOrRevisi) && st.status !== 'Final' && (
                     <button
                       type="button"
-                      onClick={() => setFinalizeConfirmStudy(st)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                      disabled={updatingStatus}
+                      onClick={() =>
+                        openStatusTransition(
+                          st,
+                          'Final',
+                          'Finalisasi & Kunci Kajian WLA?',
+                          `Kajian "${st.title}" (${st.versiKajian}) akan dikunci sebagai dokumen resmi Final. Perubahan lanjutan hanya dapat dilakukan dengan membuat versi revisi baru.`,
+                          'Ya, Finalisasi'
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap"
                     >
                       <Lock size={12} />
                       Finalisasi
@@ -307,17 +415,18 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
                     <button
                       type="button"
                       disabled={updatingStatus}
-                      onClick={async () => {
-                        setUpdatingStatus(true);
-                        try {
-                          await onUpdateStudyStatus(st, { status: 'Review' });
-                        } finally {
-                          setUpdatingStatus(false);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200"
+                      onClick={() =>
+                        openStatusTransition(
+                          st,
+                          'Revisi',
+                          'Buka Kunci Kajian Final (Super Admin)',
+                          `Kajian "${st.title}" (${st.versiKajian}) akan dibuka kembali ke status Revisi.`,
+                          'Buka Kunci ke Revisi'
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap"
                     >
-                      Buka Kunci (Super Admin)
+                      Buka Kunci / Revisi
                     </button>
                   )}
                 </div>
@@ -683,30 +792,65 @@ const WlaVersioningTab: React.FC<WlaVersioningTabProps> = ({
         </div>
       )}
 
-      {/* Finalize Confirm */}
-      <ConfirmDialog
-        open={!!finalizeConfirmStudy}
-        variant="info"
-        title="Finalisasi & Kunci Kajian WLA?"
-        description={
-          finalizeConfirmStudy
-            ? `Kajian "${finalizeConfirmStudy.title}" (${finalizeConfirmStudy.versiKajian}) akan dikunci sebagai dokumen Final. Perubahan lanjutan hanya dapat dilakukan dengan membuat versi revisi baru.`
-            : ''
-        }
-        confirmLabel="Ya, Finalisasi"
-        loading={updatingStatus}
-        onCancel={() => setFinalizeConfirmStudy(null)}
-        onConfirm={async () => {
-          if (!finalizeConfirmStudy) return;
-          setUpdatingStatus(true);
-          try {
-            await onUpdateStudyStatus(finalizeConfirmStudy, { status: 'Final' });
-            setFinalizeConfirmStudy(null);
-          } finally {
-            setUpdatingStatus(false);
-          }
-        }}
-      />
+      {/* Status Transition Modal with Catatan Validasi */}
+      {pendingTransition && (
+        <div className="fixed inset-0 z-50 bg-[#071120]/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmTransition}
+            className="bg-white dark:bg-[#0E1A2E] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#173B65] dark:text-white">
+                {pendingTransition.title}
+              </h3>
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => setPendingTransition(null)}
+              >
+                <X size={18} className="text-slate-400" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {pendingTransition.description}
+            </p>
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                Catatan Validasi / Persetujuan (Opsional)
+              </label>
+              <textarea
+                rows={3}
+                value={transitionNote}
+                onChange={(e) => setTransitionNote(e.target.value)}
+                placeholder="Tuliskan catatan pemeriksaan, dasar persetujuan, atau poin revisi..."
+                className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs text-[#173B65] dark:text-slate-100"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={updatingStatus}
+                onClick={() => setPendingTransition(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={updatingStatus}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold disabled:opacity-50"
+              >
+                {updatingStatus ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <CheckCircle2 size={13} />
+                )}
+                {pendingTransition.confirmLabel}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

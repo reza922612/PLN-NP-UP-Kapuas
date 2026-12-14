@@ -9,15 +9,23 @@ import {
 } from '../types';
 import {
   DEFAULT_WLA_WORKTIME_PARAMS,
+  WLA_ACTIVITY_CATEGORIES,
   WLA_MITIGATION_CATEGORIES,
   WLA_MITIGATION_STATUS_OPTIONS,
+  WLA_PLANT_LOCATIONS,
+  WLA_SATUAN_OPTIONS,
   WLA_SEED_ACTIVITIES,
   WLA_SEED_RISKS,
+  WLA_UNITS,
+  WLA_UP_KAPUAS_BIDANG_STRUCTURE,
+  WLA_UL_BIDANG_STRUCTURE,
+  getAllBidangOptionsForUnit,
 } from '../data/wlaConstants';
 import {
   buildWlaActivityDedupeKey,
   computeActivityWorkhourMinutes,
   computeRiskScoreAndLevel,
+  normalizeWlaBidangAlias,
   normalizeWlaText,
   normalizeWlaUnit,
 } from './wlaEngine';
@@ -29,9 +37,14 @@ export type WlaActivityColumnField =
   | 'unitKerja'
   | 'bidang'
   | 'subBidang'
+  | 'lokasiPembangkit'
+  | 'kategoriAktivitas'
   | 'namaJabatan'
   | 'jenjangJabatan'
   | 'positionGrade'
+  | 'roleMul'
+  | 'roleTeamLeader'
+  | 'roleStaff'
   | 'uraianJabatan'
   | 'targetKinerja'
   | 'namaAktivitas'
@@ -45,11 +58,13 @@ export type WlaActivityColumnField =
 export type WlaRiskColumnField =
   | 'unitKerja'
   | 'bidang'
+  | 'lokasiPembangkit'
   | 'namaJabatan'
   | 'risikoBebanKerja'
   | 'penyebabRisiko'
   | 'dampak'
   | 'mitigasi'
+  | 'rekomendasiTindakLanjut'
   | 'kategoriMitigasi'
   | 'pic'
   | 'statusMitigasi'
@@ -93,9 +108,14 @@ export interface ValidatedWlaActivityImportRow {
   unitKerja: SppdUnitWork;
   bidang: string;
   subBidang: string;
+  lokasiPembangkit: string;
+  kategoriAktivitas: string;
   namaJabatan: string;
   jenjangJabatan: string;
   positionGrade: string;
+  roleMul: string;
+  roleTeamLeader: string;
+  roleStaff: string;
   uraianJabatan: string;
   targetKinerja: string;
   namaAktivitas: string;
@@ -106,7 +126,7 @@ export interface ValidatedWlaActivityImportRow {
   hasilKerjaOutput: string;
   totalWorkhourMenit: number;
   keterangan: string;
-  action: 'create' | 'update' | 'error';
+  action: 'create' | 'update' | 'skip' | 'error';
   existingActivityId?: string;
   errors: string[];
   warnings: string[];
@@ -116,11 +136,13 @@ export interface ValidatedWlaRiskImportRow {
   rowNumber: number;
   unitKerja: SppdUnitWork;
   bidang: string;
+  lokasiPembangkit: string;
   namaJabatan: string;
   risikoBebanKerja: string;
   penyebabRisiko: string;
   dampak: string;
   mitigasi: string;
+  rekomendasiTindakLanjut: string;
   kategoriMitigasi: WlaMitigationCategory;
   pic: string;
   statusMitigasi: WlaMitigationStatus;
@@ -137,8 +159,12 @@ const ACTIVITY_HEADER_KEYWORDS = [
   'bidang',
   'subbidang',
   'sub bidang',
+  'pembangkit',
   'jabatan',
   'posisi',
+  'mul',
+  'team leader',
+  'staff',
   'aktivitas',
   'pekerjaan',
   'uraian',
@@ -153,9 +179,11 @@ const ACTIVITY_HEADER_KEYWORDS = [
   'menit',
   'jam',
   'personel',
+  'personil',
   'pelaksana',
   'workhour',
   'beban kerja',
+  'hasil kerja',
   'output',
 ];
 
@@ -164,9 +192,14 @@ const ACTIVITY_ALIASES: Record<WlaActivityColumnField, string[]> = {
   unitKerja: ['unit kerja', 'unit pelaksana', 'unit layanan', 'unit', 'lokasi unit'],
   bidang: ['bidang', 'bagian', 'divisi', 'fungsi'],
   subBidang: ['subbidang', 'sub bidang', 'sub unit', 'seksi'],
+  lokasiPembangkit: ['lokasi pembangkit', 'pembangkit', 'site', 'lokasi site', 'nama pembangkit'],
+  kategoriAktivitas: ['kategori aktivitas', 'kelompok aktivitas', 'pengelompokan', 'kategori', 'jenis aktivitas'],
   namaJabatan: ['nama jabatan', 'formasi jabatan', 'jabatan', 'posisi jabatan', 'posisi'],
   jenjangJabatan: ['jenjang jabatan', 'jenjang', 'level jabatan', 'level', 'strata'],
   positionGrade: ['position grade', 'pos grade', 'grade jabatan', 'grade', 'pg'],
+  roleMul: ['mul', 'master unit leader', 'role mul'],
+  roleTeamLeader: ['team leader', 'role team leader', 'tl'],
+  roleStaff: ['staff', 'role staff', 'staf'],
   uraianJabatan: ['uraian jabatan', 'deskripsi jabatan', 'tugas pokok', 'job desc', 'fungsi jabatan'],
   targetKinerja: ['target kinerja', 'kpi', 'target', 'sasaran kinerja'],
   namaAktivitas: [
@@ -197,6 +230,7 @@ const ACTIVITY_ALIASES: Record<WlaActivityColumnField, string[]> = {
   ],
   satuanPekerjaan: ['satuan pekerjaan', 'satuan tugas', 'satuan hasil', 'satuan', 'unit hasil'],
   waktuMenit: [
+    'waktu menit per satuan tugas',
     'waktu per satuan tugas menit',
     'waktu per satuan tugas',
     'waktu penyelesaian menit',
@@ -212,13 +246,19 @@ const ACTIVITY_ALIASES: Record<WlaActivityColumnField, string[]> = {
     'menit',
   ],
   jumlahPersonelDibutuhkan: [
+    'jumlah personil yang dibutuhkan',
+    'jumlah personel yang dibutuhkan',
     'jumlah personel dibutuhkan',
+    'jumlah personil dibutuhkan',
     'personel dibutuhkan',
+    'personil dibutuhkan',
     'jumlah personel',
+    'jumlah personil',
     'jumlah pelaksana',
     'jml personel',
     'pelaksana',
     'personel',
+    'personil',
     'jumlah orang',
   ],
   hasilKerjaOutput: ['hasil kerja output', 'hasil kerja', 'output kerja', 'produk kerja', 'output', 'deliverable'],
@@ -228,11 +268,13 @@ const ACTIVITY_ALIASES: Record<WlaActivityColumnField, string[]> = {
 const RISK_ALIASES: Record<WlaRiskColumnField, string[]> = {
   unitKerja: ['unit kerja', 'unit layanan', 'unit'],
   bidang: ['bidang', 'bagian'],
+  lokasiPembangkit: ['lokasi pembangkit', 'pembangkit', 'site'],
   namaJabatan: ['jabatan', 'nama jabatan', 'posisi'],
   risikoBebanKerja: ['risiko beban kerja', 'risiko', 'uraian risiko', 'potensi risiko'],
   penyebabRisiko: ['penyebab risiko', 'penyebab', 'akar masalah'],
   dampak: ['dampak', 'konsekuensi', 'impact description'],
   mitigasi: ['mitigasi', 'rencana mitigasi', 'tindakan pengendalian'],
+  rekomendasiTindakLanjut: ['rekomendasi tindak lanjut', 'tindak lanjut', 'rekomendasi'],
   kategoriMitigasi: ['kategori mitigasi', 'jenis mitigasi', 'strategi mitigasi'],
   pic: ['pic', 'penanggung jawab', 'owner'],
   statusMitigasi: ['status mitigasi', 'status', 'progress'],
@@ -286,7 +328,6 @@ const findBestHeaderBlock = (
   const topRow = rows[bestIdx] || [];
   const nextRow = rows[bestIdx + 1];
 
-  // Check if nextRow is a merged 2-row sub-header (contains header keywords and has no pure integer data row markers)
   let useTwoRowHeader = false;
   if (Array.isArray(nextRow)) {
     const nextCells = nextRow.map((c) => normalizeWlaText(String(c ?? '')));
@@ -437,6 +478,9 @@ const inferSheetRole = (
   const nameNorm = normalizeWlaText(sheetName);
   const joined = headers.map((h) => normalizeWlaText(h)).join(' ');
 
+  if (nameNorm.includes('master referensi') || nameNorm.includes('referensi')) {
+    return 'ignore';
+  }
   if (nameNorm.includes('simulasi') || nameNorm.includes('waktu kerja efektif')) {
     return 'simulasi';
   }
@@ -505,7 +549,6 @@ export const parseWlaWorkbookFile = async (file: File): Promise<ParsedWlaWorkboo
       suggestedRole === 'simulasi' ? parseSimulasiFromAoA(aoa) : undefined;
     const detectedSheetUnit = detectUnitFromSheetName(sheetName);
 
-    // Detect vertical merged cells / grouped rows where Jabatan is empty while Aktivitas is present
     let hasGroupedBlankCells = false;
     if (activityMapping.namaJabatan !== undefined && activityMapping.namaAktivitas !== undefined) {
       const jCol = activityMapping.namaJabatan;
@@ -519,7 +562,6 @@ export const parseWlaWorkbookFile = async (file: File): Promise<ParsedWlaWorkboo
       if (blankJabWithAct > 0) hasGroupedBlankCells = true;
     }
 
-    // Detect if mapped duration column is explicitly in Hours (Jam) rather than Minutes (Menit)
     let detectedDurationInHours = false;
     if (activityMapping.waktuMenit !== undefined) {
       const hNorm = normalizeWlaText(headers[activityMapping.waktuMenit] || '');
@@ -585,6 +627,8 @@ export const validateWlaActivityImportRows = (params: {
   studyId: string;
   existingActivities: WlaActivity[];
   defaultUnit?: SppdUnitWork;
+  defaultBidang?: string;
+  duplicatePolicy?: 'update' | 'skip';
   fillDownMergedCells?: boolean;
   convertHoursToMinutes?: boolean;
 }): ValidatedWlaActivityImportRow[] => {
@@ -594,6 +638,8 @@ export const validateWlaActivityImportRows = (params: {
     studyId,
     existingActivities,
     defaultUnit = 'UP Kapuas',
+    defaultBidang = '',
+    duplicatePolicy = 'update',
     fillDownMergedCells = true,
     convertHoursToMinutes = sheet.detectedDurationInHours,
   } = params;
@@ -607,9 +653,10 @@ export const validateWlaActivityImportRows = (params: {
       buildWlaActivityDedupeKey(
         studyId,
         a.unitKerja,
-        a.bidang,
+        normalizeWlaBidangAlias(a.unitKerja, a.bidang),
         a.namaJabatan,
-        a.namaAktivitas
+        a.namaAktivitas,
+        a.lokasiPembangkit
       );
     existingByKey.set(dk, a);
   });
@@ -619,6 +666,7 @@ export const validateWlaActivityImportRows = (params: {
   let lastUnit: SppdUnitWork | '' = '';
   let lastBidang = '';
   let lastSubBidang = '';
+  let lastLokasi = '';
   let lastJabatan = '';
   let lastJenjang = '';
   let lastGrade = '';
@@ -652,9 +700,14 @@ export const validateWlaActivityImportRows = (params: {
     const rawUnit = getCell('unitKerja');
     const rawBidang = getCell('bidang');
     const rawSubBidang = getCell('subBidang');
+    const rawLokasi = getCell('lokasiPembangkit');
+    const rawKategori = getCell('kategoriAktivitas');
     const rawJabatan = getCell('namaJabatan');
     const rawJenjang = getCell('jenjangJabatan');
     const rawGrade = getCell('positionGrade');
+    const roleMul = getCell('roleMul');
+    const roleTeamLeader = getCell('roleTeamLeader');
+    const roleStaff = getCell('roleStaff');
     const rawUraian = getCell('uraianJabatan');
     const rawTarget = getCell('targetKinerja');
     const namaAktivitas = getCell('namaAktivitas');
@@ -673,11 +726,13 @@ export const validateWlaActivityImportRows = (params: {
       rawJabatan && normalizeWlaText(rawJabatan) !== normalizeWlaText(lastJabatan)
     );
 
-    const bidang =
+    const rawBidangResolved =
       rawBidang ||
       (fillDownMergedCells && lastBidang ? lastBidang : '') ||
-      (unitKerja === 'UP Kapuas' ? 'Bidang Operasi' : 'Bidang Operasi UL');
+      defaultBidang ||
+      'Bidang Operasi';
     if (rawBidang) lastBidang = rawBidang;
+    const bidang = normalizeWlaBidangAlias(unitKerja, rawBidangResolved);
 
     const subBidang =
       rawSubBidang ||
@@ -688,7 +743,21 @@ export const validateWlaActivityImportRows = (params: {
       lastSubBidang = '';
     }
 
-    const namaJabatan = rawJabatan || (fillDownMergedCells ? lastJabatan : '');
+    const lokasiPembangkit =
+      rawLokasi ||
+      (fillDownMergedCells && lastLokasi ? lastLokasi : '') ||
+      (WLA_PLANT_LOCATIONS[unitKerja]?.[0] || '');
+    if (rawLokasi) lastLokasi = rawLokasi;
+
+    const kategoriAktivitas = rawKategori || 'Aktivitas Rutin';
+
+    const namaJabatan =
+      rawJabatan ||
+      (fillDownMergedCells ? lastJabatan : '') ||
+      roleStaff ||
+      roleTeamLeader ||
+      roleMul ||
+      '';
     if (rawJabatan) lastJabatan = rawJabatan;
 
     const jenjangJabatan =
@@ -738,15 +807,19 @@ export const validateWlaActivityImportRows = (params: {
     const errors: string[] = [];
     const warnings: string[] = [];
 
-    if (!namaJabatan) errors.push('Nama Jabatan kosong.');
+    if (!namaJabatan) errors.push('Nama Jabatan / Role kosong.');
     if (!namaAktivitas) errors.push('Nama Aktivitas / Pekerjaan kosong.');
     if (!freqParsed.valid) errors.push('Frekuensi per Tahun tidak valid (>= 0).');
     if (!waktuParsed.valid) errors.push('Waktu per Satuan Tugas tidak valid (>= 0).');
     if (!persParsed.valid || persParsed.value <= 0) {
-      errors.push('Jumlah Personel Dibutuhkan harus angka > 0.');
+      errors.push('Jumlah Personil Dibutuhkan harus angka > 0.');
     }
     if (!rawUnit && !lastUnit) {
       warnings.push(`Kolom Unit kosong; otomatis dipetakan ke ${effectiveDefaultUnit}.`);
+    }
+    const allowedBidangs = getAllBidangOptionsForUnit(unitKerja).map(normalizeWlaText);
+    if (!allowedBidangs.some((b) => b === normalizeWlaText(bidang))) {
+      warnings.push(`Bidang "${bidang}" tidak ditemukan pada master ${unitKerja} (pastikan sesuai Data Pegawai SIMAP).`);
     }
     if (freqParsed.value === 0 || effectiveMinutes === 0) {
       warnings.push('Frekuensi atau Waktu bernilai 0 sehingga Total Workhour = 0 menit.');
@@ -757,7 +830,8 @@ export const validateWlaActivityImportRows = (params: {
       unitKerja,
       bidang,
       namaJabatan || `jab_${rowNumber}`,
-      namaAktivitas || `act_${rowNumber}`
+      namaAktivitas || `act_${rowNumber}`,
+      lokasiPembangkit
     );
 
     if (namaJabatan && namaAktivitas) {
@@ -777,6 +851,13 @@ export const validateWlaActivityImportRows = (params: {
       persParsed.value
     );
 
+    let action: ValidatedWlaActivityImportRow['action'] = 'create';
+    if (errors.length > 0) {
+      action = 'error';
+    } else if (existing) {
+      action = duplicatePolicy === 'skip' ? 'skip' : 'update';
+    }
+
     return {
       rowNumber,
       dedupeKey,
@@ -784,9 +865,14 @@ export const validateWlaActivityImportRows = (params: {
       unitKerja,
       bidang,
       subBidang,
+      lokasiPembangkit,
+      kategoriAktivitas,
       namaJabatan,
       jenjangJabatan,
       positionGrade,
+      roleMul,
+      roleTeamLeader,
+      roleStaff,
       uraianJabatan,
       targetKinerja,
       namaAktivitas,
@@ -797,7 +883,7 @@ export const validateWlaActivityImportRows = (params: {
       hasilKerjaOutput,
       totalWorkhourMenit,
       keterangan,
-      action: errors.length > 0 ? 'error' : existing ? 'update' : 'create',
+      action,
       existingActivityId: existing?.activityId,
       errors,
       warnings,
@@ -831,8 +917,9 @@ export const validateWlaRiskImportRows = (params: {
   sheet: ParsedWlaWorkbookSheet;
   mapping: Partial<Record<WlaRiskColumnField, number>>;
   defaultUnit?: SppdUnitWork;
+  defaultBidang?: string;
 }): ValidatedWlaRiskImportRow[] => {
-  const { sheet, mapping, defaultUnit = 'UP Kapuas' } = params;
+  const { sheet, mapping, defaultUnit = 'UP Kapuas', defaultBidang = 'Bidang Operasi' } = params;
   const effectiveDefaultUnit = sheet.detectedSheetUnit || defaultUnit;
 
   return sheet.rawRows.map((row, idx) => {
@@ -845,12 +932,14 @@ export const validateWlaRiskImportRows = (params: {
 
     const rawUnit = getCell('unitKerja');
     const unitKerja = rawUnit ? normalizeWlaUnit(rawUnit) : effectiveDefaultUnit;
-    const bidang = getCell('bidang') || 'Bidang Operasi';
+    const bidang = normalizeWlaBidangAlias(unitKerja, getCell('bidang') || defaultBidang);
+    const lokasiPembangkit = getCell('lokasiPembangkit') || (WLA_PLANT_LOCATIONS[unitKerja]?.[0] || '');
     const namaJabatan = getCell('namaJabatan') || 'Jabatan Terkait';
     const risikoBebanKerja = getCell('risikoBebanKerja');
     const penyebabRisiko = getCell('penyebabRisiko') || '-';
     const dampak = getCell('dampak') || '-';
     const mitigasi = getCell('mitigasi') || '-';
+    const rekomendasiTindakLanjut = getCell('rekomendasiTindakLanjut') || '';
     const kategoriMitigasi = normalizeMitigationCategory(getCell('kategoriMitigasi'));
     const pic = getCell('pic') || 'Asman / Team Leader Terkait';
     const statusMitigasi = normalizeMitigationStatus(getCell('statusMitigasi'));
@@ -868,11 +957,13 @@ export const validateWlaRiskImportRows = (params: {
       rowNumber,
       unitKerja,
       bidang,
+      lokasiPembangkit,
       namaJabatan,
       risikoBebanKerja,
       penyebabRisiko,
       dampak,
       mitigasi,
+      rekomendasiTindakLanjut,
       kategoriMitigasi,
       pic,
       statusMitigasi,
@@ -886,7 +977,66 @@ export const validateWlaRiskImportRows = (params: {
   });
 };
 
-export const downloadWlaExcelTemplate = (): void => {
+export const downloadWlaImportErrorReport = (
+  activityRows: ValidatedWlaActivityImportRow[],
+  riskRows: ValidatedWlaRiskImportRow[],
+  sourceFileName: string
+): void => {
+  const wb = XLSX.utils.book_new();
+
+  const actIssues = activityRows.filter((r) => r.errors.length > 0 || r.warnings.length > 0);
+  const actAoA: (string | number)[][] = [
+    ['Baris Excel', 'Status', 'Unit Kerja', 'Bidang', 'Lokasi Pembangkit', 'Jabatan', 'Aktivitas', 'Detail Error / Peringatan'],
+    ...actIssues.map((r) => [
+      r.rowNumber,
+      r.action === 'error' ? 'ERROR (Gagal)' : 'PERINGATAN',
+      r.unitKerja,
+      r.bidang,
+      r.lokasiPembangkit || '-',
+      r.namaJabatan || '-',
+      r.namaAktivitas || '-',
+      [...r.errors, ...r.warnings].join(' | '),
+    ]),
+  ];
+  const wsActErr = XLSX.utils.aoa_to_sheet(actAoA);
+  wsActErr['!cols'] = [
+    { wch: 12 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 28 },
+    { wch: 38 },
+    { wch: 64 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsActErr, 'Error Aktivitas');
+
+  const riskIssues = riskRows.filter((r) => r.errors.length > 0);
+  if (riskIssues.length > 0) {
+    const riskAoA: (string | number)[][] = [
+      ['Baris Excel', 'Unit Kerja', 'Bidang', 'Jabatan', 'Risiko', 'Detail Error'],
+      ...riskIssues.map((r) => [
+        r.rowNumber,
+        r.unitKerja,
+        r.bidang,
+        r.namaJabatan,
+        r.risikoBebanKerja || '-',
+        r.errors.join(' | '),
+      ]),
+    ];
+    const wsRiskErr = XLSX.utils.aoa_to_sheet(riskAoA);
+    wsRiskErr['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 24 }, { wch: 26 }, { wch: 36 }, { wch: 52 }];
+    XLSX.utils.book_append_sheet(wb, wsRiskErr, 'Error Risiko');
+  }
+
+  const slug = sourceFileName.replace(/\.[^.]+$/, '').replace(/[^a-z0-9_-]/gi, '_');
+  XLSX.writeFile(wb, `Error-Report-WLA-${slug}.xlsx`);
+};
+
+export const downloadWlaExcelTemplate = (options?: {
+  unitKerja?: SppdUnitWork;
+  bidang?: string;
+}): void => {
   const wb = XLSX.utils.book_new();
 
   // 1. Sheet SIMULASI (with live Excel formulas)
@@ -904,7 +1054,7 @@ export const downloadWlaExcelTemplate = (): void => {
     ['Kegiatan Rutin Perusahaan (Senam, Apel, dll)', d.kegiatanRutinPerusahaan, 'Hari', 'Aktivitas non-operasional'],
     ['Total Hari Pengurang', { t: 'n', f: 'SUM(B5:B10)' }, 'Hari', 'Otomatis SUM pengurang'],
     ['Hari Kerja Efektif', { t: 'n', f: 'MAX(1,B4-B11)' }, 'Hari', 'Hari kerja tersedia bersih'],
-    ['Jam Kerja per Hari', d.jamKerjaPerHari, 'Jam/Hari', 'Jam kerja standar harian'],
+    ['Jam Kerja per Hari', d.jamKerjaPerHari, 'Jam/Hari', 'Standar 8 jam/hari (dapat disimulasikan 6 jam/hari)'],
     ['Menit Kerja per Hari', { t: 'n', f: 'B13*60' }, 'Menit/Hari', 'Konversi ke menit'],
     ['Waktu Kerja Normal per Tahun', { t: 'n', f: 'B4*B14' }, 'Menit/Tahun', 'Sebelum faktor pengurang'],
     ['Waktu Kerja Sebelum Allowance', { t: 'n', f: 'B12*B14' }, 'Menit/Tahun', 'Setelah potong hari tidak efektif'],
@@ -916,73 +1066,92 @@ export const downloadWlaExcelTemplate = (): void => {
     ['Metode Pembulatan Kebutuhan', 'ROUNDUP (Ke Atas)', 'Mode', 'Standar pembulatan WLA PLN NP'],
   ];
   const wsSim = XLSX.utils.aoa_to_sheet(simulasiAoA);
-  wsSim['!cols'] = [{ wch: 44 }, { wch: 18 }, { wch: 14 }, { wch: 42 }];
+  wsSim['!cols'] = [{ wch: 44 }, { wch: 18 }, { wch: 14 }, { wch: 46 }];
   XLSX.utils.book_append_sheet(wb, wsSim, 'SIMULASI');
 
-  // 2. Sheet REKAP AKTIVITAS (17 columns with live formulas)
+  // 2. Sheet REKAP AKTIVITAS (Master Prompt §2 + §3.A aligned)
   const headersRekap = [
-    'Nomor',
+    'No',
     'Unit Kerja',
     'Bidang',
     'Subbidang',
-    'Nama Jabatan',
+    'Lokasi Pembangkit',
+    'Jabatan',
+    'MUL',
+    'Team Leader',
+    'Staff',
+    'Kategori Aktivitas',
+    'Aktivitas',
+    'Hasil Kerja',
+    'Frekuensi/Tahun',
+    'Satuan Pekerjaan',
+    'Waktu Menit per Satuan Tugas',
+    'Jumlah Personil yang Dibutuhkan',
+    'Workhour Menit',
     'Jenjang Jabatan',
     'Position Grade',
-    'Uraian Jabatan',
-    'Target Kinerja',
-    'Nama Aktivitas / Pekerjaan',
-    'Frekuensi per Tahun',
-    'Satuan Pekerjaan',
-    'Waktu per Satuan Tugas (Menit)',
-    'Jumlah Personel Dibutuhkan',
-    'Hasil Kerja / Output',
-    'Total Workhour (Menit)',
     'Keterangan',
   ];
+
+  const seedFiltered = options?.unitKerja
+    ? WLA_SEED_ACTIVITIES.filter((a) => a.unitKerja === options.unitKerja)
+    : WLA_SEED_ACTIVITIES;
+  const rowsToUse = seedFiltered.length > 0 ? seedFiltered : WLA_SEED_ACTIVITIES;
+
   const rekapAoA: (string | number | { t: string; f: string })[][] = [
     headersRekap,
-    ...WLA_SEED_ACTIVITIES.map((tpl, idx) => {
+    ...rowsToUse.map((tpl, idx) => {
       const r = idx + 2;
+      const defaultPlant = WLA_PLANT_LOCATIONS[tpl.unitKerja]?.[0] || '';
+      const bid = options?.bidang || tpl.bidang;
       return [
         idx + 1,
         tpl.unitKerja,
-        tpl.bidang,
+        bid,
         tpl.subBidang,
+        defaultPlant,
         tpl.namaJabatan,
-        tpl.jenjangJabatan,
-        tpl.positionGrade,
-        tpl.uraianJabatan,
-        tpl.targetKinerja,
+        tpl.unitKerja === 'UP Kapuas' ? 'Manager UP' : 'Manager UL',
+        tpl.namaJabatan.toLowerCase().includes('team leader') ? tpl.namaJabatan : '-',
+        !tpl.namaJabatan.toLowerCase().includes('manager') && !tpl.namaJabatan.toLowerCase().includes('team leader')
+          ? tpl.namaJabatan
+          : '-',
+        'Aktivitas Rutin',
         tpl.namaAktivitas,
+        tpl.hasilKerjaOutput,
         tpl.frekuensiPerTahun,
         tpl.satuanPekerjaan,
         tpl.waktuMenit,
         tpl.jumlahPersonelDibutuhkan,
-        tpl.hasilKerjaOutput,
-        { t: 'n', f: `K${r}*M${r}*N${r}` },
+        { t: 'n', f: `M${r}*O${r}*P${r}` },
+        tpl.jenjangJabatan,
+        tpl.positionGrade,
         tpl.keterangan,
       ];
     }),
   ];
   const wsRekap = XLSX.utils.aoa_to_sheet(rekapAoA);
   wsRekap['!cols'] = [
-    { wch: 8 },
-    { wch: 26 },
+    { wch: 6 },
     { wch: 24 },
-    { wch: 28 },
-    { wch: 30 },
+    { wch: 26 },
+    { wch: 26 },
     { wch: 20 },
-    { wch: 14 },
-    { wch: 36 },
-    { wch: 32 },
+    { wch: 30 },
+    { wch: 16 },
+    { wch: 24 },
+    { wch: 24 },
+    { wch: 22 },
     { wch: 42 },
+    { wch: 32 },
     { wch: 16 },
     { wch: 16 },
     { wch: 22 },
-    { wch: 20 },
-    { wch: 34 },
-    { wch: 20 },
-    { wch: 32 },
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 28 },
   ];
   XLSX.utils.book_append_sheet(wb, wsRekap, 'REKAP AKTIVITAS');
 
@@ -991,11 +1160,13 @@ export const downloadWlaExcelTemplate = (): void => {
     'Nomor',
     'Unit Kerja',
     'Bidang',
+    'Lokasi Pembangkit',
     'Jabatan',
     'Risiko Beban Kerja',
     'Penyebab Risiko',
     'Dampak',
     'Mitigasi',
+    'Rekomendasi Tindak Lanjut',
     'Kategori Mitigasi',
     'PIC',
     'Status Mitigasi',
@@ -1013,18 +1184,20 @@ export const downloadWlaExcelTemplate = (): void => {
         idx + 1,
         rk.unitKerja,
         rk.bidang,
+        WLA_PLANT_LOCATIONS[rk.unitKerja]?.[0] || '',
         rk.namaJabatan,
         rk.risikoBebanKerja,
         rk.penyebabRisiko,
         rk.dampak,
         rk.mitigasi,
+        'Evaluasi pemenuhan personel dan pengendalian beban kerja berkala',
         rk.kategoriMitigasi,
         rk.pic,
         rk.statusMitigasi,
         rk.likelihood,
         rk.impact,
-        { t: 'n', f: `L${r}*M${r}` },
-        { t: 's', f: `IF(N${r}>=16,"Ekstrem",IF(N${r}>=10,"Tinggi",IF(N${r}>=5,"Sedang","Rendah")))` },
+        { t: 'n', f: `N${r}*O${r}` },
+        { t: 's', f: `IF(P${r}>=16,"Ekstrem",IF(P${r}>=10,"Tinggi",IF(P${r}>=5,"Sedang","Rendah")))` },
         rk.keterangan,
       ];
     }),
@@ -1034,21 +1207,67 @@ export const downloadWlaExcelTemplate = (): void => {
     { wch: 8 },
     { wch: 24 },
     { wch: 24 },
+    { wch: 20 },
     { wch: 26 },
     { wch: 36 },
-    { wch: 34 },
     { wch: 32 },
-    { wch: 38 },
+    { wch: 30 },
+    { wch: 36 },
+    { wch: 32 },
     { wch: 24 },
     { wch: 24 },
     { wch: 18 },
-    { wch: 11 },
-    { wch: 11 },
+    { wch: 10 },
+    { wch: 10 },
     { wch: 12 },
     { wch: 12 },
-    { wch: 28 },
+    { wch: 26 },
   ];
   XLSX.utils.book_append_sheet(wb, wsRisk, 'Analisa Resiko');
 
-  XLSX.writeFile(wb, 'Template-Work-Load-Analysis-SIMAP.xlsx');
+  // 4. Sheet MASTER REFERENSI (dropdown reference values matching SIMAP)
+  const allPlantRows = WLA_UNITS.flatMap((u) =>
+    (WLA_PLANT_LOCATIONS[u] || []).map((site) => [u, site])
+  );
+  const maxRefLen = Math.max(
+    WLA_UNITS.length,
+    WLA_UP_KAPUAS_BIDANG_STRUCTURE.length,
+    WLA_UL_BIDANG_STRUCTURE.length,
+    allPlantRows.length,
+    WLA_ACTIVITY_CATEGORIES.length,
+    WLA_SATUAN_OPTIONS.length
+  );
+  const refAoA: string[][] = [
+    [
+      'Unit Kerja',
+      'Bidang Kantor UP Kapuas',
+      'Bidang Unit Layanan',
+      'Unit — Lokasi Pembangkit',
+      'Kategori Aktivitas',
+      'Satuan Pekerjaan',
+    ],
+  ];
+  for (let i = 0; i < maxRefLen; i++) {
+    refAoA.push([
+      WLA_UNITS[i] || '',
+      WLA_UP_KAPUAS_BIDANG_STRUCTURE[i]?.bidang || '',
+      WLA_UL_BIDANG_STRUCTURE[i]?.bidang || '',
+      allPlantRows[i] ? `${allPlantRows[i][0]} — ${allPlantRows[i][1]}` : '',
+      WLA_ACTIVITY_CATEGORIES[i] || '',
+      WLA_SATUAN_OPTIONS[i] || '',
+    ]);
+  }
+  const wsRef = XLSX.utils.aoa_to_sheet(refAoA);
+  wsRef['!cols'] = [
+    { wch: 28 },
+    { wch: 32 },
+    { wch: 30 },
+    { wch: 40 },
+    { wch: 26 },
+    { wch: 20 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsRef, 'MASTER REFERENSI');
+
+  const suffix = options?.unitKerja ? `-${options.unitKerja.replace(/[^a-z0-9]/gi, '-')}` : '';
+  XLSX.writeFile(wb, `Template-Work-Load-Analysis-SIMAP${suffix}.xlsx`);
 };

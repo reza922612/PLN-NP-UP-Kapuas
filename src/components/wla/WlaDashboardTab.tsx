@@ -26,6 +26,8 @@ import {
   Sparkles,
   BarChart3,
   Layers,
+  BookOpen,
+  Tag,
 } from 'lucide-react';
 import { MetricCard, SectionCard, EmptyState } from '../common/DashboardUI';
 import { WlaWorkspaceEvaluation } from '../../lib/wlaEngine';
@@ -38,12 +40,18 @@ interface WlaDashboardTabProps {
   allBidangs: string[];
   allJabatans: string[];
   allGrades: string[];
+  allLokasis: string[];
+  allKategoris: string[];
   bidangFilter: string;
   jabatanFilter: string;
   gradeFilter: string;
+  lokasiFilter: string;
+  kategoriFilter: string;
   onChangeBidangFilter: (val: string) => void;
   onChangeJabatanFilter: (val: string) => void;
   onChangeGradeFilter: (val: string) => void;
+  onChangeLokasiFilter: (val: string) => void;
+  onChangeKategoriFilter: (val: string) => void;
   canManage: boolean;
   hasAnyStudy: boolean;
   onSeedDefaultStudy: () => Promise<void>;
@@ -55,6 +63,7 @@ interface WlaDashboardTabProps {
       | 'simulasi'
       | 'comparison'
       | 'risk'
+      | 'kajian'
       | 'versioning'
       | 'reports'
   ) => void;
@@ -68,12 +77,18 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
   allBidangs,
   allJabatans,
   allGrades,
+  allLokasis,
+  allKategoris,
   bidangFilter,
   jabatanFilter,
   gradeFilter,
+  lokasiFilter,
+  kategoriFilter,
   onChangeBidangFilter,
   onChangeJabatanFilter,
   onChangeGradeFilter,
+  onChangeLokasiFilter,
+  onChangeKategoriFilter,
   canManage,
   hasAnyStudy,
   onSeedDefaultStudy,
@@ -94,7 +109,7 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
               ? 'Belum Ada Kajian Work Load Analysis (WLA)'
               : 'Belum Ada Aktivitas Pekerjaan pada Filter Ini'
           }
-          description="Muat dataset standar PT PLN Nusantara Power UP Kapuas (18 aktivitas UP Kapuas & 4 Unit Layanan, Simulasi Waktu Kerja, serta Matriks Risiko) atau impor langsung file Excel Work Load Analysis."
+          description="Muat dataset standar PT PLN Nusantara Power UP Kapuas (Kantor UP Kapuas & 4 Unit Layanan, Simulasi Waktu Kerja, serta Matriks Risiko) atau impor langsung file Excel Work Load Analysis."
           action={
             canManage ? (
               <div className="flex flex-wrap items-center justify-center gap-3">
@@ -177,13 +192,20 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
     name: WLA_UNIT_SHORT_LABELS[u.label as SppdUnitWork] || u.label,
     'Kebutuhan WLA': u.totalKebutuhanWla,
     'FTK Ideal': u.totalFtkIdeal,
-    'Eksisting SIMAP': u.totalEksisting,
+    'Existing Aktif': u.totalEksisting,
   }));
+
+  const hasFilters =
+    bidangFilter !== 'ALL' ||
+    jabatanFilter !== 'ALL' ||
+    gradeFilter !== 'ALL' ||
+    lokasiFilter !== 'ALL' ||
+    kategoriFilter !== 'ALL';
 
   return (
     <div className="space-y-6">
       {/* Granular Filter Strip */}
-      <div className="corporate-card p-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+      <div className="corporate-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
         <div>
           <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
             Filter Bidang
@@ -197,6 +219,24 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
             {allBidangs.map((b) => (
               <option key={b} value={b}>
                 {b}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+            Lokasi Pembangkit
+          </label>
+          <select
+            value={lokasiFilter}
+            onChange={(e) => onChangeLokasiFilter(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+          >
+            <option value="ALL">Semua Lokasi</option>
+            {allLokasis.map((l) => (
+              <option key={l} value={l}>
+                {l}
               </option>
             ))}
           </select>
@@ -222,14 +262,32 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
 
         <div>
           <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
-            Filter Position Grade
+            Kategori Aktivitas
+          </label>
+          <select
+            value={kategoriFilter}
+            onChange={(e) => onChangeKategoriFilter(e.target.value)}
+            className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
+          >
+            <option value="ALL">Semua Kategori</option>
+            {allKategoris.map((kat) => (
+              <option key={kat} value={kat}>
+                {kat}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">
+            Position Grade
           </label>
           <select
             value={gradeFilter}
             onChange={(e) => onChangeGradeFilter(e.target.value)}
             className="w-full px-3 py-2 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100"
           >
-            <option value="ALL">Semua Position Grade</option>
+            <option value="ALL">Semua Grade</option>
             {allGrades.map((g) => (
               <option key={g} value={g}>
                 {g}
@@ -238,16 +296,18 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
           </select>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2">
-          {(bidangFilter !== 'ALL' || jabatanFilter !== 'ALL' || gradeFilter !== 'ALL') && (
+        <div className="flex flex-col items-start lg:items-end justify-end gap-1.5">
+          {hasFilters && (
             <button
               type="button"
               onClick={() => {
                 onChangeBidangFilter('ALL');
                 onChangeJabatanFilter('ALL');
                 onChangeGradeFilter('ALL');
+                onChangeLokasiFilter('ALL');
+                onChangeKategoriFilter('ALL');
               }}
-              className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+              className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200"
             >
               Reset Filter
             </button>
@@ -288,33 +348,33 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
           onClick={() => onNavigateTab('comparison')}
         />
         <MetricCard
-          title="Pegawai Eksisting SIMAP"
+          title="Existing Aktif (PLN + TAD)"
           value={k.totalPegawaiEksisting}
           unit="Orang"
-          subtitle="Pegawai aktif terpetakan"
+          subtitle={`${k.totalExistingPln} PLN · ${k.totalExistingTad} TAD`}
           icon={UserCheck}
           accent="blue"
           onClick={() => onNavigateTab('comparison')}
         />
         <MetricCard
-          title="Total GAP (Eks – WLA)"
+          title="Total GAP (Keb − Eks)"
           value={k.totalGapPersonel > 0 ? `+${k.totalGapPersonel}` : k.totalGapPersonel}
           unit="Orang"
           subtitle={
-            k.totalGapPersonel < 0
-              ? `Kekurangan ${Math.abs(k.totalGapPersonel)} personel`
-              : k.totalGapPersonel > 0
-              ? `Surplus ${k.totalGapPersonel} personel`
+            k.totalGapPersonel > 0
+              ? `Kekurangan ${k.totalGapPersonel} personel`
+              : k.totalGapPersonel < 0
+              ? `Surplus ${Math.abs(k.totalGapPersonel)} personel`
               : 'Kebutuhan terpenuhi pas'
           }
           icon={AlertTriangle}
-          accent={k.totalGapPersonel < 0 ? 'red' : k.totalGapPersonel === 0 ? 'emerald' : 'amber'}
-          onClick={() => onNavigateTab('comparison')}
+          accent={k.totalGapPersonel > 0 ? 'red' : k.totalGapPersonel === 0 ? 'emerald' : 'cyan'}
+          onClick={() => onNavigateTab('kajian')}
         />
         <MetricCard
           title="Pemenuhan Kebutuhan"
           value={`${k.persentasePemenuhanKebutuhan}%`}
-          subtitle="Rasio Eksisting vs WLA"
+          subtitle="Rasio Existing vs WLA"
           icon={Percent}
           accent={
             k.persentasePemenuhanKebutuhan >= 95
@@ -350,17 +410,18 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
           onClick={() => onNavigateTab('structure')}
         />
         <MetricCard
-          title="Unit GAP Defisit Tertinggi"
+          title="Unit Kekurangan Tertinggi"
           value={
             k.unitGapTertinggi
-              ? k.unitGapTertinggi.gapPersonel < 0
-                ? `${k.unitGapTertinggi.gapPersonel} Org`
+              ? k.unitGapTertinggi.gapPersonel > 0
+                ? `+${k.unitGapTertinggi.gapPersonel} Org`
                 : '0 Defisit'
               : '-'
           }
           subtitle={k.unitGapTertinggi?.label || 'Seimbang'}
           icon={TrendingDown}
-          accent={k.unitGapTertinggi && k.unitGapTertinggi.gapPersonel < 0 ? 'red' : 'emerald'}
+          accent={k.unitGapTertinggi && k.unitGapTertinggi.gapPersonel > 0 ? 'red' : 'emerald'}
+          onClick={() => onNavigateTab('kajian')}
         />
         <MetricCard
           title="Utilisasi Jabatan Tertinggi"
@@ -384,7 +445,32 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
         />
       </div>
 
-      {/* Row 1 Charts: Total Workhour per Bidang & Kebutuhan WLA vs Eksisting */}
+      {/* Quick Action Strip to Kajian BAB I-VII */}
+      {evaluation.autoRecommendations.length > 0 && (
+        <div className="corporate-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs">
+            <BookOpen size={17} className="text-[#0072BC] dark:text-[#72C8F1] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold text-[#173B65] dark:text-white">
+                {evaluation.autoRecommendations.length} Rekomendasi Pemenuhan SDM &amp; Kajian Resmi (BAB I–VII) Tersedia
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                Total kekurangan posisi kritis: {k.totalKekuranganPersonel} org · Risiko Tinggi/Ekstrem: {k.riskHighOrExtremeCount} item · Siap ekspor Word (.docx) &amp; PDF.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('kajian')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0072BC] hover:bg-[#173B65] text-white text-xs font-bold whitespace-nowrap shrink-0"
+          >
+            <BookOpen size={14} />
+            Buka Kajian &amp; Prioritas SDM
+          </button>
+        </div>
+      )}
+
+      {/* Row 1 Charts: Total Workhour per Bidang & Kebutuhan WLA vs Existing */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <SectionCard
           title="Total Workhour per Bidang (Jam/Tahun)"
@@ -419,8 +505,8 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
         </SectionCard>
 
         <SectionCard
-          title="Kebutuhan Personel WLA vs Pegawai Eksisting"
-          subtitle="Perbandingan jumlah tenaga kerja dibutuhkan vs ketersediaan SIMAP"
+          title="Kebutuhan Personel WLA vs Existing Aktif"
+          subtitle="Perbandingan jumlah tenaga kerja dibutuhkan vs ketersediaan PLN + TAD"
           icon={Users}
           action={
             <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1 text-[11px] font-bold">
@@ -473,7 +559,7 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
                 />
                 <Legend wrapperStyle={{ fontSize: '11px' }} />
                 <Bar dataKey="kebutuhanWla" name="Kebutuhan WLA" fill="#173B65" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="eksisting" name="Eksisting SIMAP" fill="#0072BC" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="eksisting" name="Existing Aktif" fill="#0072BC" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -483,8 +569,8 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
       {/* Row 2 Charts: GAP per Unit & Top Aktivitas Beban Tertinggi */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <SectionCard
-          title="GAP Personel per Unit Kerja (Eksisting – WLA)"
-          subtitle="Negatif (< 0) = Kekurangan Personel · Nol (0) = Terpenuhi · Positif (> 0) = Kelebihan"
+          title="GAP Personel per Unit Kerja (Kebutuhan − Existing)"
+          subtitle="Positif (> 0) = Kekurangan Personel · Nol (0) = Terpenuhi · Negatif (< 0) = Surplus"
           icon={TrendingDown}
         >
           <div className="h-72 w-full">
@@ -498,12 +584,12 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
                   labelFormatter={(_, payload) => payload?.[0]?.payload?.fullLabel || ''}
                   contentStyle={{ borderRadius: '12px', fontSize: '12px' }}
                 />
-                <Bar dataKey="gap" name="GAP (Eksisting - WLA)" radius={[6, 6, 0, 0]}>
+                <Bar dataKey="gap" name="GAP (Kebutuhan - Existing)" radius={[6, 6, 0, 0]}>
                   {gapUnitData.map((entry, idx) => (
                     <Cell
                       key={idx}
                       fill={
-                        entry.gap < 0 ? '#DC2626' : entry.gap === 0 ? '#059669' : '#D97706'
+                        entry.gap > 0 ? '#DC2626' : entry.gap === 0 ? '#059669' : '#0284C7'
                       }
                     />
                   ))}
@@ -545,11 +631,11 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
         </SectionCard>
       </div>
 
-      {/* Row 3: Perbandingan WLA vs FTK Ideal & Heatmap Utilisasi */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+      {/* Row 3: Perbandingan WLA vs FTK Ideal, Kategori Aktivitas & Heatmap Utilisasi */}
+      <div className="grid grid-cols-1 lg:grid-cols-6 gap-6">
         <SectionCard
           className="lg:col-span-2"
-          title="Komparasi WLA vs FTK Ideal vs Eksisting"
+          title="Komparasi WLA vs FTK Ideal vs Existing"
           subtitle="Validasi hasil kajian beban kerja terhadap formasi FTK Ideal"
           icon={Layers}
         >
@@ -563,20 +649,48 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
                 <Legend wrapperStyle={{ fontSize: '10.5px' }} />
                 <Bar dataKey="Kebutuhan WLA" fill="#173B65" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="FTK Ideal" fill="#059669" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Eksisting SIMAP" fill="#0072BC" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Existing Aktif" fill="#0072BC" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </SectionCard>
 
         <SectionCard
-          className="lg:col-span-3"
-          title="Heatmap Beban Kerja & Utilisasi (Bidang × Jabatan)"
-          subtitle="Warna menandakan intensitas utilisasi beban kerja terhadap kapasitas efektif pegawai"
+          className="lg:col-span-2"
+          title="Komposisi Kategori Aktivitas"
+          subtitle="Distribusi beban kerja berdasarkan klasifikasi jenis aktivitas"
+          icon={Tag}
+        >
+          <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+            {evaluation.byKategoriAktivitas.map((cat) => (
+              <div key={cat.kategori} className="space-y-1">
+                <div className="flex items-center justify-between text-xs gap-2">
+                  <span className="font-bold text-[#173B65] dark:text-slate-200 truncate">
+                    {cat.kategori}
+                  </span>
+                  <span className="font-extrabold text-[#0072BC] dark:text-[#72C8F1] tabular-nums shrink-0">
+                    {fmt(cat.totalWorkhourJam, 0)} jam ({cat.pctOfTotal}%)
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-[#0072BC] rounded-full transition-all"
+                    style={{ width: `${Math.min(100, cat.pctOfTotal)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          className="lg:col-span-2"
+          title="Heatmap Utilisasi Jabatan"
+          subtitle="Intensitas beban kerja terhadap kapasitas efektif pegawai"
           icon={Gauge}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 max-h-72 overflow-y-auto pr-1">
-            {evaluation.heatmapCells.map((cell, idx) => {
+          <div className="grid grid-cols-1 gap-2 max-h-72 overflow-y-auto pr-1">
+            {evaluation.heatmapCells.slice(0, 14).map((cell, idx) => {
               const u = cell.utilisasiPct;
               const tone =
                 u >= 115
@@ -588,21 +702,20 @@ const WlaDashboardTab: React.FC<WlaDashboardTabProps> = ({
                   : 'bg-[#EAF6FC]/70 dark:bg-[#0072BC]/15 border-[#72C8F1]/40 text-[#173B65] dark:text-[#72C8F1]';
 
               return (
-                <div key={idx} className={cn('p-3 rounded-xl border transition-all', tone)}>
+                <div key={idx} className={cn('p-2.5 rounded-xl border transition-all', tone)}>
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-[11px] font-extrabold leading-snug line-clamp-2">
+                    <p className="text-[11px] font-extrabold leading-snug line-clamp-1">
                       {cell.namaJabatan}
                     </p>
                     <span className="text-xs font-extrabold tabular-nums shrink-0">
                       {u}%
                     </span>
                   </div>
-                  <p className="text-[10px] opacity-80 truncate mt-1">
-                    {cell.unitKerja} · {cell.bidang.replace(/^Bidang\s+/i, '')}
-                  </p>
-                  <div className="flex items-center justify-between text-[10px] font-bold mt-2 pt-1.5 border-t border-current/15 tabular-nums">
-                    <span>{fmt(cell.totalWorkhourJam, 0)} Jam</span>
-                    <span>
+                  <div className="flex items-center justify-between text-[10px] opacity-85 mt-1 tabular-nums">
+                    <span className="truncate">
+                      {cell.unitKerja} · {cell.lokasiPembangkit || cell.bidang}
+                    </span>
+                    <span className="font-bold shrink-0">
                       WLA {cell.kebutuhanWla} / Eks {cell.eksisting}
                     </span>
                   </div>
