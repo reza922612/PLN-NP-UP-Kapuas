@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Loader2, Users, Calculator, ShieldAlert } from 'lucide-react';
+import { X, Loader2, Users, Calculator, ShieldAlert, FileSpreadsheet, Upload } from 'lucide-react';
 import {
   Employee,
   FtkFormationRecord,
@@ -20,6 +20,7 @@ interface FtkFormationModalProps {
   employees: Employee[];
   masterConfig: FtkMasterConfig;
   onClose: () => void;
+  onOpenExcelImport?: () => void;
   onSave: (
     data: Omit<
       FtkFormationRecord,
@@ -28,6 +29,22 @@ interface FtkFormationModalProps {
     existing?: FtkFormationRecord | null
   ) => Promise<void>;
 }
+
+const KETERANGAN_PRESETS: string[] = [
+  'Terdapat gap kekosongan pegawai',
+  'Pegawai Kembali Ke Holding Skema 2B',
+  'Nota Dinas ke UP',
+  'Nota Dinas ke UL',
+];
+
+const parseStoNumberForForm = (stoNo?: string): number | undefined => {
+  if (!stoNo) return undefined;
+  const parts = stoNo.split('.').map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n))) return undefined;
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return Number((parts[0] + parts[1] / 10).toFixed(4));
+  return Number((parts[0] + parts[1] / 10 + parts[2] / 100).toFixed(4));
+};
 
 const PRIMARY_JENJANG_OPTIONS: string[] = [
   'Manajemen Dasar',
@@ -70,6 +87,7 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
   employees,
   masterConfig,
   onClose,
+  onOpenExcelImport,
   onSave,
 }) => {
   const [nomorUrut, setNomorUrut] = useState(nextNomorUrut);
@@ -628,6 +646,10 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       if (typeof meta?.sampleIdeal === 'number') {
         setFtkIdeal(meta.sampleIdeal);
       }
+      const parsedSto = parseStoNumberForForm(meta?.stoNo);
+      if (parsedSto !== undefined) {
+        setNomorUrut(parsedSto);
+      }
     }
   };
 
@@ -731,16 +753,47 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
               Perhitungan GAP & persentase pemenuhan dihitung otomatis dari Data Pegawai SIMAP.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
-          >
-            <X size={18} />
-          </button>
+          <div className="flex items-center gap-2">
+            {!editing && onOpenExcelImport && (
+              <button
+                type="button"
+                onClick={onOpenExcelImport}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EAF6FC] dark:bg-[#0072BC]/25 border border-[#0072BC]/30 text-[#0072BC] dark:text-[#72C8F1] text-xs font-bold hover:bg-[#d8eefb] transition-colors"
+              >
+                <FileSpreadsheet size={14} />
+                Upload Excel
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+          {!editing && onOpenExcelImport && (
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#F4F9FD] dark:bg-[#11223B]/70 border border-[#72C8F1]/40">
+              <div className="flex items-center gap-2.5">
+                <Upload size={16} className="text-[#0072BC] dark:text-[#72C8F1] shrink-0" />
+                <p className="text-[11px] text-slate-600 dark:text-slate-300 font-medium">
+                  Ingin input banyak formasi sekaligus dari file Excel/CSV NEW STO?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenExcelImport}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0072BC] hover:bg-[#173B65] text-white text-[11px] font-bold transition-colors"
+              >
+                <FileSpreadsheet size={13} />
+                Upload Excel FTK
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs font-semibold text-red-700 dark:text-red-300">
               {error}
@@ -750,7 +803,7 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-                No. Urut
+                No (STO)
               </label>
               <input
                 type="number"
@@ -1214,19 +1267,24 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
               <div className="flex items-center gap-2">
                 <Users size={15} className="text-[#0072BC] dark:text-[#72C8F1]" />
                 <span className="text-xs font-bold text-[#173B65] dark:text-slate-100">
-                  Integrasi Data Pegawai Eksisting SIMAP
+                  FTK Pegawai Eksisting &amp; Nama Pegawai (SIMAP)
                 </span>
               </div>
               <span className="px-2 py-0.5 rounded-md bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] text-[11px] font-bold tabular-nums">
-                Terdeteksi Aktif: {liveSimapMatches.length} Pegawai
+                FTK Pegawai Eksisting: {liveSimapMatches.length} Orang
               </span>
             </div>
 
             {liveSimapMatches.length > 0 && (
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Pegawai terpetakan: {liveSimapMatches.slice(0, 8).map((e) => e.fullName).join(', ')}
-                {liveSimapMatches.length > 8 ? ` (+${liveSimapMatches.length - 8} lainnya)` : ''}
-              </p>
+              <div className="p-2.5 rounded-lg bg-white dark:bg-[#091426] border border-slate-200/80 dark:border-slate-800">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Nama Pegawai Terpetakan
+                </p>
+                <p className="text-[11px] font-semibold text-[#173B65] dark:text-slate-200">
+                  {liveSimapMatches.slice(0, 8).map((e) => e.fullName).join(', ')}
+                  {liveSimapMatches.length > 8 ? ` (+${liveSimapMatches.length - 8} lainnya)` : ''}
+                </p>
+              </div>
             )}
 
             <label className="flex items-start gap-2.5 pt-1 cursor-pointer">
@@ -1313,14 +1371,36 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-              Keterangan
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Keterangan
+              </label>
+              <span className="text-[10px] text-slate-400">Klik preset atau ketik catatan khusus</span>
+            </div>
+            <div className="flex flex-wrap gap-1.5 mb-2">
+              {KETERANGAN_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    setKeterangan((prev) => {
+                      const trimmed = prev.trim();
+                      if (!trimmed) return preset;
+                      if (trimmed.toLowerCase().includes(preset.toLowerCase())) return prev;
+                      return `${trimmed}; ${preset}`;
+                    })
+                  }
+                  className="px-2 py-1 rounded-lg bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:border-[#0072BC] hover:text-[#0072BC]"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
             <textarea
               rows={2}
               value={keterangan}
               onChange={(e) => setKeterangan(e.target.value)}
-              placeholder="Catatan tambahan formasi atau referensi dokumen FTK..."
+              placeholder="Contoh: Terdapat gap kekosongan pegawai / (2B) April 27 / Nota Dinas ke UP..."
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-medium text-[#173B65] dark:text-slate-100 outline-none focus:border-[#0072BC]"
             />
           </div>

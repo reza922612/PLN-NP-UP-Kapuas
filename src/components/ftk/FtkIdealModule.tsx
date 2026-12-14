@@ -351,6 +351,12 @@ const FtkIdealModule: React.FC<FtkIdealModuleProps> = ({ employees }) => {
           setEditingFormation(null);
           setPrefillFormation(null);
         }}
+        onOpenExcelImport={() => {
+          setFormationModalOpen(false);
+          setEditingFormation(null);
+          setPrefillFormation(null);
+          setImportModalOpen(true);
+        }}
         onSave={saveFormation}
       />
 

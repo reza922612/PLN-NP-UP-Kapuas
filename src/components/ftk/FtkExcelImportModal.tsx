@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Upload,
@@ -9,6 +9,7 @@ import {
   Loader2,
   ArrowRight,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import {
   FtkFormationRecord,
@@ -53,7 +54,7 @@ const MASTER_FIELD_LABELS: { key: FtkMasterColumnField; label: string; required?
   { key: 'jenjangJabatan', label: 'Jenjang Jabatan' },
   { key: 'positionGrade', label: 'Position Grade' },
   { key: 'ftkIdeal', label: 'FTK Ideal' },
-  { key: 'eksistingManual', label: 'FTK Eksisting (Opsional)' },
+  { key: 'eksistingManual', label: 'FTK Pegawai Eksisting (Opsional)' },
   { key: 'keterangan', label: 'Keterangan' },
 ];
 
@@ -82,6 +83,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
   const [fileName, setFileName] = useState('');
   const [sheets, setSheets] = useState<ParsedWorkbookSheet[]>([]);
   const [sheetRoles, setSheetRoles] = useState<Record<string, FtkSheetRole>>({});
+  const [useNewStoSmartParser, setUseNewStoSmartParser] = useState<Record<string, boolean>>({});
   const [masterMappings, setMasterMappings] = useState<
     Record<string, Partial<Record<FtkMasterColumnField, number>>>
   >({});
@@ -96,11 +98,18 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
   const [parseError, setParseError] = useState('');
   const [result, setResult] = useState<FtkImportCommitResult | null>(null);
 
+  useEffect(() => {
+    if (open && selectedScenarioId) {
+      setTargetScenarioId(selectedScenarioId);
+    }
+  }, [open, selectedScenarioId]);
+
   const resetAll = () => {
     setStep('upload');
     setFileName('');
     setSheets([]);
     setSheetRoles({});
+    setUseNewStoSmartParser({});
     setMasterMappings({});
     setPlanMappings({});
     setParseError('');
@@ -121,16 +130,29 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
       setFileName(file.name);
       setSheets(parsed);
       const roles: Record<string, FtkSheetRole> = {};
+      const smartMap: Record<string, boolean> = {};
       const mMap: Record<string, Partial<Record<FtkMasterColumnField, number>>> = {};
       const pMap: Record<string, Partial<Record<FtkPlanColumnField, number>>> = {};
+      let hasNewStoEksisting = false;
+
       parsed.forEach((s) => {
         roles[s.sheetName] = s.suggestedRole;
+        smartMap[s.sheetName] = s.isNewStoLayout;
         mMap[s.sheetName] = s.masterMapping;
         pMap[s.sheetName] = s.planningMapping;
+        if (
+          s.isNewStoLayout &&
+          s.newStoEntries.some((entry) => entry.eksistingRaw !== '')
+        ) {
+          hasNewStoEksisting = true;
+        }
       });
+
       setSheetRoles(roles);
+      setUseNewStoSmartParser(smartMap);
       setMasterMappings(mMap);
       setPlanMappings(pMap);
+      setApplyManualEksisting(hasNewStoEksisting);
       setStep('map');
     } catch (err: any) {
       setParseError(err?.message || 'Gagal membaca workbook Excel.');
@@ -153,6 +175,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
           existingFormations,
           defaultUnit,
           applyManualEksisting,
+          useNewStoSmartParser: useNewStoSmartParser[sheet.sheetName] ?? sheet.isNewStoLayout,
         });
         masterRows.push(...rows);
       } else if (role === 'planning') {
@@ -182,7 +205,16 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
       totalValid: masterCreateCount + masterUpdateCount + planValidCount,
       totalErrors: masterErrorCount + planErrorCount,
     };
-  }, [sheets, sheetRoles, masterMappings, planMappings, existingFormations, defaultUnit, applyManualEksisting]);
+  }, [
+    sheets,
+    sheetRoles,
+    masterMappings,
+    planMappings,
+    existingFormations,
+    defaultUnit,
+    applyManualEksisting,
+    useNewStoSmartParser,
+  ]);
 
   if (!open) return null;
 
@@ -206,7 +238,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#071120]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-[#0E1A2E] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-4xl w-full overflow-hidden my-6">
+      <div className="bg-white dark:bg-[#0E1A2E] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-5xl w-full overflow-hidden my-6">
         <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-[#F8FBFD] dark:bg-[#11223B]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-[#EAF6FC] dark:bg-[#0072BC]/25 text-[#0072BC] dark:text-[#72C8F1] flex items-center justify-center">
@@ -217,7 +249,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                 Impor Workbook Excel FTK Ideal (SIMAP)
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Mendukung file .xlsx / .xls / .csv dengan pemetaan sheet & kolom otomatis serta validasi duplikat.
+                Mendukung format standar &amp; format multi-unit NEW STO (.xlsx, .xls, .csv) dengan validasi otomatis.
               </p>
             </div>
           </div>
@@ -269,10 +301,10 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#EAF6FC]/70 dark:bg-[#0072BC]/15 border border-[#72C8F1]/40">
                 <div>
                   <p className="text-xs font-bold text-[#173B65] dark:text-slate-100">
-                    Butuh format acuan standar Excel FTK Ideal SIMAP?
+                    Butuh format acuan standar Excel FTK Ideal NEW STO?
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Unduh template resmi yang sudah mencakup sheet Master FTK Ideal & Perencanaan 2026–2027.
+                    Unduh template resmi berisi formasi NEW STO 5 unit (UP Kapuas &amp; 4 Unit Layanan) serta sheet Perencanaan.
                   </p>
                 </div>
                 <button
@@ -293,10 +325,10 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                 )}
                 <div className="space-y-1">
                   <p className="text-sm font-bold text-[#173B65] dark:text-slate-100">
-                    {parsing ? 'Membaca workbook Excel...' : 'Pilih file FTK Ideal SIMAP (.xlsx, .xls, .csv)'}
+                    {parsing ? 'Membaca workbook Excel...' : 'Pilih file FTK Ideal NEW STO (.xlsx, .xls, .csv)'}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Anda dapat mengunggah file Excel multi-sheet dan meninjau pemetaan sebelum disimpan ke database.
+                    Mendukung file rekap NEW STO multi-unit (UPDK + ULPLTD/G) maupun file Excel daftar formasi biasa.
                   </p>
                 </div>
                 <input
@@ -352,13 +384,16 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                       onChange={(e) => setApplyManualEksisting(e.target.checked)}
                       className="rounded border-slate-300 text-[#0072BC]"
                     />
-                    Gunakan kolom Eksisting Excel sbg Kajian Manual
+                    Gunakan FTK Pegawai Eksisting dari Excel
                   </label>
                 </div>
               </div>
 
               {sheets.map((sheet) => {
                 const role = sheetRoles[sheet.sheetName] || 'ignore';
+                const smartEnabled =
+                  useNewStoSmartParser[sheet.sheetName] ?? sheet.isNewStoLayout;
+
                 return (
                   <div
                     key={sheet.sheetName}
@@ -366,11 +401,21 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                   >
                     <div className="px-4 py-3 bg-slate-50 dark:bg-[#11223B] flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
                       <div>
-                        <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100">
-                          Sheet: {sheet.sheetName}
-                        </p>
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100">
+                            Sheet: {sheet.sheetName}
+                          </p>
+                          {sheet.isNewStoLayout && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
+                              <Sparkles size={11} />
+                              Format NEW STO Terdeteksi
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-slate-500">
-                          {sheet.rawRows.length} baris data terdeteksi · Header baris #{sheet.headerRowIndex + 1}
+                          {sheet.isNewStoLayout && smartEnabled
+                            ? `${sheet.newStoEntries.length} formasi jabatan terdeteksi lintas ${sheet.newStoUnitsDetected.length || 1} unit kerja (${sheet.newStoUnitsDetected.join(', ')})`
+                            : `${sheet.rawRows.length} baris data terdeteksi · Header baris #${sheet.headerRowIndex + 1}`}
                         </p>
                       </div>
                       <select
@@ -390,7 +435,29 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                       </select>
                     </div>
 
-                    {(role === 'master' || role === 'eksisting') && (
+                    {(role === 'master' || role === 'eksisting') && sheet.isNewStoLayout && (
+                      <div className="px-4 py-3 bg-emerald-50/70 dark:bg-emerald-950/20 border-b border-emerald-100 dark:border-emerald-900/40 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11px] text-emerald-800 dark:text-emerald-200 font-medium">
+                          {smartEnabled
+                            ? 'Mode Cerdas NEW STO aktif: menggabungkan kolom Formasi Jabatan, mendeteksi pergantian unit kerja (UPDK & ULPLTD/G), menyusun Bidang & Subbidang, serta melewati baris TOTAL/GAP.'
+                            : 'Mode pemetaan manual kolom aktif.'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setUseNewStoSmartParser((prev) => ({
+                              ...prev,
+                              [sheet.sheetName]: !smartEnabled,
+                            }))
+                          }
+                          className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                        >
+                          {smartEnabled ? 'Ubah ke Pemetaan Kolom Manual' : 'Gunakan Mode Cerdas NEW STO'}
+                        </button>
+                      </div>
+                    )}
+
+                    {(role === 'master' || role === 'eksisting') && !smartEnabled && (
                       <div className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 bg-white dark:bg-[#0E1A2E]">
                         {MASTER_FIELD_LABELS.map((f) => (
                           <div key={f.key}>
@@ -500,45 +567,73 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
 
               {validationPreview.masterRows.length > 0 && (
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-                  <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#11223B] text-xs font-bold text-[#173B65] dark:text-slate-100">
-                    Preview Master FTK Ideal ({validationPreview.masterRows.length} baris)
+                  <div className="px-4 py-2.5 bg-slate-50 dark:bg-[#11223B] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#173B65] dark:text-slate-100">
+                      Preview Master FTK Ideal ({validationPreview.masterRows.length} formasi)
+                    </span>
+                    <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={applyManualEksisting}
+                        onChange={(e) => setApplyManualEksisting(e.target.checked)}
+                        className="rounded border-slate-300 text-[#0072BC]"
+                      />
+                      Sertakan FTK Pegawai Eksisting dari File
+                    </label>
                   </div>
-                  <div className="overflow-x-auto max-h-60">
+                  <div className="overflow-x-auto max-h-72">
                     <table className="w-full text-xs text-left">
-                      <thead className="bg-slate-100 dark:bg-slate-800/70 text-[10px] uppercase text-slate-500">
+                      <thead className="bg-slate-100 dark:bg-slate-800/70 text-[10px] uppercase text-slate-500 sticky top-0">
                         <tr>
-                          <th className="px-3 py-2">Baris</th>
+                          <th className="px-3 py-2">No</th>
                           <th className="px-3 py-2">Unit</th>
-                          <th className="px-3 py-2">Bidang</th>
+                          <th className="px-3 py-2">Bidang / Subbidang</th>
                           <th className="px-3 py-2">Formasi Jabatan</th>
+                          <th className="px-3 py-2">Jenjang</th>
                           <th className="px-3 py-2">Grade</th>
                           <th className="px-3 py-2 text-right">Ideal</th>
-                          <th className="px-3 py-2">Status Validasi</th>
+                          <th className="px-3 py-2 text-right">Eksisting</th>
+                          <th className="px-3 py-2">Pegawai / Catatan</th>
+                          <th className="px-3 py-2">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {validationPreview.masterRows.slice(0, 60).map((r) => (
-                          <tr key={r.rowNumber}>
-                            <td className="px-3 py-2 tabular-nums text-slate-400">#{r.rowNumber}</td>
-                            <td className="px-3 py-2 font-semibold">{r.unitKerja}</td>
-                            <td className="px-3 py-2">{r.bidang}</td>
+                        {validationPreview.masterRows.slice(0, 150).map((r) => (
+                          <tr key={`${r.rowNumber}-${r.dedupeKey}`}>
+                            <td className="px-3 py-2 tabular-nums text-slate-500 font-semibold">
+                              {r.stoNo || `#${r.rowNumber}`}
+                            </td>
+                            <td className="px-3 py-2 font-semibold whitespace-nowrap">{r.unitKerja}</td>
+                            <td className="px-3 py-2">
+                              <div className="font-semibold text-slate-700 dark:text-slate-200">{r.bidang}</div>
+                              {r.subBidang && r.subBidang !== '-' && (
+                                <div className="text-[10px] text-slate-400">{r.subBidang}</div>
+                              )}
+                            </td>
                             <td className="px-3 py-2 font-bold text-[#173B65] dark:text-slate-100">
                               {r.namaJabatan || '-'}
                             </td>
-                            <td className="px-3 py-2">{r.positionGrade}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">{r.jenjangJabatan}</td>
+                            <td className="px-3 py-2 whitespace-nowrap">{r.positionGrade}</td>
                             <td className="px-3 py-2 text-right font-extrabold tabular-nums">{r.ftkIdeal}</td>
-                            <td className="px-3 py-2">
+                            <td className="px-3 py-2 text-right font-bold tabular-nums">
+                              {r.useManualEksisting ? r.manualEksisting : <span className="text-slate-400">SIMAP</span>}
+                            </td>
+                            <td className="px-3 py-2 text-[11px] text-slate-500 max-w-[200px] truncate" title={r.namaPegawaiSummary || r.keterangan}>
+                              {r.namaPegawaiSummary || r.keterangan || '-'}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
                               {r.action === 'error' ? (
                                 <span className="text-red-600 dark:text-red-400 font-semibold">
                                   {r.errors.join(' ')}
                                 </span>
                               ) : r.action === 'update' ? (
                                 <span className="text-[#0072BC] dark:text-[#72C8F1] font-bold">
-                                  Perbarui Eksisting
+                                  Perbarui
                                 </span>
                               ) : (
                                 <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                                  Siap Tambah Baru
+                                  Baru
                                 </span>
                               )}
                             </td>
@@ -569,7 +664,7 @@ const FtkExcelImportModal: React.FC<FtkExcelImportModalProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {validationPreview.planRows.slice(0, 60).map((r) => (
+                        {validationPreview.planRows.slice(0, 80).map((r) => (
                           <tr key={r.rowNumber}>
                             <td className="px-3 py-2 tabular-nums text-slate-400">#{r.rowNumber}</td>
                             <td className="px-3 py-2 font-semibold">{r.unitKerja}</td>

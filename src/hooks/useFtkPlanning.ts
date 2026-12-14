@@ -782,11 +782,15 @@ export const useFtkPlanning = (enabled: boolean = true) => {
 
       if (existing) {
         updatedFormations += 1;
+        const resolvedNo =
+          typeof row.nomorUrut === 'number' && Number.isFinite(row.nomorUrut) && row.nomorUrut >= 0 && row.nomorUrut <= 100000
+            ? row.nomorUrut
+            : existing.nomorUrut;
         ops.push((batch) => {
           batch.update(doc(db, 'ftk_formations', formationId), {
             formationId,
             dedupeKey: row.dedupeKey,
-            nomorUrut: existing.nomorUrut,
+            nomorUrut: resolvedNo,
             unitKerja: row.unitKerja,
             bidang: clampStr(row.bidang, 256, existing.bidang),
             subBidang: clampStr(row.subBidang, 256, existing.subBidang),
@@ -811,7 +815,10 @@ export const useFtkPlanning = (enabled: boolean = true) => {
         });
       } else {
         createdFormations += 1;
-        const assignedNo = nextNomorUrut++;
+        const assignedNo =
+          typeof row.nomorUrut === 'number' && Number.isFinite(row.nomorUrut) && row.nomorUrut >= 0 && row.nomorUrut <= 100000
+            ? row.nomorUrut
+            : nextNomorUrut++;
         ops.push((batch) => {
           batch.set(doc(db, 'ftk_formations', formationId), {
             formationId,
@@ -821,7 +828,7 @@ export const useFtkPlanning = (enabled: boolean = true) => {
             bidang: clampStr(row.bidang, 256, 'Penempatan Umum'),
             subBidang: clampStr(row.subBidang, 256, '-'),
             namaJabatan: clampStr(row.namaJabatan, 256),
-            jenjangJabatan: clampStr(row.jenjangJabatan, 128, 'Pelaksana / Operator'),
+            jenjangJabatan: clampStr(row.jenjangJabatan, 128, 'Generalist 2'),
             positionGrade: clampStr(row.positionGrade, 64, '-'),
             ftkIdeal: Math.max(0, Math.min(10000, row.ftkIdeal)),
             useManualEksisting: row.useManualEksisting,
