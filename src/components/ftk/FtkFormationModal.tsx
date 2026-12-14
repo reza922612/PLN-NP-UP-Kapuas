@@ -6,7 +6,7 @@ import {
   FtkMasterConfig,
   SppdUnitWork,
 } from '../../types';
-import { FTK_SEED_TEMPLATES, FTK_UNITS } from '../../data/ftkConstants';
+import { FTK_NEW_STO_CATALOG, FTK_SEED_TEMPLATES, FTK_UNITS, FtkStoCatalogItem } from '../../data/ftkConstants';
 import { isEmployeeActiveInOrg, resolveEmployeeBidang, resolveEmployeeUnit } from '../../data/orgUnits';
 import { computeGapAndStatus, normalizeFtkText } from '../../lib/ftkEngine';
 import { cn } from '../../lib/utils';
@@ -31,21 +31,24 @@ interface FtkFormationModalProps {
 
 const PRIMARY_JENJANG_OPTIONS: string[] = [
   'Manajemen Dasar',
-  'Generalis 3',
-  'Generalis 2',
-  'Generalis 1',
+  'Generalist 3',
+  'Generalist 2',
+  'Generalist 1',
 ];
 
 const PRIMARY_POSITION_GRADE_OPTIONS: string[] = [
-  '8',
-  '9',
-  '10',
-  '11',
-  '12',
-  '13',
-  '14',
-  '15',
   '16',
+  '15',
+  '14',
+  '13',
+  '12',
+  '11/12',
+  '11',
+  '09/10',
+  '10',
+  '8/9/10',
+  '9',
+  '8',
 ];
 
 const compareGradeLabels = (a: string, b: string): number => {
@@ -90,6 +93,11 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
   const [customJenjangMode, setCustomJenjangMode] = useState(false);
   const [customGradeMode, setCustomGradeMode] = useState(false);
 
+  const unitStoCatalog = useMemo(
+    () => FTK_NEW_STO_CATALOG.filter((item) => item.unitKerja === unitKerja),
+    [unitKerja]
+  );
+
   const jabatanOptions = useMemo(() => {
     interface JabatanEntry {
       value: string;
@@ -97,8 +105,20 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       totalActiveCount: number;
       sampleBidang?: string;
       sampleSubBidang?: string;
+      sampleJenjang?: string;
       sampleGrade?: string;
+      sampleIdeal?: number;
+      stoNo?: string;
     }
+
+    const stoByNorm = new Map<string, FtkStoCatalogItem>();
+    const stoByNormalized = new Map<string, FtkStoCatalogItem>();
+    unitStoCatalog.forEach((item) => {
+      const key = item.namaJabatan.trim().toLowerCase();
+      if (!stoByNorm.has(key)) stoByNorm.set(key, item);
+      const norm = normalizeFtkText(item.namaJabatan);
+      if (norm && !stoByNormalized.has(norm)) stoByNormalized.set(norm, item);
+    });
 
     const byNorm = new Map<string, JabatanEntry>();
 
@@ -119,15 +139,19 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
           ? emp.positionGrade.trim()
           : undefined;
 
+      const stoMatch = stoByNorm.get(key) || stoByNormalized.get(normalizeFtkText(raw));
       const existing = byNorm.get(key);
       if (!existing) {
         byNorm.set(key, {
           value: raw,
           unitCount: active && inSelectedUnit ? 1 : 0,
           totalActiveCount: active ? 1 : 0,
-          sampleBidang: cleanBidang,
-          sampleSubBidang: cleanSub,
-          sampleGrade: cleanGrade,
+          sampleBidang: cleanBidang || stoMatch?.bidang,
+          sampleSubBidang: cleanSub || stoMatch?.subBidang,
+          sampleJenjang: stoMatch?.jenjangJabatan,
+          sampleGrade: cleanGrade || stoMatch?.positionGrade,
+          sampleIdeal: stoMatch?.ftkIdeal,
+          stoNo: stoMatch?.stoNo,
         });
       } else {
         if (active) existing.totalActiveCount += 1;
@@ -153,29 +177,56 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       .sort((a, b) => a.value.localeCompare(b.value, 'id'));
 
     const employeeValueNorms = new Set(allEmployeeEntries.map((e) => e.value.toLowerCase()));
+
+    const stoUnitEntries: JabatanEntry[] = [];
+    const stoSeenNorms = new Set<string>();
+    unitStoCatalog.forEach((item) => {
+      const key = item.namaJabatan.trim().toLowerCase();
+      if (employeeValueNorms.has(key) || stoSeenNorms.has(key)) return;
+      stoSeenNorms.add(key);
+      stoUnitEntries.push({
+        value: item.namaJabatan,
+        unitCount: 0,
+        totalActiveCount: 0,
+        sampleBidang: item.bidang,
+        sampleSubBidang: item.subBidang,
+        sampleJenjang: item.jenjangJabatan,
+        sampleGrade: item.positionGrade,
+        sampleIdeal: item.ftkIdeal,
+        stoNo: item.stoNo,
+      });
+    });
+
+    const excludedNorms = new Set<string>([...employeeValueNorms, ...stoSeenNorms]);
     const templateEntries = Array.from(
       new Set<string>(
         (masterConfig.jabatanTemplates || [])
           .map((t) => String(t || '').trim())
-          .filter((t) => Boolean(t) && !employeeValueNorms.has(t.toLowerCase()))
+          .filter((t) => Boolean(t) && !excludedNorms.has(t.toLowerCase()))
       )
     ).sort((a, b) => a.localeCompare(b, 'id'));
 
     const allSelectableValues = new Set<string>([
       ...currentUnitEntries.map((e) => e.value),
+      ...stoUnitEntries.map((e) => e.value),
       ...otherEmployeeEntries.map((e) => e.value),
       ...templateEntries,
     ]);
 
+    const byValue = new Map<string, JabatanEntry>();
+    stoUnitEntries.forEach((e) => byValue.set(e.value, e));
+    allEmployeeEntries.forEach((e) => byValue.set(e.value, e));
+
     return {
-      byValue: new Map(allEmployeeEntries.map((e) => [e.value, e])),
+      byValue,
       currentUnitEntries,
+      stoUnitEntries,
       otherEmployeeEntries,
       templateEntries,
       totalUniqueEmployeeJabatan: allEmployeeEntries.length,
       allSelectableValues,
     };
-  }, [employees, unitKerja, masterConfig.jabatanTemplates]);
+  }, [employees, unitKerja, unitStoCatalog, masterConfig.jabatanTemplates]);
 
   const bidangOptions = useMemo(() => {
     interface BidangEntry {
@@ -218,28 +269,44 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       .sort((a, b) => a.value.localeCompare(b.value, 'id'));
 
     const employeeNorms = new Set(allEmployeeEntries.map((e) => e.value.toLowerCase()));
+    const stoUnitEntries = Array.from(
+      new Set<string>(
+        unitStoCatalog
+          .map((item) => item.bidang.trim())
+          .filter((b) => Boolean(b) && !employeeNorms.has(b.toLowerCase()))
+      )
+    );
+    const stoNorms = new Set(stoUnitEntries.map((b) => b.toLowerCase()));
+
     const templateEntries = Array.from(
       new Set<string>(
         (masterConfig.bidangOptions || [])
           .map((b) => String(b || '').trim())
-          .filter((b) => Boolean(b) && !employeeNorms.has(b.toLowerCase()))
+          .filter(
+            (b) =>
+              Boolean(b) &&
+              !employeeNorms.has(b.toLowerCase()) &&
+              !stoNorms.has(b.toLowerCase())
+          )
       )
     ).sort((a, b) => a.localeCompare(b, 'id'));
 
     const allSelectableValues = new Set<string>([
       ...currentUnitEntries.map((e) => e.value),
+      ...stoUnitEntries,
       ...otherEmployeeEntries.map((e) => e.value),
       ...templateEntries,
     ]);
 
     return {
       currentUnitEntries,
+      stoUnitEntries,
       otherEmployeeEntries,
       templateEntries,
       totalUniqueEmployeeBidang: allEmployeeEntries.length,
       allSelectableValues,
     };
-  }, [employees, unitKerja, masterConfig.bidangOptions]);
+  }, [employees, unitKerja, unitStoCatalog, masterConfig.bidangOptions]);
 
   const subBidangOptions = useMemo(() => {
     interface SubBidangEntry {
@@ -279,28 +346,46 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
       .sort((a, b) => a.value.localeCompare(b.value, 'id'));
 
     const employeeNorms = new Set(allEmployeeEntries.map((e) => e.value.toLowerCase()));
+    const stoUnitEntries = Array.from(
+      new Set<string>(
+        unitStoCatalog
+          .map((item) => item.subBidang.trim())
+          .filter((s) => Boolean(s) && s !== '-' && !employeeNorms.has(s.toLowerCase()))
+      )
+    );
+    const stoNorms = new Set(stoUnitEntries.map((s) => s.toLowerCase()));
+
     const templateEntries = Array.from(
       new Set<string>(
-        FTK_SEED_TEMPLATES.map((t) => (t.subBidang || '').trim()).filter(
-          (s) => Boolean(s) && s !== '-' && !employeeNorms.has(s.toLowerCase())
+        [
+          ...FTK_NEW_STO_CATALOG.map((t) => t.subBidang.trim()),
+          ...FTK_SEED_TEMPLATES.map((t) => (t.subBidang || '').trim()),
+        ].filter(
+          (s) =>
+            Boolean(s) &&
+            s !== '-' &&
+            !employeeNorms.has(s.toLowerCase()) &&
+            !stoNorms.has(s.toLowerCase())
         )
       )
     ).sort((a, b) => a.localeCompare(b, 'id'));
 
     const allSelectableValues = new Set<string>([
       ...currentUnitEntries.map((e) => e.value),
+      ...stoUnitEntries,
       ...otherEmployeeEntries.map((e) => e.value),
       ...templateEntries,
     ]);
 
     return {
       currentUnitEntries,
+      stoUnitEntries,
       otherEmployeeEntries,
       templateEntries,
       totalUniqueEmployeeSubBidang: allEmployeeEntries.length,
       allSelectableValues,
     };
-  }, [employees, unitKerja]);
+  }, [employees, unitKerja, unitStoCatalog]);
 
   const jenjangOptions = useMemo(() => {
     const seenNorms = new Set<string>();
@@ -532,9 +617,16 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
         setSubBidang(meta.sampleSubBidang);
         setCustomSubBidangMode(!subBidangOptions.allSelectableValues.has(meta.sampleSubBidang));
       }
+      if (meta?.sampleJenjang) {
+        setJenjangJabatan(meta.sampleJenjang);
+        setCustomJenjangMode(!jenjangOptions.allSelectableValues.has(meta.sampleJenjang));
+      }
       if (meta?.sampleGrade) {
         setPositionGrade(meta.sampleGrade);
         setCustomGradeMode(!gradeOptions.allSelectableValues.has(meta.sampleGrade));
+      }
+      if (typeof meta?.sampleIdeal === 'number') {
+        setFtkIdeal(meta.sampleIdeal);
       }
     }
   };
@@ -662,9 +754,10 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
               </label>
               <input
                 type="number"
-                min={1}
+                min={0}
+                step="any"
                 value={nomorUrut}
-                onChange={(e) => setNomorUrut(Number(e.target.value) || 1)}
+                onChange={(e) => setNomorUrut(Number(e.target.value) || 0)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:border-[#0072BC]"
               />
             </div>
@@ -726,6 +819,16 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
                       {bidangOptions.currentUnitEntries.map((item) => (
                         <option key={`bidang-unit-${item.value}`} value={item.value}>
                           {item.value} ({item.unitCount} pegawai)
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+
+                  {bidangOptions.stoUnitEntries.length > 0 && (
+                    <optgroup label={`Bidang NEW STO — ${unitKerja}`}>
+                      {bidangOptions.stoUnitEntries.map((b) => (
+                        <option key={`bidang-sto-${b}`} value={b}>
+                          {b}
                         </option>
                       ))}
                     </optgroup>
@@ -808,6 +911,16 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
                     </optgroup>
                   )}
 
+                  {subBidangOptions.stoUnitEntries.length > 0 && (
+                    <optgroup label={`Subbidang NEW STO — ${unitKerja}`}>
+                      {subBidangOptions.stoUnitEntries.map((s) => (
+                        <option key={`sub-sto-${s}`} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+
                   {subBidangOptions.otherEmployeeEntries.length > 0 && (
                     <optgroup label="Subbidang Data Pegawai — Unit Lainnya">
                       {subBidangOptions.otherEmployeeEntries.map((item) => (
@@ -881,6 +994,18 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
                     {jabatanOptions.currentUnitEntries.map((item) => (
                       <option key={`unit-${item.value}`} value={item.value}>
                         {item.value} ({item.unitCount} pegawai)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+
+                {jabatanOptions.stoUnitEntries.length > 0 && (
+                  <optgroup label={`Standar Formasi NEW STO — ${unitKerja}`}>
+                    {jabatanOptions.stoUnitEntries.map((item) => (
+                      <option key={`sto-${item.stoNo}-${item.value}`} value={item.value}>
+                        {item.stoNo ? `${item.stoNo}. ` : ''}
+                        {item.value}
+                        {item.sampleGrade ? ` · Grade ${item.sampleGrade}` : ''}
                       </option>
                     ))}
                   </optgroup>
@@ -985,7 +1110,7 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
                   type="text"
                   value={jenjangJabatan}
                   onChange={(e) => setJenjangJabatan(e.target.value)}
-                  placeholder="Contoh: Generalis 1"
+                  placeholder="Contoh: Generalist 1"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-[#091426] border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:border-[#0072BC]"
                 />
               )}
@@ -1036,7 +1161,7 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
                   )}
 
                   {gradeOptions.standardNumericEntries.length > 0 && (
-                    <optgroup label="Standar Position Grade (8–16)">
+                    <optgroup label="Standar Position Grade NEW STO">
                       {gradeOptions.standardNumericEntries.map((g) => (
                         <option key={`grade-std-${g}`} value={g}>
                           {g}
@@ -1099,8 +1224,8 @@ const FtkFormationModal: React.FC<FtkFormationModalProps> = ({
 
             {liveSimapMatches.length > 0 && (
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Pegawai terpetakan: {liveSimapMatches.slice(0, 4).map((e) => e.fullName).join(', ')}
-                {liveSimapMatches.length > 4 ? ` (+${liveSimapMatches.length - 4} lainnya)` : ''}
+                Pegawai terpetakan: {liveSimapMatches.slice(0, 8).map((e) => e.fullName).join(', ')}
+                {liveSimapMatches.length > 8 ? ` (+${liveSimapMatches.length - 8} lainnya)` : ''}
               </p>
             )}
 

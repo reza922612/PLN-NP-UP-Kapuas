@@ -105,7 +105,10 @@ export interface FtkWorkspaceEvaluation {
 export const normalizeFtkText = (val?: string | null): string =>
   (val || '')
     .toLowerCase()
+    .replace(/&/g, ' ')
     .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/\bdan\b/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
 
 export const normalizeFtkUnit = (val?: string | null): SppdUnitWork => {
