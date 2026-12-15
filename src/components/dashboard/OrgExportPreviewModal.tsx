@@ -39,7 +39,9 @@ const OrgExportPreviewModal: React.FC<OrgExportPreviewModalProps> = ({
   onClose,
 }) => {
   const isUpKapuasTree =
-    baseOptions.viewMode === 'tree' && baseOptions.selectedUnit === 'UP Kapuas';
+    baseOptions.viewMode === 'tree' &&
+    baseOptions.selectedUnit !== 'ALL' &&
+    baseOptions.selectedUnit !== 'OVERVIEW';
 
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('auto');
   const [orientation, setOrientation] = useState<OrientationOption>('auto');

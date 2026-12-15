@@ -474,3 +474,337 @@ export function buildMissingKpsRows(employees: Employee[]): Record<string, strin
     'Nomor KPS': e.noKPS || '',
   }));
 }
+
+export interface CompleteEmployeeExportExtra {
+  educations?: Array<{
+    employeeId: string;
+    jenjang?: string;
+    jurusan?: string;
+    institusi?: string;
+    tahunLulus?: string | number;
+  }>;
+  trainings?: Array<{
+    employeeId: string;
+    namaPelatihan?: string;
+    penyelenggara?: string;
+    tanggalMulai?: string;
+    tanggalSelesai?: string;
+    nomorSertifikat?: string;
+  }>;
+  positions?: Array<{
+    employeeId: string;
+    jabatan?: string;
+    unitKerja?: string;
+    bidang?: string;
+    tmtMulai?: string;
+    tmtSelesai?: string;
+    nomorSk?: string;
+  }>;
+  grades?: Array<{
+    employeeId: string;
+    gradeBaru?: string;
+    grade?: string;
+    tmtGrade?: string;
+    nomorSk?: string;
+  }>;
+}
+
+function appendFormattedSheet(
+  wb: XLSX.WorkBook,
+  rows: Record<string, string | number>[],
+  sheetName: string,
+  textKeys: Set<string> = new Set([
+    'NIP',
+    'Nomor KTP',
+    'Nomor NPWP',
+    'BPJS Kesehatan',
+    'BPJS Ketenagakerjaan',
+    'Nomor KPS',
+    'Nomor Telepon',
+    'Person Grade',
+    'Position Grade',
+    'No',
+  ])
+) {
+  const safeRows = rows.length > 0 ? rows : [{ Keterangan: 'Tidak ada data' }];
+  const ws = XLSX.utils.json_to_sheet(safeRows);
+  const headers = Object.keys(safeRows[0]);
+  ws['!cols'] = headers.map((header) => {
+    const maxLen = Math.max(
+      header.length,
+      ...safeRows.map((r) => String(r[header] ?? '').length)
+    );
+    return { wch: Math.min(Math.max(maxLen + 3, 12), 48) };
+  });
+
+  const range = XLSX.utils.decode_range(ws['!ref'] || 'A1');
+  for (let R = range.s.r; R <= range.e.r; ++R) {
+    for (let C = range.s.c; C <= range.e.c; ++C) {
+      const addr = XLSX.utils.encode_cell({ r: R, c: C });
+      const cell = ws[addr];
+      const header = headers[C];
+      if (cell && typeof cell.v === 'string' && (R === 0 || textKeys.has(header))) {
+        cell.t = 's';
+        cell.z = '@';
+      }
+    }
+  }
+
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+}
+
+export interface CompleteEmployeeExportHelpers {
+  resolveLifecycleStatus: (emp: Employee) => string;
+  resolveBidang: (emp: Employee) => string;
+  calculateAge: (birthDate: string) => number;
+  calculateTenure: (appointmentDate: string) => string;
+  formatDate: (dateVal?: string | null) => string;
+  analyzeGradeAlignment: (
+    personGrade?: string | null,
+    positionGrade?: string | null
+  ) => {
+    category: string;
+    personGradeRaw: string;
+    positionGradeRaw: string;
+    diff: number | null;
+    shortLabel: string;
+    detailLabel: string;
+  };
+  analyzeTenureAlarm: (tanggalMulaiJabatan?: string | null) => {
+    formattedTenure: string;
+    isOverThreeYears: boolean;
+    shortLabel: string;
+    recommendation: string;
+    years: number;
+    months: number;
+  };
+}
+
+export function downloadCompleteEmployeeWorkbook(
+  allEmployees: Employee[],
+  helpers: CompleteEmployeeExportHelpers,
+  extra?: CompleteEmployeeExportExtra,
+  downloadName?: string
+) {
+  const sortedEmployees = [...allEmployees].sort((a, b) => {
+    const unitDiff = (a.unitPelaksana || '').localeCompare(b.unitPelaksana || '');
+    if (unitDiff !== 0) return unitDiff;
+    return (a.fullName || '').localeCompare(b.fullName || '');
+  });
+
+  const empById = new Map<string, Employee>();
+  sortedEmployees.forEach((e) => {
+    if (e.id) empById.set(e.id, e);
+  });
+
+  const mainRows: Record<string, string | number>[] = sortedEmployees.map((e, index) => {
+    const lifecycle = helpers.resolveLifecycleStatus(e);
+    const bidangResolved = helpers.resolveBidang(e);
+    const gradeInfo = helpers.analyzeGradeAlignment(e.personGrade, e.positionGrade);
+    const tenureAlarm = helpers.analyzeTenureAlarm(e.tanggalMulaiJabatan);
+    const ageVal = e.tanggalLahir ? helpers.calculateAge(e.tanggalLahir) : 0;
+
+    const familySummary = (e.familyMembers || [])
+      .map(
+        (f) =>
+          `${f.nama} (${f.hubunganKeluarga}, ${f.jenisKelamin}, Lahir ${f.tanggalLahir || '-'}, ${f.jaminanKesehatan}${f.noKPS ? `, KPS: ${f.noKPS}` : ''})`
+      )
+      .join('; ');
+
+    const historyTrainings = (extra?.trainings || []).filter((t) => t.employeeId === e.id);
+    const mergedTrainingCount = Math.max(e.trainings?.length || 0, historyTrainings.length);
+    const trainingSummary =
+      historyTrainings.length > 0
+        ? historyTrainings
+            .map((t) => `${t.namaPelatihan || '-'} (${t.tanggalMulai || '-'})`)
+            .join('; ')
+        : (e.trainings || [])
+            .map((t) => `${t.namaPelatihan || '-'} (${t.tanggalPelaksanaan || '-'})`)
+            .join('; ');
+
+    const certSummary = (e.certifications || [])
+      .map(
+        (c) =>
+          `${c.namaSertifikasi || '-'} (Tgl: ${c.tanggalPelaksanaan || '-'}, Berlaku: ${c.masaBerlaku || '-'})`
+      )
+      .join('; ');
+
+    const eduList = (extra?.educations || []).filter((ed) => ed.employeeId === e.id);
+    const eduSummary = eduList
+      .map((ed) => `${ed.jenjang || ''} ${ed.jurusan || ''} - ${ed.institusi || ''} (${ed.tahunLulus || '-'})`.trim())
+      .join('; ');
+
+    return {
+      No: String(index + 1),
+      NIP: e.nip || '-',
+      'Nama Lengkap': e.fullName || '-',
+      'Jenis Kelamin': e.jenisKelamin || '-',
+      Agama: e.agama || '-',
+      'Tanggal Lahir': e.tanggalLahir || '-',
+      'Tanggal Lahir (Format)': helpers.formatDate(e.tanggalLahir),
+      'Usia (Tahun)': ageVal || 0,
+      'Email Korporat': e.emailKorporat || '-',
+      'Nomor Telepon': e.noTelepon || '-',
+      'Pendidikan Terakhir': e.pendidikanTerakhir || '-',
+      'Riwayat Pendidikan (History)': eduSummary || '-',
+      'Alamat Lengkap': e.alamatLengkap || '-',
+      'Unit Pelaksana': e.unitPelaksana || '-',
+      'Sub Unit': e.subUnit || '-',
+      Bidang: bidangResolved || '-',
+      'Jabatan Lengkap': e.jabatanLengkap || '-',
+      'Atasan Langsung': e.atasanNama || '-',
+      'Jabatan Atasan': e.atasanJabatan || '-',
+      'Person Grade': e.personGrade || '-',
+      'Position Grade': e.positionGrade || '-',
+      'Kesesuaian Grade': gradeInfo.shortLabel,
+      'Selisih Level Grade': gradeInfo.diff === null ? '-' : String(gradeInfo.diff),
+      'Keterangan Kesesuaian Grade': gradeInfo.detailLabel,
+      'Status Pegawai': e.status || '-',
+      'Status Penempatan': lifecycle,
+      Perusahaan: e.perusahaan || '-',
+      'Entitas Eksternal': e.externalEntity || '-',
+      'Tanggal Masuk': e.tanggalMasuk || '-',
+      'Tanggal CP': e.tanggalCalonPegawai || '-',
+      'Tanggal Pengangkatan': e.tanggalPengangkatan || '-',
+      'Masa Kerja': helpers.calculateTenure(e.tanggalPengangkatan),
+      'Tgl Mulai Jabatan': e.tanggalMulaiJabatan || '-',
+      'Masa Jabatan': tenureAlarm.formattedTenure !== '-' ? tenureAlarm.formattedTenure : (e.masaJabatan || '-'),
+      'Status Alarm Masa Jabatan (> 3 Thn)': tenureAlarm.shortLabel,
+      'Rekomendasi Evaluasi Jabatan': tenureAlarm.recommendation,
+      'Tanggal Pensiun Normal': e.tanggalPensiunNormal || '-',
+      'Tanggal Berakhir Bekerja': e.tanggalBerakhirBekerja || '-',
+      'Nomor KTP': e.noKTP || '-',
+      'Nomor NPWP': e.noNPWP || '-',
+      'BPJS Kesehatan': e.noBPJSKesehatan || '-',
+      'BPJS Ketenagakerjaan': e.noBPJSKetenagakerjaan || '-',
+      'Nomor KPS': e.noKPS || '-',
+      'Nomor SK Mutasi Terakhir': e.lastMutationSkNumber || '-',
+      'Tanggal Mutasi Terakhir': e.lastMutationDate || '-',
+      'Jumlah Anggota Keluarga': e.familyMembers?.length || 0,
+      'Daftar Anggota Keluarga': familySummary || '-',
+      'Jumlah Pelatihan': mergedTrainingCount,
+      'Daftar Pelatihan': trainingSummary || '-',
+      'Jumlah Sertifikasi': e.certifications?.length || 0,
+      'Daftar Sertifikasi': certSummary || '-',
+      'Jumlah Dokumen Terpindai': e.scannedDocuments?.length || 0,
+      'URL Foto': e.photoUrl || '-',
+      'URL Dossier': e.dossierUrl || '-',
+    };
+  });
+
+  // Sheet 2: Kesesuaian Person Grade vs Position Grade
+  const gradeRows: Record<string, string | number>[] = sortedEmployees.map((e, idx) => {
+    const g = helpers.analyzeGradeAlignment(e.personGrade, e.positionGrade);
+    return {
+      No: String(idx + 1),
+      NIP: e.nip || '-',
+      'Nama Lengkap': e.fullName || '-',
+      'Unit Pelaksana': e.unitPelaksana || '-',
+      Bidang: helpers.resolveBidang(e),
+      'Jabatan Lengkap': e.jabatanLengkap || '-',
+      'Person Grade': g.personGradeRaw,
+      'Position Grade': g.positionGradeRaw,
+      'Kategori Kesesuaian': g.shortLabel,
+      'Selisih Level': g.diff === null ? '-' : String(g.diff),
+      'Analisis Detail': g.detailLabel,
+    };
+  });
+
+  // Sheet 3: Alarm Masa Jabatan > 3 Tahun
+  const alarmRows: Record<string, string | number>[] = sortedEmployees
+    .map((e) => ({
+      emp: e,
+      tenure: helpers.analyzeTenureAlarm(e.tanggalMulaiJabatan),
+      grade: helpers.analyzeGradeAlignment(e.personGrade, e.positionGrade),
+    }))
+    .filter((item) => item.tenure.isOverThreeYears)
+    .sort((a, b) => b.tenure.years * 12 + b.tenure.months - (a.tenure.years * 12 + a.tenure.months))
+    .map((item, idx) => ({
+      No: String(idx + 1),
+      NIP: item.emp.nip || '-',
+      'Nama Lengkap': item.emp.fullName || '-',
+      'Unit Pelaksana': item.emp.unitPelaksana || '-',
+      Bidang: helpers.resolveBidang(item.emp),
+      'Jabatan Lengkap': item.emp.jabatanLengkap || '-',
+      'Tgl Mulai Jabatan': item.emp.tanggalMulaiJabatan || '-',
+      'Masa Jabatan': item.tenure.formattedTenure,
+      'Person Grade': item.emp.personGrade || '-',
+      'Position Grade': item.emp.positionGrade || '-',
+      'Kesesuaian Grade': item.grade.shortLabel,
+      'Status Alarm': 'MELEWATI BATAS 3 TAHUN',
+      'Saran Tindak Lanjut': item.tenure.recommendation,
+    }));
+
+  // Sheet 4: Data Keluarga
+  const familyRows: Record<string, string | number>[] = [];
+  sortedEmployees.forEach((e) => {
+    (e.familyMembers || []).forEach((f) => {
+      familyRows.push({
+        'NIP Pegawai': e.nip || '-',
+        'Nama Pegawai': e.fullName || '-',
+        'Unit Pelaksana': e.unitPelaksana || '-',
+        'Nama Anggota Keluarga': f.nama || '-',
+        'Hubungan Keluarga': f.hubunganKeluarga || '-',
+        'Jenis Kelamin': f.jenisKelamin || '-',
+        'Tanggal Lahir': f.tanggalLahir || '-',
+        'Jaminan Kesehatan': f.jaminanKesehatan || '-',
+        'Nomor KPS': f.noKPS || '-',
+      });
+    });
+  });
+
+  // Sheet 5: Pelatihan & Sertifikasi
+  const trainingCertRows: Record<string, string | number>[] = [];
+  sortedEmployees.forEach((e) => {
+    (e.trainings || []).forEach((t) => {
+      trainingCertRows.push({
+        NIP: e.nip || '-',
+        'Nama Pegawai': e.fullName || '-',
+        'Unit Pelaksana': e.unitPelaksana || '-',
+        Jenis: 'Pelatihan (Profil)',
+        'Nama Kegiatan / Sertifikasi': t.namaPelatihan || '-',
+        'Tanggal Pelaksanaan': t.tanggalPelaksanaan || '-',
+        'Masa Berlaku / Keterangan': '-',
+      });
+    });
+    (e.certifications || []).forEach((c) => {
+      trainingCertRows.push({
+        NIP: e.nip || '-',
+        'Nama Pegawai': e.fullName || '-',
+        'Unit Pelaksana': e.unitPelaksana || '-',
+        Jenis: 'Sertifikasi',
+        'Nama Kegiatan / Sertifikasi': c.namaSertifikasi || '-',
+        'Tanggal Pelaksanaan': c.tanggalPelaksanaan || '-',
+        'Masa Berlaku / Keterangan': c.masaBerlaku || '-',
+      });
+    });
+  });
+  (extra?.trainings || []).forEach((t) => {
+    const emp = empById.get(t.employeeId);
+    trainingCertRows.push({
+      NIP: emp?.nip || '-',
+      'Nama Pegawai': emp?.fullName || '-',
+      'Unit Pelaksana': emp?.unitPelaksana || '-',
+      Jenis: 'Pelatihan (History)',
+      'Nama Kegiatan / Sertifikasi': t.namaPelatihan || '-',
+      'Tanggal Pelaksanaan': t.tanggalMulai || t.tanggalSelesai || '-',
+      'Masa Berlaku / Keterangan': [t.penyelenggara, t.nomorSertifikat].filter(Boolean).join(' · ') || '-',
+    });
+  });
+
+  const wb = XLSX.utils.book_new();
+  appendFormattedSheet(wb, mainRows, 'Data Pegawai Lengkap');
+  appendFormattedSheet(wb, gradeRows, 'Kesesuaian Grade');
+  appendFormattedSheet(wb, alarmRows, 'Alarm Jabatan (>3 Thn)');
+  appendFormattedSheet(
+    wb,
+    familyRows,
+    'Data Keluarga',
+    new Set(['NIP Pegawai', 'Nomor KPS'])
+  );
+  appendFormattedSheet(wb, trainingCertRows, 'Pelatihan & Sertifikasi');
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  XLSX.writeFile(wb, downloadName || `Data_Pegawai_Lengkap_PLN_NP_Kapuas_${dateStamp}.xlsx`);
+}
+

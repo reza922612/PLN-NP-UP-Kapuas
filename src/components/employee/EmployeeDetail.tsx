@@ -27,6 +27,7 @@ import {
   GraduationCap,
   ClipboardCheck,
   FileBadge2,
+  BellRing,
 } from 'lucide-react';
 import { QRCodeSVG, QRCodeCanvas } from 'qrcode.react';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
@@ -43,6 +44,7 @@ import { useMutations } from '../../hooks/useMutations';
 import { useEmployeeHistory } from '../../hooks/useEmployeeHistory';
 import { MUTATION_STATUS_META, inferMutationTypeBadge } from '../../data/mutationConstants';
 import { resolveEmployeeLifecycleStatus } from '../../data/orgUnits';
+import { analyzeEmployeeGradeAlignment, analyzePositionTenureAlarm } from '../../lib/employeeAnalytics';
 import EducationHistorySection from './history/EducationHistorySection';
 import TrainingHistorySection from './history/TrainingHistorySection';
 import EvaluationHistorySection from './history/EvaluationHistorySection';
@@ -90,6 +92,8 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
 
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
   const lifecycleStatus = resolveEmployeeLifecycleStatus(employee);
+  const gradeAlignment = analyzeEmployeeGradeAlignment(employee.personGrade, employee.positionGrade);
+  const tenureAlarm = analyzePositionTenureAlarm(employee.tanggalMulaiJabatan);
   const { mutations: employeeMutations, submitMutation } = useMutations({
     enabled: Boolean(employee.id),
     employeeIdFilter: employee.id,
@@ -250,6 +254,26 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
               {lifecycleStatus === 'Pensiun' && (
                 <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
                   Pensiun / Purna Tugas
+                </span>
+              )}
+              {tenureAlarm.isOverThreeYears && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
+                  <BellRing size={11} />
+                  Alarm Jabatan &gt; 3 Thn · Usul Evaluasi
+                </span>
+              )}
+              {gradeAlignment.category !== 'BELUM_LENGKAP' && (
+                <span
+                  className={cn(
+                    'px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase',
+                    gradeAlignment.category === 'SELEVEL'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                      : gradeAlignment.category === 'BEDA_1_LEVEL'
+                      ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  )}
+                >
+                  Grade {gradeAlignment.shortLabel}
                 </span>
               )}
             </div>
@@ -608,6 +632,10 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
                       <InfoItem label="Perusahaan" value={employee.perusahaan} />
                       <InfoItem label="Person Grade" value={employee.personGrade} />
                       <InfoItem label="Position Grade" value={employee.positionGrade} />
+                      <InfoItem
+                        label="Kesesuaian Grade (Person vs Position)"
+                        value={`${gradeAlignment.shortLabel} — ${gradeAlignment.detailLabel}`}
+                      />
                       <InfoItem label="Status Pegawai" value={employee.status} />
                       <InfoItem
                         label="Status Penempatan"
@@ -626,6 +654,21 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
                     <h4 className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1] uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-2">
                       Administrasi Tanggal Penting
                     </h4>
+                    {tenureAlarm.isOverThreeYears && (
+                      <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/70 flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 shrink-0">
+                          <BellRing size={16} />
+                        </div>
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-extrabold text-rose-800 dark:text-rose-200">
+                            Alarm Masa Jabatan (&gt; 3 Tahun): {tenureAlarm.formattedTenure}
+                          </p>
+                          <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">
+                            {tenureAlarm.recommendation}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                       <InfoItem label="Tanggal Masuk" value={formatDate(employee.tanggalMasuk)} />
                       <InfoItem label="Tanggal CP" value={formatDate(employee.tanggalCalonPegawai)} />
@@ -633,7 +676,11 @@ const EmployeeDetail: React.FC<EmployeeDetailProps> = ({
                       <InfoItem label="Mulai Jabatan" value={formatDate(employee.tanggalMulaiJabatan)} />
                       <InfoItem
                         label="Masa Jabatan"
-                        value={calculatePositionTenure(employee.tanggalMulaiJabatan) || employee.masaJabatan || '-'}
+                        value={
+                          tenureAlarm.alarmStatus === 'ALARM_EVALUASI'
+                            ? `${tenureAlarm.formattedTenure} (Melewati 3 Tahun — Usulkan Evaluasi Jabatan)`
+                            : calculatePositionTenure(employee.tanggalMulaiJabatan) || employee.masaJabatan || '-'
+                        }
                       />
                       <InfoItem label="Tgl Pensiun Normal" value={formatDate(employee.tanggalPensiunNormal)} />
                       <InfoItem label="Tgl Berakhir" value={formatDate(employee.tanggalBerakhirBekerja)} />

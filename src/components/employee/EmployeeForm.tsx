@@ -22,9 +22,11 @@ import {
   AlertCircle,
   RotateCcw,
   X,
+  BellRing,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn, calculatePositionTenure } from '../../lib/utils';
+import { analyzeEmployeeGradeAlignment, analyzePositionTenureAlarm } from '../../lib/employeeAnalytics';
 import { differenceInYears } from 'date-fns';
 import { PageHeader, SectionCard } from '../common/DashboardUI';
 import EmployeeBulkInputCard from './EmployeeBulkInputCard';
@@ -433,6 +435,18 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
   const birthDateValue = useWatch({ control, name: 'tanggalLahir' });
   const appointmentDateValue = useWatch({ control, name: 'tanggalPengangkatan' });
   const positionStartDateValue = useWatch({ control, name: 'tanggalMulaiJabatan' });
+  const personGradeValue = useWatch({ control, name: 'personGrade' });
+  const positionGradeValue = useWatch({ control, name: 'positionGrade' });
+
+  const gradeAlignment = useMemo(
+    () => analyzeEmployeeGradeAlignment(personGradeValue, positionGradeValue),
+    [personGradeValue, positionGradeValue]
+  );
+
+  const tenureAlarm = useMemo(
+    () => analyzePositionTenureAlarm(positionStartDateValue),
+    [positionStartDateValue]
+  );
 
   const age = useMemo(() => {
     if (!birthDateValue) return '-';
@@ -1014,6 +1028,24 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
             <InputField label="Sub Unit" name="subUnit" register={register} error={errors.subUnit} disabled={isProfileEdit} />
             <InputField label="Person Grade" name="personGrade" register={register} error={errors.personGrade} disabled={isProfileEdit} />
             <InputField label="Position Grade" name="positionGrade" register={register} error={errors.positionGrade} disabled={isProfileEdit} />
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider px-0.5">
+                Kesesuaian Grade (Otomatis)
+              </label>
+              <div
+                className={cn(
+                  'px-3.5 py-2.5 border rounded-xl text-xs font-extrabold flex items-center justify-between gap-2',
+                  gradeAlignment.category === 'SELEVEL'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                    : gradeAlignment.category === 'BEDA_1_LEVEL'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-300'
+                    : 'bg-[#F4F8FB] dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                )}
+              >
+                <span className="truncate">{gradeAlignment.shortLabel}</span>
+                <span className="text-[10px] font-semibold opacity-80 truncate">{gradeAlignment.detailLabel}</span>
+              </div>
+            </div>
             <InputField
               label="Status Pegawai"
               name="status"
@@ -1192,8 +1224,19 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
                   {...register('masaJabatan')}
                   value={positionTenure}
                   placeholder="Otomatis dari Tgl Mulai Jabatan"
-                  className="px-3.5 py-2.5 bg-[#EAF6FC] dark:bg-slate-800 border border-[#72C8F1]/30 dark:border-slate-700 rounded-xl text-sm font-extrabold text-[#0072BC] dark:text-[#72C8F1] placeholder:text-slate-400 placeholder:font-medium placeholder:text-xs outline-none tabular-nums cursor-default"
+                  className={cn(
+                    'px-3.5 py-2.5 border rounded-xl text-sm font-extrabold placeholder:text-slate-400 placeholder:font-medium placeholder:text-xs outline-none tabular-nums cursor-default',
+                    tenureAlarm.isOverThreeYears
+                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300'
+                      : 'bg-[#EAF6FC] dark:bg-slate-800 border-[#72C8F1]/30 dark:border-slate-700 text-[#0072BC] dark:text-[#72C8F1]'
+                  )}
                 />
+                {tenureAlarm.isOverThreeYears && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600 dark:text-rose-400 px-0.5">
+                    <BellRing size={11} className="shrink-0" />
+                    Melewati batas 3 tahun — {tenureAlarm.recommendation}
+                  </span>
+                )}
               </div>
               <InputField label="Tgl Pensiun Normal" name="tanggalPensiunNormal" register={register} type="date" error={errors.tanggalPensiunNormal} disabled={isProfileEdit} />
               <InputField label="Tgl Akhir Kerja (Opsional)" name="tanggalBerakhirBekerja" register={register} type="date" disabled={isProfileEdit} />

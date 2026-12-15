@@ -1072,7 +1072,9 @@ export const renderOrgChartPages = async (
   };
 
   const isUpKapuasColumnLayout =
-    opts.viewMode === 'tree' && opts.selectedUnit === 'UP Kapuas';
+    opts.viewMode === 'tree' &&
+    opts.selectedUnit !== 'ALL' &&
+    opts.selectedUnit !== 'OVERVIEW';
 
   const allEmployees: Employee[] =
     opts.viewMode === 'tree'
@@ -1111,7 +1113,7 @@ export const renderOrgChartPages = async (
     if (!isMultiPage) {
       const balancedRows = chunkColumnsIntoBalancedRows(model.bidangColumns, 6);
       pageSlices.push({
-        label: 'Bagan Lengkap UP Kapuas',
+        label: `Bagan Lengkap ${opts.selectedUnit}`,
         managerNode: model.managerNode,
         extraRootLeaders: model.extraRootLeaders,
         columnRows: balancedRows.map((rowCols) => ({
@@ -1133,7 +1135,7 @@ export const renderOrgChartPages = async (
 
       if (model.bidangColumns.length === 0 && (model.managerNode || model.extraRootLeaders.length > 0)) {
         pageSlices.push({
-          label: 'Pimpinan Unit UP Kapuas',
+          label: `Pimpinan Unit ${opts.selectedUnit}`,
           managerNode: model.managerNode,
           extraRootLeaders: model.extraRootLeaders,
           columnRows: [],
@@ -1326,7 +1328,11 @@ export const renderOrgChartPages = async (
             isVacant: slice.managerNode.isVacantNode,
             subordinateCount: slice.managerNode.children.length,
             isCollapsed: opts.collapsedNodes.has(slice.managerNode.key),
-            bidangOverride: slice.managerNode.nodeItem?.bidang || 'Manajemen UP Kapuas',
+            bidangOverride:
+              slice.managerNode.nodeItem?.bidang ||
+              (opts.selectedUnit === 'UP Kapuas'
+                ? 'Manajemen UP Kapuas'
+                : `Manajemen ${opts.selectedUnit}`),
           },
           photoMap
         );

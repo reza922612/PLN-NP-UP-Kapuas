@@ -1759,73 +1759,7 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
     );
   };
 
-  const renderTreeBranch = (node: OrgTreeNode, depth: number = 0): React.ReactNode => {
-    const rank = node.nodeItem?.tierRank ?? getRoleTierRank(node.employee.jabatanLengkap);
-    const tier: 'top' | 'mid' | 'lead' | 'staff' =
-      depth === 0 && (rank === 0 || node.children.length > 0)
-        ? 'top'
-        : rank === 1
-        ? 'mid'
-        : rank === 2
-        ? 'lead'
-        : 'staff';
-
-    const hasChildren = node.children.length > 0;
-    const isExpanded = !collapsedNodes.has(node.key);
-
-    return (
-      <div key={node.key} className="flex flex-col items-center shrink-0">
-        <NodeCard
-          employee={node.employee}
-          nodeItem={node.nodeItem}
-          tier={tier}
-          isVirtual={node.isVirtual}
-          externalSupervisorLabel={node.externalSupervisorLabel}
-          subordinateCount={node.children.length}
-          isExpanded={isExpanded}
-          onToggleExpand={hasChildren ? () => toggleNodeCollapse(node.key) : undefined}
-          highlightMatch={node.matchesFilter}
-          align="center"
-        />
-
-        {hasChildren && isExpanded && (
-          <div className="flex flex-col items-center">
-            {/* Vertical stem down from parent */}
-            <div className="w-px h-7 bg-[#72C8F1]/80 dark:bg-[#0072BC]/70" />
-
-            {/* Horizontal sibling row */}
-            <div className="flex items-start justify-center">
-              {node.children.map((child, idx) => {
-                const isOnly = node.children.length === 1;
-                const isFirst = idx === 0;
-                const isLast = idx === node.children.length - 1;
-
-                return (
-                  <div key={child.key} className="relative flex flex-col items-center px-3 pt-6">
-                    {/* Horizontal crossbar connecting siblings */}
-                    {!isOnly && (
-                      <div
-                        className="absolute top-0 h-px bg-[#72C8F1]/80 dark:bg-[#0072BC]/70"
-                        style={{
-                          left: isFirst ? '50%' : 0,
-                          right: isLast ? '50%' : 0,
-                        }}
-                      />
-                    )}
-                    {/* Vertical drop into child card */}
-                    <div className="absolute top-0 left-1/2 -translate-x-1/2 w-px h-6 bg-[#72C8F1]/80 dark:bg-[#0072BC]/70" />
-                    {renderTreeBranch(child, depth + 1)}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  // Dedicated 3-Level Column Hierarchy Renderer specifically for UP Kapuas
+  // Dedicated 3-Level Downward Column Hierarchy Renderer for UP Kapuas & Unit Layanan
   const renderUpKapuasHierarchy = (): React.ReactNode => {
     const model = buildUpKapuasHierarchyModel(treeModel.structuredRoots, collapsedNodes);
     const columnRows = chunkColumnsIntoBalancedRows(model.bidangColumns, 6);
@@ -2133,9 +2067,7 @@ const OrgStructure: React.FC<OrgStructureProps> = ({ onSelectEmployee }) => {
               transformOrigin: 'top center',
             }}
           >
-            {selectedTab === 'UP Kapuas'
-              ? renderUpKapuasHierarchy()
-              : treeModel.structuredRoots.map((root) => renderTreeBranch(root, 0))}
+            {renderUpKapuasHierarchy()}
           </div>
         </div>
       ) : (
