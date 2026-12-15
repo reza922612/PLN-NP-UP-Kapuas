@@ -17,6 +17,7 @@ import {
   Car,
   FileCheck2,
   Package,
+  RefreshCw,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { signOut } from 'firebase/auth';
@@ -32,30 +33,59 @@ import LetterNumberManagement from '../letter/LetterNumberManagement';
 import AtkManagement from '../atk/AtkManagement';
 
 const EmployeeDashboard: React.FC = () => {
-  const { profile } = useAuth();
+  const { profile, refreshProfile } = useAuth();
   const [employeeData, setEmployeeData] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'edit' | 'biometric' | 'sppd' | 'letter-numbers' | 'vehicles' | 'atk' | 'knowledge'>('overview');
   const [knowledgeSection, setKnowledgeSection] = useState<KnowledgeSectionType>('knowledge-sharing');
 
-  useEffect(() => {
-    const fetchEmployee = async () => {
-      if (profile?.employeeId) {
-        try {
-          const docRef = doc(db, 'employees', profile.employeeId);
-          const docSnap = await getDoc(docRef);
-          if (docSnap.exists()) {
-            setEmployeeData({ id: docSnap.id, ...docSnap.data() } as Employee);
-          }
-        } catch (error) {
-          console.error("Error fetching employee data:", error);
-        }
-      }
+  const loadEmployeeDoc = async (empId?: string) => {
+    if (!empId) {
+      setEmployeeData(null);
       setLoading(false);
-    };
+      return;
+    }
+    setLoading(true);
+    try {
+      const docRef = doc(db, 'employees', empId);
+      const docSnap = await getDoc(docRef);
+      if (docSnap.exists()) {
+        setEmployeeData({ id: docSnap.id, ...docSnap.data() } as Employee);
+      } else {
+        setEmployeeData(null);
+      }
+    } catch (error) {
+      console.error('Error fetching employee data:', error);
+      setEmployeeData(null);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    fetchEmployee();
+  useEffect(() => {
+    void loadEmployeeDoc(profile?.employeeId);
   }, [profile?.employeeId]);
+
+  const handleRetrySync = async () => {
+    setSyncing(true);
+    setSyncNotice(null);
+    try {
+      const refreshed = await refreshProfile();
+      if (refreshed?.employeeId) {
+        await loadEmployeeDoc(refreshed.employeeId);
+      } else {
+        setSyncNotice(
+          `Data pegawai untuk email ${profile?.email || '-'} belum ditemukan atau belum ditautkan oleh Admin SIMAP.`
+        );
+      }
+    } catch {
+      setSyncNotice('Gagal melakukan sinkronisasi ulang. Silakan coba beberapa saat lagi.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleLogout = () => {
     signOut(auth);
@@ -82,15 +112,32 @@ const EmployeeDashboard: React.FC = () => {
           <div className="space-y-2">
             <h2 className="text-xl font-black text-slate-800 dark:text-slate-100 uppercase tracking-tight">Akun Belum Terlink</h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
-              Akun Anda belum tersambung dengan data pegawai SIMAP. Silakan hubungi Administrator untuk sinkronisasi email ({profile?.email}).
+              Akun Anda belum tersambung dengan data pegawai SIMAP. Silakan hubungi Administrator untuk menautkan akun atau sinkronisasi email ({profile?.email}).
             </p>
           </div>
-          <button 
-            onClick={handleLogout}
-            className="w-full py-4 bg-slate-900 dark:bg-pln-blue text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-800 transition-all flex items-center justify-center gap-2"
-          >
-            <LogOut size={16} /> Keluar Sistem
-          </button>
+          {syncNotice && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-xs font-semibold text-amber-700 dark:text-amber-300 leading-relaxed">
+              {syncNotice}
+            </div>
+          )}
+          <div className="space-y-3">
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleRetrySync}
+              className="w-full py-3.5 bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] border border-[#72C8F1]/40 rounded-2xl font-black text-xs uppercase tracking-widest hover:brightness-95 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
+              {syncing ? 'Menyinkronkan...' : 'Coba Sinkronkan Akun'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full py-4 bg-slate-900 dark:bg-pln-blue text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-800 transition-all flex items-center justify-center gap-2"
+            >
+              <LogOut size={16} /> Keluar Sistem
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -98,8 +145,36 @@ const EmployeeDashboard: React.FC = () => {
 
   if (!employeeData) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-        <p className="text-slate-500 dark:text-slate-400">Gagal memuat data pegawai.</p>
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-6">
+        <div className="max-w-md w-full bg-white dark:bg-slate-900 p-8 rounded-3xl shadow-xl border border-slate-100 dark:border-slate-800 text-center space-y-6">
+          <div className="w-16 h-16 bg-amber-50 dark:bg-amber-950/50 text-amber-500 rounded-full flex items-center justify-center mx-auto">
+            <AlertCircle size={32} />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-lg font-black text-slate-800 dark:text-slate-100">Gagal Memuat Data Pegawai</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 font-medium leading-relaxed">
+              Tautan data pegawai tidak dapat diakses atau telah berubah. Tekan tombol di bawah untuk menyinkronkan ulang akun ({profile?.email}).
+            </p>
+          </div>
+          <div className="space-y-3">
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={handleRetrySync}
+              className="w-full py-3.5 bg-[#0072BC] text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-[#173B65] transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+            >
+              <RefreshCw size={15} className={syncing ? 'animate-spin' : ''} />
+              {syncing ? 'Menyinkronkan...' : 'Sinkronkan Ulang'}
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full py-3.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-2xl font-bold text-xs uppercase tracking-widest hover:bg-slate-200 dark:hover:bg-slate-700 transition-all flex items-center justify-center gap-2"
+            >
+              <LogOut size={15} /> Keluar Sistem
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

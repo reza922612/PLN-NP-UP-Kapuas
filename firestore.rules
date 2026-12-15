@@ -113,14 +113,28 @@ service cloud.firestore {
       // Users can see their own role to bootstrap UI
       allow list: if isAdmin();
       
-      // Only super_admin can create/update roles
-      // BOOTSTRAP: Allow super_admin email and designated admin accounts to register their role
+      // Only super_admin can create/update roles; admins can link employeeId; verified employee emails can self-link
+      // BOOTSTRAP: Allow super_admin email, designated admin accounts, or verified matching employee email to register their role
       allow create: if isValidId(userId) && isSignedIn() && isValidUser(incoming()) && incoming().uid == userId && (
         (
           request.auth.uid == userId && (
             incoming().role == 'viewer' || 
             (request.auth.token.email == 'rzardiansyah92@gmail.com' && incoming().role == 'super_admin') ||
-            (isDesignatedAdminAccount() && incoming().role == 'admin')
+            (isDesignatedAdminAccount() && incoming().role == 'admin') ||
+            (
+              incoming().role == 'employee' &&
+              request.auth.token.email != null &&
+              'employeeId' in incoming() &&
+              incoming().employeeId is string &&
+              incoming().employeeId.size() > 0 &&
+              incoming().employeeId.size() <= 128 &&
+              isValidId(incoming().employeeId) &&
+              (!('atkRole' in incoming()) || incoming().atkRole == 'pegawai') &&
+              exists(/databases/$(database)/documents/employees/$(incoming().employeeId)) &&
+              'emailKorporat' in get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data &&
+              get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat is string &&
+              get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat.lower() == request.auth.token.email.lower()
+            )
           )
         ) ||
         hasRole('super_admin')
@@ -135,11 +149,50 @@ service cloud.firestore {
         ) ||
         (
           request.auth.uid == userId &&
+          request.auth.token.email != null &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          'employeeId' in incoming() &&
+          incoming().employeeId is string &&
+          incoming().employeeId.size() > 0 &&
+          incoming().employeeId.size() <= 128 &&
+          isValidId(incoming().employeeId) &&
+          exists(/databases/$(database)/documents/employees/$(incoming().employeeId)) &&
+          'emailKorporat' in get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data &&
+          get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat is string &&
+          get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat.lower() == request.auth.token.email.lower() &&
+          (
+            (
+              incoming().role == existing().role &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['employeeId', 'updatedAt'])
+            ) ||
+            (
+              existing().role == 'viewer' &&
+              incoming().role == 'employee' &&
+              (!('atkRole' in incoming()) || incoming().atkRole == 'pegawai') &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['employeeId', 'role', 'atkRole', 'updatedAt'])
+            )
+          )
+        ) ||
+        (
+          request.auth.uid == userId &&
           isDesignatedAdminAccount() &&
           incoming().role == 'admin' &&
           incoming().uid == existing().uid &&
           incoming().email == existing().email &&
           incoming().diff(existing()).affectedKeys().hasOnly(['role', 'atkRole', 'unitId', 'displayName', 'updatedAt'])
+        ) ||
+        (
+          isAdmin() &&
+          incoming().role == existing().role &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          (
+            !('employeeId' in incoming()) ||
+            incoming().employeeId == null ||
+            (isValidId(incoming().employeeId) && exists(/databases/$(database)/documents/employees/$(incoming().employeeId)))
+          ) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['employeeId', 'unitId', 'updatedAt'])
         ) ||
         hasRole('super_admin')
       );
@@ -212,22 +265,46 @@ service cloud.firestore {
 
     match /employees/{employeeId} {
       allow get: if isValidId(employeeId) && (isViewer() || (isRegisteredUser() && 'employeeId' in getUserData() && getUserData().employeeId == employeeId));
-      allow list: if isViewer();
+      allow list: if isViewer() || (
+                    isSignedIn() &&
+                    request.auth.token.email != null &&
+                    'emailKorporat' in resource.data &&
+                    resource.data.emailKorporat is string &&
+                    resource.data.emailKorporat == request.auth.token.email
+                  );
       allow create: if isAdmin() && isValidEmployee(incoming()) && 
                     incoming().createdAt == request.time;
-      allow update: if isAdmin() && isValidEmployee(incoming()) && (
-        incoming().nip == existing().nip && // NIP Immutable
-        incoming().updatedAt == request.time
+      allow update: if isValidId(employeeId) && isValidEmployee(incoming()) && incoming().updatedAt == request.time && (
+        (
+          isAdmin() &&
+          incoming().nip == existing().nip
+        ) ||
+        (
+          isRegisteredUser() &&
+          'employeeId' in getUserData() &&
+          getUserData().employeeId == employeeId &&
+          incoming().nip == existing().nip &&
+          incoming().fullName == existing().fullName &&
+          incoming().unitPelaksana == existing().unitPelaksana &&
+          incoming().status == existing().status &&
+          incoming().perusahaan == existing().perusahaan &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'noTelepon', 'alamatLengkap', 'agama', 'pendidikanTerakhir',
+            'noNPWP', 'noKTP', 'noBPJSKesehatan', 'noBPJSKetenagakerjaan',
+            'noKPS', 'masaJabatan', 'photoUrl', 'dossierUrl',
+            'familyMembers', 'trainings', 'certifications', 'updatedAt'
+          ])
+        )
       );
       allow delete: if hasRole('super_admin');
 
       // Sub-collections: Trainings & Certifications
       match /trainings/{trainingId} {
-        allow read: if isViewer();
+        allow read: if isViewer() || (isRegisteredUser() && 'employeeId' in getUserData() && getUserData().employeeId == employeeId);
         allow write: if isAdmin();
       }
       match /certifications/{certId} {
-        allow read: if isViewer();
+        allow read: if isViewer() || (isRegisteredUser() && 'employeeId' in getUserData() && getUserData().employeeId == employeeId);
         allow write: if isAdmin();
       }
     }

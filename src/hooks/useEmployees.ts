@@ -307,7 +307,9 @@ export const useEmployees = (shouldFetch: boolean = true) => {
       assignIfPresent('subUnit', 'subUnit', 256);
       assignIfPresent('personGrade', 'personGrade', 64);
       assignIfPresent('positionGrade', 'positionGrade', 64);
-      assignIfPresent('emailKorporat', 'emailKorporat', 256);
+      if (row.emailKorporat && String(row.emailKorporat).trim() && String(row.emailKorporat).trim() !== '-') {
+        patch.emailKorporat = String(row.emailKorporat).trim().toLowerCase().slice(0, 256);
+      }
       assignIfPresent('noTelepon', 'noTelepon', 64);
       assignIfPresent('alamatLengkap', 'alamatLengkap', 512);
       assignIfPresent('agama', 'agama', 50);
@@ -464,7 +466,7 @@ export const useEmployees = (shouldFetch: boolean = true) => {
           positionGrade: (row.positionGrade || '').trim().slice(0, 64),
           tanggalMasuk: (row.tanggalMasuk || '').trim().slice(0, 32),
           tanggalCalonPegawai: (row.tanggalCalonPegawai || '').trim().slice(0, 32),
-          emailKorporat: (row.emailKorporat || '').trim().slice(0, 256),
+          emailKorporat: (row.emailKorporat || '').trim().toLowerCase().slice(0, 256),
           alamatLengkap: (row.alamatLengkap || '').trim().slice(0, 512),
           tanggalLahir: (row.tanggalLahir || '').trim().slice(0, 32),
           tanggalMulaiJabatan: tglMulaiJabatan.slice(0, 32),

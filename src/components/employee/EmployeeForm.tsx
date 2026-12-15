@@ -791,34 +791,63 @@ const EmployeeForm: React.FC<EmployeeFormProps> = ({
         resolvedTanggalBerakhir = '';
       }
 
-      const payload = {
-        ...data,
-        placementStatus: resolvedPlacementStatus,
-        tanggalBerakhirBekerja: resolvedTanggalBerakhir,
-        noKPS: data.noKPS?.trim() || '',
-        atasanId: resolvedAtasanId,
-        atasanNama: resolvedAtasanNama,
-        atasanJabatan: resolvedAtasanJabatan,
-        masaJabatan: calculatePositionTenure(data.tanggalMulaiJabatan) || data.masaJabatan || '',
-        photoUrl: resolvedPhotoUrl || null,
-        dossierUrl: resolvedDossierUrl || null,
-        familyMembers: (data.familyMembers || []).map((m) => ({
-          nama: m.nama.trim(),
-          hubunganKeluarga: m.hubunganKeluarga,
-          tanggalLahir: m.tanggalLahir,
-          jenisKelamin: m.jenisKelamin,
-          jaminanKesehatan: m.jaminanKesehatan,
-          noKPS: m.noKPS?.trim() || '',
-        })),
-        trainings: resolvedTrainings.map((t) => ({
-          ...t,
-          certificateUrl: t.certificateUrl || null,
-        })),
-        certifications: resolvedCerts.map((c) => ({
-          ...c,
-          certificateUrl: c.certificateUrl || null,
-        })),
-      };
+      const normalizedCorporateEmail = (data.emailKorporat || '').trim().toLowerCase();
+      const computedPositionTenure =
+        calculatePositionTenure(data.tanggalMulaiJabatan) || data.masaJabatan || '';
+
+      const familyMembersPayload = (data.familyMembers || []).map((m) => ({
+        nama: m.nama.trim(),
+        hubunganKeluarga: m.hubunganKeluarga,
+        tanggalLahir: m.tanggalLahir,
+        jenisKelamin: m.jenisKelamin,
+        jaminanKesehatan: m.jaminanKesehatan,
+        noKPS: m.noKPS?.trim() || '',
+      }));
+
+      const trainingsPayload = resolvedTrainings.map((t) => ({
+        ...t,
+        certificateUrl: t.certificateUrl || null,
+      }));
+
+      const certificationsPayload = resolvedCerts.map((c) => ({
+        ...c,
+        certificateUrl: c.certificateUrl || null,
+      }));
+
+      const payload = isProfileEdit
+        ? {
+            noTelepon: data.noTelepon.trim(),
+            alamatLengkap: data.alamatLengkap.trim(),
+            agama: data.agama.trim(),
+            pendidikanTerakhir: data.pendidikanTerakhir.trim(),
+            noNPWP: data.noNPWP.trim(),
+            noKTP: data.noKTP.trim(),
+            noBPJSKesehatan: data.noBPJSKesehatan.trim(),
+            noBPJSKetenagakerjaan: data.noBPJSKetenagakerjaan.trim(),
+            noKPS: data.noKPS?.trim() || '',
+            masaJabatan: computedPositionTenure,
+            photoUrl: resolvedPhotoUrl || null,
+            dossierUrl: resolvedDossierUrl || null,
+            familyMembers: familyMembersPayload,
+            trainings: trainingsPayload,
+            certifications: certificationsPayload,
+          }
+        : {
+            ...data,
+            emailKorporat: normalizedCorporateEmail,
+            placementStatus: resolvedPlacementStatus,
+            tanggalBerakhirBekerja: resolvedTanggalBerakhir,
+            noKPS: data.noKPS?.trim() || '',
+            atasanId: resolvedAtasanId,
+            atasanNama: resolvedAtasanNama,
+            atasanJabatan: resolvedAtasanJabatan,
+            masaJabatan: computedPositionTenure,
+            photoUrl: resolvedPhotoUrl || null,
+            dossierUrl: resolvedDossierUrl || null,
+            familyMembers: familyMembersPayload,
+            trainings: trainingsPayload,
+            certifications: certificationsPayload,
+          };
 
       if (initialData?.id) {
         await updateEmployee(initialData.id, payload as any);

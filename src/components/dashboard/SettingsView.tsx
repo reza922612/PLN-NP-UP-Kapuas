@@ -25,6 +25,9 @@ import {
   RotateCcw,
   Video,
   Image as ImageIcon,
+  Link2,
+  Unlink,
+  Search,
 } from 'lucide-react';
 import { deleteApp, getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut, updateProfile } from 'firebase/auth';
@@ -35,6 +38,7 @@ import { logActivity } from '../../lib/activityLogger';
 import { formatFileSize, MAX_UPLOAD_SIZE_BYTES, MAX_UPLOAD_SIZE_MB, uploadFileSmart } from '../../lib/fileStorage';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useEmployees } from '../../hooks/useEmployees';
 import { useCompanyProfileVideo } from '../../hooks/useCompanyProfileVideo';
 import {
   DEFAULT_COMPANY_PROFILE_VIDEO,
@@ -42,7 +46,7 @@ import {
   parseVideoSource,
 } from '../../data/companyProfileVideo';
 import { cn } from '../../lib/utils';
-import { AtkRole, ThemeMode, UserProfile, UserRole } from '../../types';
+import { AtkRole, Employee, ThemeMode, UserProfile, UserRole } from '../../types';
 import { ATK_UNIT_OPTIONS } from '../../data/atkConstants';
 import { PageHeader, SectionCard } from '../common/DashboardUI';
 import BiometricSettingsCard from '../common/BiometricSettingsCard';
@@ -88,10 +92,15 @@ const SettingsView: React.FC = () => {
 
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
   const isSuperAdmin = profile?.role === 'super_admin';
+  const { employees, updateEmployee } = useEmployees(isAdmin);
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [bulkSyncing, setBulkSyncing] = useState(false);
+  const [linkingTargetUser, setLinkingTargetUser] = useState<UserProfile | null>(null);
+  const [linkSearch, setLinkSearch] = useState('');
+  const [syncEmailOnLink, setSyncEmailOnLink] = useState(true);
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
   const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserName, setNewUserName] = useState('');
@@ -100,6 +109,7 @@ const SettingsView: React.FC = () => {
   const [newUserRole, setNewUserRole] = useState<UserRole>('admin');
   const [newUserAtkRole, setNewUserAtkRole] = useState<AtkRole>('admin_up');
   const [newUserUnit, setNewUserUnit] = useState<string>('UP Kapuas');
+  const [newUserEmployeeId, setNewUserEmployeeId] = useState<string>('');
   const [creatingUser, setCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
   const [waGatewayStatus, setWaGatewayStatus] = useState<WhatsAppGatewayStatus>({
@@ -321,6 +331,8 @@ const SettingsView: React.FC = () => {
           ? 'manager'
           : 'pegawai';
 
+      const resolvedEmployeeId = newUserEmployeeId.trim() || null;
+
       await setDoc(doc(db, 'users', newUid), {
         uid: newUid,
         email: emailTrimmed,
@@ -328,9 +340,25 @@ const SettingsView: React.FC = () => {
         role: newUserRole,
         atkRole: resolvedAtkRole,
         unitId: newUserUnit || 'UP Kapuas',
+        ...(resolvedEmployeeId ? { employeeId: resolvedEmployeeId } : {}),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+
+      if (resolvedEmployeeId) {
+        const linkedEmp = employees.find((emp) => emp.id === resolvedEmployeeId);
+        if (
+          linkedEmp &&
+          (!linkedEmp.emailKorporat ||
+            linkedEmp.emailKorporat.trim().toLowerCase() !== emailTrimmed)
+        ) {
+          try {
+            await updateEmployee(resolvedEmployeeId, { emailKorporat: emailTrimmed });
+          } catch (syncErr) {
+            console.warn('Email korporat sync skipped during user creation:', syncErr);
+          }
+        }
+      }
 
       await logActivity({
         action: 'CREATE',
@@ -350,6 +378,7 @@ const SettingsView: React.FC = () => {
             role: newUserRole,
             atkRole: resolvedAtkRole,
             unitId: newUserUnit || 'UP Kapuas',
+            ...(resolvedEmployeeId ? { employeeId: resolvedEmployeeId } : {}),
             createdAt: new Date(),
           },
         ];
@@ -363,6 +392,7 @@ const SettingsView: React.FC = () => {
       setNewUserRole('admin');
       setNewUserAtkRole('admin_up');
       setNewUserUnit('UP Kapuas');
+      setNewUserEmployeeId('');
       setSavedNotice(`Akun ${emailTrimmed} berhasil dibuat dengan peran ${ROLE_LABELS[newUserRole].name}.`);
       setTimeout(() => setSavedNotice(null), 5000);
     } catch (err: any) {
@@ -388,6 +418,158 @@ const SettingsView: React.FC = () => {
         // ignore deleteApp error
       }
       setCreatingUser(false);
+    }
+  };
+
+  const findSuggestedEmployeeForUser = (targetUser: UserProfile): Employee | null => {
+    const emailLower = (targetUser.email || '').trim().toLowerCase();
+    if (!emailLower || employees.length === 0) return null;
+
+    // 1. Exact email match
+    const exactEmailMatch = employees.find(
+      (e) => (e.emailKorporat || '').trim().toLowerCase() === emailLower
+    );
+    if (exactEmailMatch) return exactEmailMatch;
+
+    // 2. Local-part match against employee emailKorporat (handles different domain e.g. @plnnpupks vs @plnnusantarapower)
+    const localPart = emailLower.split('@')[0] || '';
+    if (localPart.length >= 3) {
+      const localEmailMatches = employees.filter((e) => {
+        const empEmail = (e.emailKorporat || '').trim().toLowerCase();
+        return empEmail && empEmail.split('@')[0] === localPart;
+      });
+      if (localEmailMatches.length === 1) return localEmailMatches[0];
+
+      // 3. Unique name match (e.g. "riansyah@..." matching "Riansyah" or normalized displayName)
+      const normLocal = localPart.replace(/[^a-z0-9]/g, '');
+      const displayNorm = (targetUser.displayName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      const nameMatches = employees.filter((e) => {
+        const empNorm = (e.fullName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!empNorm) return false;
+        return empNorm === normLocal || (displayNorm.length >= 4 && empNorm === displayNorm);
+      });
+      if (nameMatches.length === 1) return nameMatches[0];
+    }
+
+    return null;
+  };
+
+  const handleLinkUserEmployee = async (
+    targetUser: UserProfile,
+    emp: Employee | null,
+    alsoSyncEmail = true
+  ) => {
+    if (!isAdmin) return;
+    setUpdatingUid(targetUser.uid);
+    setErrorMsg(null);
+    try {
+      const nextEmployeeId = emp?.id ? emp.id : null;
+      const nextUnitId = emp?.unitPelaksana || targetUser.unitId || 'UP Kapuas';
+      await updateDoc(doc(db, 'users', targetUser.uid), {
+        employeeId: nextEmployeeId,
+        unitId: nextUnitId,
+        updatedAt: serverTimestamp(),
+      });
+
+      if (
+        emp?.id &&
+        alsoSyncEmail &&
+        targetUser.email &&
+        (emp.emailKorporat || '').trim().toLowerCase() !== targetUser.email.trim().toLowerCase()
+      ) {
+        await updateEmployee(emp.id, {
+          emailKorporat: targetUser.email.trim().toLowerCase(),
+        });
+      }
+
+      await logActivity({
+        action: 'UPDATE',
+        entityType: 'system',
+        entityId: targetUser.uid,
+        entityName: targetUser.email,
+        description: emp
+          ? `Menautkan akun ${targetUser.email} dengan data pegawai ${emp.fullName} (NIP ${emp.nip})`
+          : `Memutus tautan data pegawai dari akun ${targetUser.email}`,
+      });
+
+      setUsersList((prev) =>
+        prev.map((u) =>
+          u.uid === targetUser.uid
+            ? { ...u, employeeId: nextEmployeeId || undefined, unitId: nextUnitId }
+            : u
+        )
+      );
+      setLinkingTargetUser(null);
+      setLinkSearch('');
+      setSavedNotice(
+        emp
+          ? `Akun ${targetUser.email} berhasil disinkronkan dengan pegawai ${emp.fullName} (NIP ${emp.nip}).`
+          : `Tautan pegawai pada akun ${targetUser.email} telah dilepas.`
+      );
+      setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+      setErrorMsg('Gagal menautkan akun pengguna dengan data pegawai.');
+    } finally {
+      setUpdatingUid(null);
+    }
+  };
+
+  const handleAutoSyncAllEmployees = async () => {
+    if (!isAdmin || employees.length === 0) return;
+    setBulkSyncing(true);
+    setErrorMsg(null);
+    let syncedCount = 0;
+
+    try {
+      for (const u of usersList) {
+        const currentLinked = u.employeeId
+          ? employees.find((e) => e.id === u.employeeId)
+          : undefined;
+        if (currentLinked) continue;
+
+        const candidate = findSuggestedEmployeeForUser(u);
+        if (!candidate?.id) continue;
+
+        const nextUnitId = candidate.unitPelaksana || u.unitId || 'UP Kapuas';
+        await updateDoc(doc(db, 'users', u.uid), {
+          employeeId: candidate.id,
+          unitId: nextUnitId,
+          updatedAt: serverTimestamp(),
+        });
+
+        if (
+          u.email &&
+          (candidate.emailKorporat || '').trim().toLowerCase() !== u.email.trim().toLowerCase()
+        ) {
+          await updateEmployee(candidate.id, {
+            emailKorporat: u.email.trim().toLowerCase(),
+          });
+        }
+
+        setUsersList((prev) =>
+          prev.map((item) =>
+            item.uid === u.uid
+              ? { ...item, employeeId: candidate.id, unitId: nextUnitId }
+              : item
+          )
+        );
+        syncedCount += 1;
+      }
+
+      if (syncedCount > 0) {
+        setSavedNotice(`Berhasil menyinkronkan ${syncedCount} akun ke Data Pegawai SIMAP.`);
+      } else {
+        setSavedNotice(
+          'Tidak ada akun baru yang cocok otomatis. Gunakan tombol "Pilih Pegawai" pada baris akun untuk menautkan manual.'
+        );
+      }
+      setTimeout(() => setSavedNotice(null), 5000);
+    } catch (err) {
+      console.error('Bulk employee sync failed:', err);
+      setErrorMsg('Sebagian sinkronisasi akun gagal. Silakan tautkan langsung per akun.');
+    } finally {
+      setBulkSyncing(false);
     }
   };
 
@@ -1077,19 +1259,33 @@ const SettingsView: React.FC = () => {
           }
           icon={Users}
           action={
-            isSuperAdmin ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateUserError(null);
-                  setIsCreateUserOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#005E9D] text-white text-xs font-bold shadow-xs transition-colors"
-              >
-                <UserPlus size={14} />
-                Tambah Akun Admin / User
-              </button>
-            ) : undefined
+            <div className="flex flex-wrap items-center gap-2">
+              {employees.length > 0 && (
+                <button
+                  type="button"
+                  disabled={bulkSyncing || loadingUsers}
+                  onClick={handleAutoSyncAllEmployees}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw size={13} className={bulkSyncing ? 'animate-spin' : ''} />
+                  {bulkSyncing ? 'Menyinkronkan...' : 'Sinkronkan Otomatis'}
+                </button>
+              )}
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateUserError(null);
+                    setNewUserEmployeeId('');
+                    setIsCreateUserOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#005E9D] text-white text-xs font-bold shadow-xs transition-colors"
+                >
+                  <UserPlus size={14} />
+                  Tambah Akun Admin / User
+                </button>
+              )}
+            </div>
           }
         >
           {loadingUsers ? (
@@ -1107,6 +1303,7 @@ const SettingsView: React.FC = () => {
                 <thead className="bg-[#F4F8FB] dark:bg-[#0B172A] border-b border-slate-100 dark:border-slate-800">
                   <tr className="text-[11px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">
                     <th className="px-6 py-3.5">Pengguna</th>
+                    <th className="px-6 py-3.5">Data Pegawai Terhubung</th>
                     <th className="px-6 py-3.5">Unit &amp; Scope ATK</th>
                     <th className="px-6 py-3.5">Tema</th>
                     <th className="px-6 py-3.5 text-right">Peran Akses</th>
@@ -1116,6 +1313,14 @@ const SettingsView: React.FC = () => {
                   {usersList.map((u) => {
                     const isSelf = u.uid === user?.uid;
                     const roleInfo = ROLE_LABELS[u.role] || ROLE_LABELS.viewer;
+                    const linkedEmp = u.employeeId
+                      ? employees.find((e) => e.id === u.employeeId)
+                      : undefined;
+                    const suggestedEmp = !linkedEmp ? findSuggestedEmployeeForUser(u) : null;
+                    const emailMismatch =
+                      Boolean(linkedEmp) &&
+                      (linkedEmp?.emailKorporat || '').trim().toLowerCase() !==
+                        (u.email || '').trim().toLowerCase();
                     return (
                       <tr key={u.uid} className="hover:bg-[#EAF6FC]/40 dark:hover:bg-[#0072BC]/10">
                         <td className="px-6 py-3.5">
@@ -1128,6 +1333,98 @@ const SettingsView: React.FC = () => {
                             )}
                           </p>
                           <p className="text-[11px] text-slate-400">{u.email}</p>
+                        </td>
+                        <td className="px-6 py-3.5">
+                          {linkedEmp ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-extrabold uppercase">
+                                  Tersinkron
+                                </span>
+                                <span className="font-bold text-[#173B65] dark:text-slate-100">
+                                  {linkedEmp.fullName}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400 font-mono">
+                                NIP {linkedEmp.nip} · {linkedEmp.unitPelaksana}
+                              </p>
+                              {emailMismatch && (
+                                <button
+                                  type="button"
+                                  disabled={updatingUid === u.uid}
+                                  onClick={() => handleLinkUserEmployee(u, linkedEmp, true)}
+                                  className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline block"
+                                >
+                                  Samakan Email Korporat Pegawai → {u.email}
+                                </button>
+                              )}
+                              <div className="flex items-center gap-2 pt-0.5">
+                                <button
+                                  type="button"
+                                  disabled={updatingUid === u.uid}
+                                  onClick={() => {
+                                    setLinkingTargetUser(u);
+                                    setLinkSearch(u.displayName || u.email.split('@')[0] || '');
+                                    setSyncEmailOnLink(true);
+                                  }}
+                                  className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                                >
+                                  Ganti
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={updatingUid === u.uid}
+                                  onClick={() => handleLinkUserEmployee(u, null, false)}
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-500 hover:underline"
+                                >
+                                  <Unlink size={10} /> Lepas
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              {u.role === 'employee' ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-[10px] font-extrabold uppercase">
+                                  <AlertCircle size={11} />
+                                  Belum Terlink
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-slate-400 font-medium block">
+                                  Belum ditautkan
+                                </span>
+                              )}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {suggestedEmp && (
+                                  <button
+                                    type="button"
+                                    disabled={updatingUid === u.uid}
+                                    onClick={() => handleLinkUserEmployee(u, suggestedEmp, true)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors disabled:opacity-50"
+                                  >
+                                    <Link2 size={11} />
+                                    Tautkan: {suggestedEmp.fullName}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={updatingUid === u.uid || employees.length === 0}
+                                  onClick={() => {
+                                    setLinkingTargetUser(u);
+                                    setLinkSearch(
+                                      suggestedEmp?.fullName ||
+                                        u.email.split('@')[0]?.replace(/[._]/g, ' ') ||
+                                        ''
+                                    );
+                                    setSyncEmailOnLink(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/20 text-[#0072BC] dark:text-[#72C8F1] border border-[#72C8F1]/40 text-[10px] font-bold hover:brightness-95 transition-colors disabled:opacity-50"
+                                >
+                                  <Link2 size={11} />
+                                  Pilih Pegawai
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </td>
                         <td className="px-6 py-3.5 text-slate-600 dark:text-slate-300 font-medium">
                           {isSuperAdmin && !isSelf && u.role === 'admin' ? (
@@ -1207,6 +1504,124 @@ const SettingsView: React.FC = () => {
             </div>
           )}
         </SectionCard>
+      )}
+
+      {/* Modal Tautkan Akun dengan Data Pegawai */}
+      {isAdmin && linkingTargetUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => {
+            if (!updatingUid) setLinkingTargetUser(null);
+          }}
+        >
+          <div
+            className="w-full max-w-xl bg-white dark:bg-[#0E1A2E] rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-[#173B65] to-[#0072BC] border-b-4 border-[#F9D423] px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-[#F9D423] shrink-0">
+                  <Link2 size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-white truncate">
+                    Tautkan Akun ke Data Pegawai SIMAP
+                  </h3>
+                  <p className="text-[11px] text-sky-100/90 truncate">
+                    Akun: {linkingTargetUser.displayName} ({linkingTargetUser.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(updatingUid)}
+                onClick={() => setLinkingTargetUser(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="relative">
+                <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={linkSearch}
+                  onChange={(e) => setLinkSearch(e.target.value)}
+                  placeholder="Cari nama pegawai, NIP, email korporat, atau unit..."
+                  className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#EAF6FC]/70 dark:bg-[#0072BC]/15 border border-[#72C8F1]/40 text-xs font-semibold text-[#173B65] dark:text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncEmailOnLink}
+                  onChange={(e) => setSyncEmailOnLink(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-[#0072BC] focus:ring-[#0072BC]"
+                />
+                <span>
+                  Perbarui juga Email Korporat pada Data Pegawai menjadi{' '}
+                  <strong className="font-mono">{linkingTargetUser.email}</strong>
+                </span>
+              </label>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+                {employees
+                  .filter((emp) => {
+                    const q = linkSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      emp.fullName.toLowerCase().includes(q) ||
+                      (emp.nip || '').toLowerCase().includes(q) ||
+                      (emp.emailKorporat || '').toLowerCase().includes(q) ||
+                      (emp.unitPelaksana || '').toLowerCase().includes(q) ||
+                      (emp.jabatanLengkap || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .slice(0, 30)
+                  .map((emp) => {
+                    const isCurrentlyLinked = linkingTargetUser.employeeId === emp.id;
+                    return (
+                      <div
+                        key={emp.id}
+                        className="p-3 flex items-center justify-between gap-3 hover:bg-[#EAF6FC]/50 dark:hover:bg-slate-800/60"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#173B65] dark:text-slate-100 truncate">
+                            {emp.fullName}{' '}
+                            <span className="font-mono text-[11px] font-semibold text-slate-400">
+                              · {emp.nip}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {emp.jabatanLengkap || '-'} · {emp.unitPelaksana}
+                          </p>
+                          <p className="text-[10px] font-mono text-slate-400 truncate">
+                            Email di Data Pegawai: {emp.emailKorporat || '(Belum diisi)'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={updatingUid === linkingTargetUser.uid}
+                          onClick={() => handleLinkUserEmployee(linkingTargetUser, emp, syncEmailOnLink)}
+                          className={cn(
+                            'px-3 py-1.5 rounded-lg text-[11px] font-bold shrink-0 transition-colors disabled:opacity-50',
+                            isCurrentlyLinked
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-[#0072BC] hover:bg-[#173B65] text-white'
+                          )}
+                        >
+                          {isCurrentlyLinked ? 'Terhubung' : 'Pilih & Sinkronkan'}
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal Tambah Akun Pengguna (Super Admin only) */}
@@ -1338,6 +1753,37 @@ const SettingsView: React.FC = () => {
                   </select>
                 </div>
               </div>
+
+              {newUserRole === 'employee' && employees.length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Tautkan Data Pegawai (SIMAP)
+                  </label>
+                  <select
+                    value={newUserEmployeeId}
+                    onChange={(e) => {
+                      const empId = e.target.value;
+                      setNewUserEmployeeId(empId);
+                      const chosen = employees.find((emp) => emp.id === empId);
+                      if (chosen) {
+                        if (!newUserName.trim()) setNewUserName(chosen.fullName);
+                        if (!newUserEmail.trim() && chosen.emailKorporat) {
+                          setNewUserEmail(chosen.emailKorporat);
+                        }
+                        if (chosen.unitPelaksana) setNewUserUnit(chosen.unitPelaksana);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    <option value="">— Pilih Data Pegawai (Opsional / Cocokkan Email) —</option>
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} — NIP {emp.nip} ({emp.unitPelaksana})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {newUserRole === 'admin' && (
                 <div className="space-y-1.5">
