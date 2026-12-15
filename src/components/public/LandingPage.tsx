@@ -53,6 +53,7 @@ import {
   ServiceUnitProfile,
 } from '../../data/landingContent';
 import {
+  CommunityOfPractice,
   INNOVATION_CATEGORIES,
   InnovationRecord,
   KnowledgeSharingForum,
@@ -73,7 +74,8 @@ interface LandingPageProps {
 
 const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) => {
   const { stats, loading: statsLoading, error: statsError, refresh: refreshStats } = usePublicStats();
-  const { ksfList, innovationList, loading: publicKnowledgeLoading } = usePublicKnowledgeShowcase();
+  const { ksfList, copList, innovationList, loading: publicKnowledgeLoading } =
+    usePublicKnowledgeShowcase();
   const { publications, loading: publicationsLoading } = usePublicPublishedPublications();
   const { config: companyVideoConfig } = useCompanyProfileVideo();
   const {
@@ -92,6 +94,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
   // Interactive Filters & Selection
   const [selectedUnitId, setSelectedUnitId] = useState<string>(SERVICE_UNIT_PROFILES[0].id);
   const [ksfMethodFilter, setKsfMethodFilter] = useState<'Semua' | 'Online' | 'Offline'>('Semua');
+  const [copBidangFilter, setCopBidangFilter] = useState<string>('Semua');
   const [innovationCatFilter, setInnovationCatFilter] = useState<string>('Semua');
   const [publicationFilter, setPublicationFilter] = useState<string>('Semua');
 
@@ -109,6 +112,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
     }
   });
   const [activePublicKsf, setActivePublicKsf] = useState<KnowledgeSharingForum | null>(null);
+  const [activePublicCop, setActivePublicCop] = useState<CommunityOfPractice | null>(null);
   const [activePublicInnovation, setActivePublicInnovation] = useState<InnovationRecord | null>(null);
   const [activePublication, setActivePublication] = useState<PublicPublication | null>(null);
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
@@ -130,6 +134,18 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           missingIds.add(empId);
         }
       });
+    });
+
+    ksfList.forEach((item) => {
+      if (item.pemateriEmployeeId && !(item.pemateriEmployeeId in publicVerifByEmpId)) {
+        missingIds.add(item.pemateriEmployeeId);
+      }
+    });
+
+    copList.forEach((item) => {
+      if (item.leaderEmployeeId && !(item.leaderEmployeeId in publicVerifByEmpId)) {
+        missingIds.add(item.leaderEmployeeId);
+      }
     });
 
     if (missingIds.size === 0) return;
@@ -163,7 +179,17 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
     return () => {
       cancelled = true;
     };
-  }, [innovationList, publicVerifByEmpId]);
+  }, [innovationList, ksfList, copList, publicVerifByEmpId]);
+
+  const getPublicEmployeePhoto = (
+    empId: string | null | undefined,
+    explicitUrl: string | null | undefined
+  ): string | null => {
+    if (empId && publicVerifByEmpId[empId]?.photoUrl) {
+      return publicVerifByEmpId[empId].photoUrl || null;
+    }
+    return explicitUrl || null;
+  };
 
   const getPublicInnovatorPhoto = (
     item: InnovationRecord,
@@ -206,6 +232,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
         setSearchOpen(false);
         setNotificationsOpen(false);
         setActivePublicKsf(null);
+        setActivePublicCop(null);
         setActivePublicInnovation(null);
         setActivePublication(null);
         setVerifyModalOpen(false);
@@ -268,6 +295,16 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
     if (ksfMethodFilter === 'Semua') return ksfList;
     return ksfList.filter((item) => item.metodePelaksanaan === ksfMethodFilter);
   }, [ksfList, ksfMethodFilter]);
+
+  const copBidangFilters = useMemo(() => {
+    const uniq = Array.from(new Set(copList.map((c) => c.bidang).filter(Boolean)));
+    return ['Semua', ...uniq];
+  }, [copList]);
+
+  const filteredCop = useMemo(() => {
+    if (copBidangFilter === 'Semua') return copList;
+    return copList.filter((item) => item.bidang === copBidangFilter);
+  }, [copList, copBidangFilter]);
 
   const filteredInnovations = useMemo(() => {
     if (innovationCatFilter === 'Semua') return innovationList;
@@ -343,6 +380,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
       return {
         units: SERVICE_UNIT_PROFILES.slice(0, 3),
         ksf: ksfList.slice(0, 3),
+        cop: copList.slice(0, 3),
         innovations: innovationList.slice(0, 3),
         publications: publications.slice(0, 3),
         quick: quickAccessItems.slice(0, 3),
@@ -368,6 +406,13 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           k.lokasiPelaksanaan.toLowerCase().includes(q) ||
           k.metodePelaksanaan.toLowerCase().includes(q)
       ),
+      cop: copList.filter(
+        (c) =>
+          c.judulTopik.toLowerCase().includes(q) ||
+          c.namaLeader.toLowerCase().includes(q) ||
+          c.bidang.toLowerCase().includes(q) ||
+          (c.lokasi || '').toLowerCase().includes(q)
+      ),
       innovations: innovationList.filter(
         (inv) =>
           inv.judulInovasi.toLowerCase().includes(q) ||
@@ -384,7 +429,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           p.ringkasan.toLowerCase().includes(q)
       ),
     };
-  }, [searchQuery, ksfList, innovationList, publications]);
+  }, [searchQuery, ksfList, copList, innovationList, publications]);
 
   const handleVerifySubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1155,7 +1200,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
         </div>
       </section>
 
-      {/* Public Showcase: ONLY Knowledge Sharing Forum & Inovasi */}
+      {/* Public Showcase: Knowledge Sharing Forum, Community Of Practice & Inovasi */}
       <section
         id="knowledge"
         className="py-24 px-6 bg-slate-50/70 dark:bg-slate-900/30 border-y border-slate-200/70 dark:border-slate-800/80"
@@ -1167,10 +1212,10 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 Publikasi Pengetahuan &amp; Inovasi
               </p>
               <h2 className="text-3xl md:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white text-balance">
-                Knowledge Sharing Forum &amp; Inovasi UP Kapuas
+                Knowledge Sharing, Community Of Practice &amp; Inovasi UP Kapuas
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                Menampilkan pelaksanaan Knowledge Sharing Forum serta inovasi pegawai PLN Nusantara Power UP Kapuas secara terbuka. Untuk mengakses Community Of Practice, Data SOP, Data Regulasi, dan Peraturan Direksi, silakan login sebagai pegawai terdaftar.
+                Menampilkan pelaksanaan Knowledge Sharing Forum, Community Of Practice, serta karya inovasi pegawai PLN Nusantara Power UP Kapuas secara terbuka. Untuk mengakses Data SOP, Data Regulasi, dan Peraturan Direksi, silakan login sebagai pegawai terdaftar.
               </p>
             </div>
           </div>
@@ -1227,67 +1272,119 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {filteredKsf.map((item) => (
-                  <article
-                    key={item.id}
-                    className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col justify-between gap-5 hover:border-pln-blue dark:hover:border-cyan-400 transition-colors"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="inline-flex items-center gap-1 font-bold text-pln-blue dark:text-cyan-400">
-                          {item.metodePelaksanaan === 'Online' ? (
-                            <Monitor size={13} />
-                          ) : (
-                            <Globe size={13} />
-                          )}
-                          {item.metodePelaksanaan}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span>{formatDate(item.tanggalPelaksanaan)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{item.lokasiPelaksanaan}</span>
-                      </div>
+                {filteredKsf.map((item) => {
+                  const speakerName =
+                    (item.pemateriEmployeeId &&
+                      publicVerifByEmpId[item.pemateriEmployeeId]?.fullName) ||
+                    item.namaPemateri;
+                  const speakerPhoto = getPublicEmployeePhoto(
+                    item.pemateriEmployeeId,
+                    item.pemateriPhotoUrl
+                  );
 
-                      <h4 className="text-lg font-bold text-slate-900 dark:text-white leading-snug">
-                        {item.judulMateri}
-                      </h4>
-
-                      <p className="text-sm text-slate-600 dark:text-slate-300">
-                        Pemateri:{' '}
-                        <span className="font-semibold text-slate-900 dark:text-white">
-                          {item.namaPemateri}
-                        </span>
-                        {item.pemateriUnit ? ` · ${item.pemateriUnit}` : ''}
-                      </p>
-                    </div>
-
-                    <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                      {item.evidenceUrl ? (
-                        <StoredFileLink
-                          url={item.evidenceUrl}
-                          fileName={item.evidenceFileName || 'Evidence KSF'}
-                          className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1.5"
+                  return (
+                    <article
+                      key={item.id}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col sm:flex-row gap-5 hover:border-pln-blue dark:hover:border-cyan-400 transition-colors"
+                    >
+                      {item.flyerUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setActivePublicKsf(item)}
+                          aria-label={`Lihat flyer ${item.judulMateri}`}
+                          className="group relative w-full max-w-[180px] mx-auto sm:mx-0 sm:w-36 lg:w-40 aspect-[9/16] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0 self-start"
                         >
-                          <FileText size={13} />
-                          <span>Lihat Evidence</span>
-                        </StoredFileLink>
-                      ) : (
-                        <span className="text-xs text-slate-400 dark:text-slate-500">
-                          Evidence tidak dilampirkan
-                        </span>
+                          <StoredImage
+                            src={item.flyerUrl}
+                            alt={`Flyer ${item.judulMateri}`}
+                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                            fallback={null}
+                          />
+                        </button>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => setActivePublicKsf(item)}
-                        className="text-xs font-bold text-pln-blue dark:text-cyan-400 hover:underline inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-                      >
-                        Detail Pelaksanaan
-                        <ChevronRight size={14} />
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                      <div className="flex-1 min-w-0 flex flex-col justify-between gap-5">
+                        <div className="space-y-3.5">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="inline-flex items-center gap-1 font-bold text-pln-blue dark:text-cyan-400">
+                              {item.metodePelaksanaan === 'Online' ? (
+                                <Monitor size={13} />
+                              ) : (
+                                <Globe size={13} />
+                              )}
+                              {item.metodePelaksanaan}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{formatDate(item.tanggalPelaksanaan)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate">{item.lokasiPelaksanaan}</span>
+                          </div>
+
+                          <h4 className="text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                            {item.judulMateri}
+                          </h4>
+
+                          {/* Pemateri dengan Foto Pegawai */}
+                          <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+                            <div className="w-11 h-11 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 dark:border-cyan-400/30 flex items-center justify-center shrink-0">
+                              <StoredImage
+                                src={speakerPhoto}
+                                alt={`Foto Pemateri ${speakerName}`}
+                                className="w-full h-full object-cover"
+                                fallback={
+                                  <span className="text-xs font-extrabold text-pln-blue dark:text-cyan-400">
+                                    {getInitials(speakerName)}
+                                  </span>
+                                }
+                              />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                Pemateri
+                              </p>
+                              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                                {speakerName}
+                              </p>
+                              {(item.pemateriUnit || item.pemateriNip) && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                                  {[item.pemateriNip ? `NIP ${item.pemateriNip}` : null, item.pemateriUnit]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                          {item.evidenceUrl ? (
+                            <StoredFileLink
+                              url={item.evidenceUrl}
+                              fileName={item.evidenceFileName || 'Evidence KSF'}
+                              className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1.5"
+                            >
+                              <FileText size={13} />
+                              <span>Lihat Evidence</span>
+                            </StoredFileLink>
+                          ) : (
+                            <span className="text-xs text-slate-400 dark:text-slate-500">
+                              Evidence tidak dilampirkan
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setActivePublicKsf(item)}
+                            className="text-xs font-bold text-pln-blue dark:text-cyan-400 hover:underline inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                          >
+                            Detail Pelaksanaan
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1479,7 +1576,158 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
             )}
           </div>
 
-          {/* 3. Restricted Internal Modules Notice */}
+          {/* 3. Community Of Practice (CoP) */}
+          <div className="space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-pln-cyan/15 text-pln-blue dark:text-cyan-400 flex items-center justify-center shrink-0">
+                  <Users size={20} />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                    Pelaksanaan Community Of Practice (CoP)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {filteredCop.length} diskusi komunitas praktisi ditampilkan
+                  </p>
+                </div>
+              </div>
+
+              {copBidangFilters.length > 1 && (
+                <div className="flex items-center gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto max-w-full">
+                  {copBidangFilters.map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setCopBidangFilter(b)}
+                      className={cn(
+                        'px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0',
+                        copBidangFilter === b
+                          ? 'bg-pln-blue text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      )}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {publicKnowledgeLoading ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-10 flex items-center justify-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+                <Loader2 size={18} className="animate-spin text-pln-blue dark:text-cyan-400" />
+                <span>Memuat pelaksanaan Community Of Practice...</span>
+              </div>
+            ) : filteredCop.length === 0 ? (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-10 text-center space-y-2">
+                <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                  Belum ada kegiatan Community Of Practice pada filter ini
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Data yang ditambahkan oleh Administrator pada menu Community Of Practice akan otomatis tampil di sini.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {filteredCop.map((item) => {
+                  const leaderName =
+                    (item.leaderEmployeeId &&
+                      publicVerifByEmpId[item.leaderEmployeeId]?.fullName) ||
+                    item.namaLeader;
+                  const leaderPhoto = getPublicEmployeePhoto(
+                    item.leaderEmployeeId,
+                    item.leaderPhotoUrl
+                  );
+
+                  return (
+                    <article
+                      key={item.id}
+                      className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col justify-between gap-5 hover:border-pln-blue dark:hover:border-cyan-400 transition-colors"
+                    >
+                      <div className="space-y-3.5">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="font-bold text-pln-blue dark:text-cyan-400">
+                            {item.bidang}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatDate(item.tanggalPelaksanaan)}</span>
+                          {item.lokasi && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{item.lokasi}</span>
+                            </>
+                          )}
+                        </div>
+
+                        <h4 className="text-lg font-bold text-slate-900 dark:text-white leading-snug">
+                          {item.judulTopik}
+                        </h4>
+
+                        {/* Pegawai / Leader dengan Foto */}
+                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80">
+                          <div className="w-11 h-11 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 dark:border-cyan-400/30 flex items-center justify-center shrink-0">
+                            <StoredImage
+                              src={leaderPhoto}
+                              alt={`Foto ${leaderName}`}
+                              className="w-full h-full object-cover"
+                              fallback={
+                                <span className="text-xs font-extrabold text-pln-blue dark:text-cyan-400">
+                                  {getInitials(leaderName)}
+                                </span>
+                              }
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Leader / Fasilitator
+                            </p>
+                            <p className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                              {leaderName}
+                            </p>
+                          </div>
+                        </div>
+
+                        {item.ringkasan && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed line-clamp-2">
+                            {item.ringkasan}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                        {item.evidenceUrl ? (
+                          <StoredFileLink
+                            url={item.evidenceUrl}
+                            fileName={item.evidenceFileName || 'Dokumen CoP'}
+                            className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1.5"
+                          >
+                            <FileText size={13} />
+                            <span>Lihat Dokumen</span>
+                          </StoredFileLink>
+                        ) : (
+                          <span className="text-xs text-slate-400 dark:text-slate-500">
+                            Community Of Practice UP Kapuas
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setActivePublicCop(item)}
+                          className="text-xs font-bold text-pln-blue dark:text-cyan-400 hover:underline inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        >
+                          Detail CoP
+                          <ChevronRight size={14} />
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Restricted Internal Modules Notice */}
           <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
             <div className="flex items-start gap-4 max-w-3xl">
               <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-pln-blue dark:text-cyan-400 flex items-center justify-center shrink-0 mt-0.5">
@@ -1487,10 +1735,10 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
               </div>
               <div className="space-y-1.5">
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Community Of Practice, Data SOP, Data Regulasi &amp; Peraturan Direksi
+                  Data SOP, Data Regulasi &amp; Peraturan Direksi
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Dokumen dan forum internal berikut bersifat terbatas untuk pegawai PLN Nusantara Power UP Kapuas yang telah terdaftar. Silakan masuk portal untuk melihat seluruh data secara lengkap.
+                  Dokumen tata kelola internal berikut bersifat terbatas untuk pegawai PLN Nusantara Power UP Kapuas yang telah terdaftar. Silakan masuk portal untuk melihat seluruh data secara lengkap.
                 </p>
               </div>
             </div>
@@ -1899,27 +2147,106 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                       Knowledge Sharing Forum
                     </p>
                     <div className="space-y-1">
-                      {searchResults.ksf.map((k) => (
-                        <button
-                          key={k.id}
-                          type="button"
-                          onClick={() => {
-                            setSearchOpen(false);
-                            setActivePublicKsf(k);
-                          }}
-                          className="w-full p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3 text-left transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
-                              {k.judulMateri}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                              {k.namaPemateri} · {k.metodePelaksanaan} · {formatDate(k.tanggalPelaksanaan)}
-                            </p>
-                          </div>
-                          <BookOpen size={15} className="text-slate-400 shrink-0" />
-                        </button>
-                      ))}
+                      {searchResults.ksf.map((k) => {
+                        const spkName =
+                          (k.pemateriEmployeeId &&
+                            publicVerifByEmpId[k.pemateriEmployeeId]?.fullName) ||
+                          k.namaPemateri;
+                        const spkPhoto = getPublicEmployeePhoto(
+                          k.pemateriEmployeeId,
+                          k.pemateriPhotoUrl
+                        );
+                        return (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchOpen(false);
+                              setActivePublicKsf(k);
+                            }}
+                            className="w-full p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3 text-left transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 flex items-center justify-center shrink-0">
+                                <StoredImage
+                                  src={spkPhoto}
+                                  alt={`Foto ${spkName}`}
+                                  className="w-full h-full object-cover"
+                                  fallback={
+                                    <span className="text-[11px] font-extrabold text-pln-blue dark:text-cyan-400">
+                                      {getInitials(spkName)}
+                                    </span>
+                                  }
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {k.judulMateri}
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  {spkName} · {k.metodePelaksanaan} · {formatDate(k.tanggalPelaksanaan)}
+                                </p>
+                              </div>
+                            </div>
+                            <BookOpen size={15} className="text-slate-400 shrink-0" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {searchResults.cop.length > 0 && (
+                  <div className="space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                      Community Of Practice
+                    </p>
+                    <div className="space-y-1">
+                      {searchResults.cop.map((c) => {
+                        const ldrName =
+                          (c.leaderEmployeeId &&
+                            publicVerifByEmpId[c.leaderEmployeeId]?.fullName) ||
+                          c.namaLeader;
+                        const ldrPhoto = getPublicEmployeePhoto(
+                          c.leaderEmployeeId,
+                          c.leaderPhotoUrl
+                        );
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setSearchOpen(false);
+                              setActivePublicCop(c);
+                            }}
+                            className="w-full p-3 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between gap-3 text-left transition-colors"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="w-9 h-9 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 flex items-center justify-center shrink-0">
+                                <StoredImage
+                                  src={ldrPhoto}
+                                  alt={`Foto ${ldrName}`}
+                                  className="w-full h-full object-cover"
+                                  fallback={
+                                    <span className="text-[11px] font-extrabold text-pln-blue dark:text-cyan-400">
+                                      {getInitials(ldrName)}
+                                    </span>
+                                  }
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                                  {c.judulTopik}
+                                </p>
+                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                  {ldrName} · {c.bidang} · {formatDate(c.tanggalPelaksanaan)}
+                                </p>
+                              </div>
+                            </div>
+                            <Users size={15} className="text-slate-400 shrink-0" />
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -2038,6 +2365,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
 
                 {searchResults.units.length === 0 &&
                   searchResults.ksf.length === 0 &&
+                  searchResults.cop.length === 0 &&
                   searchResults.innovations.length === 0 &&
                   searchResults.publications.length === 0 &&
                   searchResults.quick.length === 0 && (
@@ -2059,7 +2387,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
               initial={{ opacity: 0, scale: 0.97 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.97 }}
-              className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 space-y-5 max-h-[85vh] overflow-y-auto"
+              className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 space-y-5 max-h-[88vh] overflow-y-auto"
             >
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-2">
@@ -2083,23 +2411,79 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50 dark:bg-slate-800/50 rounded-xl p-4">
-                <div>
-                  <p className="text-slate-400 font-semibold">Nama Pemateri</p>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-                    {activePublicKsf.namaPemateri}
-                  </p>
-                  {(activePublicKsf.pemateriNip || activePublicKsf.pemateriUnit) && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      {[activePublicKsf.pemateriNip, activePublicKsf.pemateriUnit].filter(Boolean).join(' · ')}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <p className="text-slate-400 font-semibold">Lokasi Pelaksanaan</p>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-                    {activePublicKsf.lokasiPelaksanaan}
-                  </p>
+              <div className={cn('grid gap-5', activePublicKsf.flyerUrl ? 'grid-cols-1 sm:grid-cols-12 items-start' : 'grid-cols-1')}>
+                {activePublicKsf.flyerUrl && (
+                  <div className="sm:col-span-5">
+                    <div className="w-full max-w-[240px] mx-auto aspect-[9/16] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shadow-sm">
+                      <StoredImage
+                        src={activePublicKsf.flyerUrl}
+                        alt={`Flyer ${activePublicKsf.judulMateri}`}
+                        className="w-full h-full object-cover"
+                        fallback={null}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className={cn('space-y-4', activePublicKsf.flyerUrl ? 'sm:col-span-7' : '')}>
+                  <div className="flex items-center gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+                    {(() => {
+                      const spkName =
+                        (activePublicKsf.pemateriEmployeeId &&
+                          publicVerifByEmpId[activePublicKsf.pemateriEmployeeId]?.fullName) ||
+                        activePublicKsf.namaPemateri;
+                      const spkPhoto = getPublicEmployeePhoto(
+                        activePublicKsf.pemateriEmployeeId,
+                        activePublicKsf.pemateriPhotoUrl
+                      );
+                      return (
+                        <>
+                          <div className="w-14 h-14 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 flex items-center justify-center shrink-0">
+                            <StoredImage
+                              src={spkPhoto}
+                              alt={`Foto Pemateri ${spkName}`}
+                              className="w-full h-full object-cover"
+                              fallback={
+                                <span className="text-sm font-extrabold text-pln-blue dark:text-cyan-400">
+                                  {getInitials(spkName)}
+                                </span>
+                              }
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                              Pemateri
+                            </p>
+                            <p className="text-base font-bold text-slate-900 dark:text-white">
+                              {spkName}
+                            </p>
+                            {(activePublicKsf.pemateriNip || activePublicKsf.pemateriUnit) && (
+                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                {[activePublicKsf.pemateriNip ? `NIP ${activePublicKsf.pemateriNip}` : null, activePublicKsf.pemateriUnit]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            )}
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 text-xs bg-slate-50 dark:bg-slate-800/50 rounded-xl p-4">
+                    <div>
+                      <p className="text-slate-400 font-semibold">Lokasi Pelaksanaan</p>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                        {activePublicKsf.lokasiPelaksanaan}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400 font-semibold">Tanggal &amp; Metode</p>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
+                        {formatDate(activePublicKsf.tanggalPelaksanaan)} · {activePublicKsf.metodePelaksanaan}
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2119,6 +2503,112 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 <button
                   type="button"
                   onClick={() => setActivePublicKsf(null)}
+                  className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+                >
+                  Tutup
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Public Community Of Practice Detail Modal */}
+      <AnimatePresence>
+        {activePublicCop && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.97 }}
+              className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 space-y-5 max-h-[85vh] overflow-y-auto"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-2">
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    <span className="font-bold text-pln-blue dark:text-cyan-400">
+                      Community Of Practice · {activePublicCop.bidang}
+                    </span>{' '}
+                    · {formatDate(activePublicCop.tanggalPelaksanaan)}
+                  </div>
+                  <h3 className="text-xl font-extrabold text-slate-900 dark:text-white leading-snug">
+                    {activePublicCop.judulTopik}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActivePublicCop(null)}
+                  aria-label="Tutup detail CoP"
+                  className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-3.5 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
+                {(() => {
+                  const ldrName =
+                    (activePublicCop.leaderEmployeeId &&
+                      publicVerifByEmpId[activePublicCop.leaderEmployeeId]?.fullName) ||
+                    activePublicCop.namaLeader;
+                  const ldrPhoto = getPublicEmployeePhoto(
+                    activePublicCop.leaderEmployeeId,
+                    activePublicCop.leaderPhotoUrl
+                  );
+                  return (
+                    <>
+                      <div className="w-14 h-14 rounded-full overflow-hidden bg-pln-blue/10 dark:bg-cyan-500/15 border border-pln-blue/25 flex items-center justify-center shrink-0">
+                        <StoredImage
+                          src={ldrPhoto}
+                          alt={`Foto ${ldrName}`}
+                          className="w-full h-full object-cover"
+                          fallback={
+                            <span className="text-sm font-extrabold text-pln-blue dark:text-cyan-400">
+                              {getInitials(ldrName)}
+                            </span>
+                          }
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          Leader / Fasilitator (Pegawai)
+                        </p>
+                        <p className="text-base font-bold text-slate-900 dark:text-white">
+                          {ldrName}
+                        </p>
+                        {activePublicCop.lokasi && (
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                            Lokasi: {activePublicCop.lokasi}
+                          </p>
+                        )}
+                      </div>
+                    </>
+                  );
+                })()}
+              </div>
+
+              {activePublicCop.ringkasan && (
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+                  {activePublicCop.ringkasan}
+                </p>
+              )}
+
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                {activePublicCop.evidenceUrl ? (
+                  <StoredFileLink
+                    url={activePublicCop.evidenceUrl}
+                    fileName={activePublicCop.evidenceFileName || 'Dokumen CoP'}
+                    className="px-4 py-2 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 rounded-xl text-xs font-bold hover:underline inline-flex items-center gap-1.5"
+                  >
+                    <FileText size={14} />
+                    <span>Buka Dokumen CoP</span>
+                  </StoredFileLink>
+                ) : (
+                  <span className="text-xs text-slate-400">Tidak ada dokumen lampiran</span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActivePublicCop(null)}
                   className="px-5 py-2.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
                 >
                   Tutup

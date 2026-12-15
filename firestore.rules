@@ -665,7 +665,7 @@ service cloud.firestore {
                     incoming().uploadedByUid == request.auth.uid &&
                     incoming().createdAt == request.time && (
                       incoming().isPublic == false ||
-                      (isAdmin() && incoming().category in ['photo', 'unit_photo', 'ksf_evidence', 'inovasi_doc', 'publication_media', 'company_profile_media'])
+                      (isAdmin() && incoming().category in ['photo', 'unit_photo', 'ksf_evidence', 'cop_evidence', 'inovasi_doc', 'publication_media', 'company_profile_media'])
                     );
       allow update: if false;
       allow delete: if isValidId(fileId) && (
@@ -698,18 +698,22 @@ service cloud.firestore {
                'metodePelaksanaan', 'createdByUid', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'pemateriEmployeeId', 'namaPemateri', 'pemateriNip', 'pemateriUnit',
+               'pemateriEmployeeId', 'namaPemateri', 'pemateriNip', 'pemateriUnit', 'pemateriPhotoUrl',
                'judulMateri', 'tanggalPelaksanaan', 'lokasiPelaksanaan', 'metodePelaksanaan',
-               'evidenceUrl', 'evidenceFileName', 'createdByUid', 'createdAt', 'updatedAt'
+               'flyerUrl', 'flyerFileName', 'evidenceUrl', 'evidenceFileName',
+               'createdByUid', 'createdAt', 'updatedAt'
              ]) &&
              (!('pemateriEmployeeId' in data) || data.pemateriEmployeeId == null || (data.pemateriEmployeeId is string && data.pemateriEmployeeId.size() <= 128)) &&
              data.namaPemateri is string && data.namaPemateri.size() > 0 && data.namaPemateri.size() <= 256 &&
              (!('pemateriNip' in data) || data.pemateriNip == null || (data.pemateriNip is string && data.pemateriNip.size() <= 64)) &&
              (!('pemateriUnit' in data) || data.pemateriUnit == null || (data.pemateriUnit is string && data.pemateriUnit.size() <= 256)) &&
+             (!('pemateriPhotoUrl' in data) || data.pemateriPhotoUrl == null || (data.pemateriPhotoUrl is string && data.pemateriPhotoUrl.size() <= 1024)) &&
              data.judulMateri is string && data.judulMateri.size() > 0 && data.judulMateri.size() <= 300 &&
              data.tanggalPelaksanaan is string && data.tanggalPelaksanaan.size() > 0 && data.tanggalPelaksanaan.size() <= 32 &&
              data.lokasiPelaksanaan is string && data.lokasiPelaksanaan.size() > 0 && data.lokasiPelaksanaan.size() <= 256 &&
              data.metodePelaksanaan in ['Online', 'Offline'] &&
+             (!('flyerUrl' in data) || data.flyerUrl == null || (data.flyerUrl is string && data.flyerUrl.size() <= 1024)) &&
+             (!('flyerFileName' in data) || data.flyerFileName == null || (data.flyerFileName is string && data.flyerFileName.size() <= 256)) &&
              (!('evidenceUrl' in data) || data.evidenceUrl == null || (data.evidenceUrl is string && data.evidenceUrl.size() <= 1024)) &&
              (!('evidenceFileName' in data) || data.evidenceFileName == null || (data.evidenceFileName is string && data.evidenceFileName.size() <= 256)) &&
              data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
@@ -726,7 +730,7 @@ service cloud.firestore {
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
                               (request.method == 'update' && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt &&
-                                incoming().diff(existing()).affectedKeys().hasOnly(['pemateriEmployeeId', 'namaPemateri', 'pemateriNip', 'pemateriUnit', 'judulMateri', 'tanggalPelaksanaan', 'lokasiPelaksanaan', 'metodePelaksanaan', 'evidenceUrl', 'evidenceFileName', 'updatedAt']))
+                                incoming().diff(existing()).affectedKeys().hasOnly(['pemateriEmployeeId', 'namaPemateri', 'pemateriNip', 'pemateriUnit', 'pemateriPhotoUrl', 'judulMateri', 'tanggalPelaksanaan', 'lokasiPelaksanaan', 'metodePelaksanaan', 'flyerUrl', 'flyerFileName', 'evidenceUrl', 'evidenceFileName', 'updatedAt']))
                             );
       allow delete: if isValidId(forumId) && isAdmin();
     }
@@ -786,20 +790,21 @@ service cloud.firestore {
       allow delete: if isValidId(innovationId) && isAdmin();
     }
 
-    // 12. Community Of Practice (Registered Employee / User Login Required)
+    // 12. Community Of Practice (Publicly visible on Landing Page, Admin CRUD)
     function isValidCommunityOfPractice(data) {
       return data.keys().hasAll([
                'judulTopik', 'namaLeader', 'bidang', 'tanggalPelaksanaan',
                'createdByUid', 'createdAt', 'updatedAt'
              ]) &&
              data.keys().hasOnly([
-               'judulTopik', 'leaderEmployeeId', 'namaLeader', 'bidang',
+               'judulTopik', 'leaderEmployeeId', 'namaLeader', 'leaderPhotoUrl', 'bidang',
                'tanggalPelaksanaan', 'lokasi', 'ringkasan',
                'evidenceUrl', 'evidenceFileName', 'createdByUid', 'createdAt', 'updatedAt'
              ]) &&
              data.judulTopik is string && data.judulTopik.size() > 0 && data.judulTopik.size() <= 300 &&
              (!('leaderEmployeeId' in data) || data.leaderEmployeeId == null || (data.leaderEmployeeId is string && data.leaderEmployeeId.size() <= 128)) &&
              data.namaLeader is string && data.namaLeader.size() > 0 && data.namaLeader.size() <= 256 &&
+             (!('leaderPhotoUrl' in data) || data.leaderPhotoUrl == null || (data.leaderPhotoUrl is string && data.leaderPhotoUrl.size() <= 1024)) &&
              data.bidang is string && data.bidang.size() > 0 && data.bidang.size() <= 128 &&
              data.tanggalPelaksanaan is string && data.tanggalPelaksanaan.size() > 0 && data.tanggalPelaksanaan.size() <= 32 &&
              (!('lokasi' in data) || data.lokasi == null || (data.lokasi is string && data.lokasi.size() <= 256)) &&
@@ -812,15 +817,15 @@ service cloud.firestore {
     }
 
     match /community_of_practices/{copId} {
-      allow get: if isValidId(copId) && isRegisteredUser();
-      allow list: if isRegisteredUser();
+      allow get: if isValidId(copId);
+      allow list: if true;
       allow create, update: if isValidId(copId) && isAdmin() &&
                             isValidCommunityOfPractice(incoming()) &&
                             incoming().updatedAt == request.time &&
                             (
                               (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
                               (request.method == 'update' && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt &&
-                                incoming().diff(existing()).affectedKeys().hasOnly(['judulTopik', 'leaderEmployeeId', 'namaLeader', 'bidang', 'tanggalPelaksanaan', 'lokasi', 'ringkasan', 'evidenceUrl', 'evidenceFileName', 'updatedAt']))
+                                incoming().diff(existing()).affectedKeys().hasOnly(['judulTopik', 'leaderEmployeeId', 'namaLeader', 'leaderPhotoUrl', 'bidang', 'tanggalPelaksanaan', 'lokasi', 'ringkasan', 'evidenceUrl', 'evidenceFileName', 'updatedAt']))
                             );
       allow delete: if isValidId(copId) && isAdmin();
     }

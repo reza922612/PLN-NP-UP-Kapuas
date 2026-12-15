@@ -327,6 +327,7 @@ const uploadToFirestoreStorage = async (
     category === 'photo' ||
     category === 'unit_photo' ||
     category === 'ksf_evidence' ||
+    category === 'cop_evidence' ||
     category === 'inovasi_doc' ||
     category === 'publication_media' ||
     category === 'company_profile_media';

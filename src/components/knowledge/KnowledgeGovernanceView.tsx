@@ -8,6 +8,7 @@ import {
   Eye,
   FileText,
   Globe,
+  Image as ImageIcon,
   Landmark,
   Lightbulb,
   Loader2,
@@ -80,10 +81,10 @@ const SECTION_META: Record<
   },
   cop: {
     title: 'Community Of Practice',
-    subtitle: 'Rekaman diskusi komunitas praktisi dan kelompok keahlian unit (khusus pegawai login)',
-    badge: 'Internal · Pegawai Terdaftar',
+    subtitle: 'Rekaman diskusi komunitas praktisi dan kelompok keahlian unit (tampil di Landing Page)',
+    badge: 'Publik · Landing Page',
     icon: Users,
-    publicOnLanding: false,
+    publicOnLanding: true,
     fileCategory: 'cop_evidence',
     storagePath: 'knowledge/cop',
   },
@@ -179,6 +180,10 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
 
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadingFlyer, setUploadingFlyer] = useState(false);
+  const [flyerUploadProgress, setFlyerUploadProgress] = useState(0);
+  const [flyerDimensionInfo, setFlyerDimensionInfo] = useState<string | null>(null);
+  const [uploadingCopPhoto, setUploadingCopPhoto] = useState(false);
   const [uploadingPhotoSlot, setUploadingPhotoSlot] = useState<1 | 2 | 3 | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
@@ -192,11 +197,14 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     namaPemateri: '',
     pemateriNip: '',
     pemateriUnit: '',
+    pemateriPhotoUrl: '',
     manualPemateri: false,
     judulMateri: '',
     tanggalPelaksanaan: '',
     lokasiPelaksanaan: '',
     metodePelaksanaan: 'Offline' as KsfExecutionMethod,
+    flyerUrl: '',
+    flyerFileName: '',
     evidenceUrl: '',
     evidenceFileName: '',
   });
@@ -205,6 +213,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     judulTopik: '',
     leaderEmployeeId: '',
     namaLeader: '',
+    leaderPhotoUrl: '',
     bidang: COP_BIDANG_OPTIONS[0],
     tanggalPelaksanaan: '',
     lokasi: '',
@@ -287,6 +296,22 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     return employeeByNameMap.get(trimmedName)?.photoUrl || null;
   };
 
+  const resolveEmployeePhoto = (
+    empId: string | null | undefined,
+    explicitUrl: string | null | undefined,
+    name: string | undefined
+  ): string | null => {
+    if (empId && employeeMap.get(empId)?.photoUrl) {
+      return employeeMap.get(empId)!.photoUrl || null;
+    }
+    if (explicitUrl) return explicitUrl;
+    const trimmedName = (name || '').trim().toLowerCase();
+    if (trimmedName && employeeByNameMap.get(trimmedName)?.photoUrl) {
+      return employeeByNameMap.get(trimmedName)!.photoUrl || null;
+    }
+    return null;
+  };
+
   const getInitials = (name: string) => {
     const parts = (name || '').trim().split(/\s+/).filter(Boolean);
     if (parts.length === 0) return 'IN';
@@ -304,6 +329,10 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     setFormError(null);
     setUploadingFile(false);
     setUploadProgress(0);
+    setUploadingFlyer(false);
+    setFlyerUploadProgress(0);
+    setFlyerDimensionInfo(null);
+    setUploadingCopPhoto(false);
     const today = new Date().toISOString().split('T')[0];
 
     setKsfForm({
@@ -311,11 +340,14 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
       namaPemateri: '',
       pemateriNip: '',
       pemateriUnit: '',
+      pemateriPhotoUrl: '',
       manualPemateri: sortedEmployees.length === 0,
       judulMateri: '',
       tanggalPelaksanaan: today,
       lokasiPelaksanaan: '',
       metodePelaksanaan: 'Offline',
+      flyerUrl: '',
+      flyerFileName: '',
       evidenceUrl: '',
       evidenceFileName: '',
     });
@@ -324,6 +356,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
       judulTopik: '',
       leaderEmployeeId: '',
       namaLeader: '',
+      leaderPhotoUrl: '',
       bidang: COP_BIDANG_OPTIONS[0],
       tanggalPelaksanaan: today,
       lokasi: '',
@@ -378,11 +411,14 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
         namaPemateri: syncedEmp?.fullName || ksf.namaPemateri || '',
         pemateriNip: syncedEmp?.nip || ksf.pemateriNip || '',
         pemateriUnit: syncedEmp?.unitPelaksana || ksf.pemateriUnit || '',
+        pemateriPhotoUrl: syncedEmp?.photoUrl || ksf.pemateriPhotoUrl || '',
         manualPemateri: !ksf.pemateriEmployeeId && sortedEmployees.length > 0 ? true : sortedEmployees.length === 0,
         judulMateri: ksf.judulMateri || '',
         tanggalPelaksanaan: ksf.tanggalPelaksanaan || '',
         lokasiPelaksanaan: ksf.lokasiPelaksanaan || '',
         metodePelaksanaan: ksf.metodePelaksanaan || 'Offline',
+        flyerUrl: ksf.flyerUrl || '',
+        flyerFileName: ksf.flyerFileName || '',
         evidenceUrl: ksf.evidenceUrl || '',
         evidenceFileName: ksf.evidenceFileName || '',
       });
@@ -393,6 +429,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
         judulTopik: cop.judulTopik || '',
         leaderEmployeeId: cop.leaderEmployeeId || '',
         namaLeader: syncedLeader?.fullName || cop.namaLeader || '',
+        leaderPhotoUrl: syncedLeader?.photoUrl || cop.leaderPhotoUrl || '',
         bidang: cop.bidang || COP_BIDANG_OPTIONS[0],
         tanggalPelaksanaan: cop.tanggalPelaksanaan || '',
         lokasi: cop.lokasi || '',
@@ -552,9 +589,107 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
     }
   };
 
+  const handleUploadKsfFlyer = async (file: File) => {
+    setFormError(null);
+    if (!file.type.startsWith('image/')) {
+      setFormError('Flyer / Banner Knowledge Sharing harus berupa berkas gambar (JPG, PNG, WEBP).');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      setFormError(
+        `Ukuran flyer (${formatFileSize(file.size)}) melebihi batas maksimal ${MAX_UPLOAD_SIZE_MB} MB.`
+      );
+      return;
+    }
+
+    // Inspect image aspect ratio (target 9:16 portrait)
+    try {
+      const dims = await new Promise<{ w: number; h: number } | null>((resolve) => {
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          resolve({ w: img.naturalWidth, h: img.naturalHeight });
+          URL.revokeObjectURL(objUrl);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          resolve(null);
+        };
+        img.src = objUrl;
+      });
+      if (dims && dims.h > 0) {
+        const ratio = dims.w / dims.h;
+        const target = 9 / 16;
+        if (Math.abs(ratio - target) <= 0.08) {
+          setFlyerDimensionInfo(`Rasio 9:16 sesuai (${dims.w}×${dims.h} px)`);
+        } else {
+          setFlyerDimensionInfo(
+            `Dimensi ${dims.w}×${dims.h} px (disarankan 9:16 portrait, tampilan otomatis menyesuaikan bingkai 9:16)`
+          );
+        }
+      }
+    } catch {
+      // ignore dimension inspection errors
+    }
+
+    setUploadingFlyer(true);
+    setFlyerUploadProgress(5);
+    try {
+      const uploadedUrl = await uploadFileSmart({
+        file,
+        fileName: file.name,
+        storagePath: 'knowledge/ksf/flyers',
+        category: 'ksf_evidence',
+        label: 'Flyer Knowledge Sharing (9:16)',
+        onProgress: (pct) => setFlyerUploadProgress(pct),
+      });
+      setKsfForm((prev) => ({
+        ...prev,
+        flyerUrl: uploadedUrl,
+        flyerFileName: file.name,
+      }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal mengunggah Flyer Knowledge Sharing.');
+    } finally {
+      setUploadingFlyer(false);
+    }
+  };
+
+  const handleUploadCopPhoto = async (file: File) => {
+    setFormError(null);
+    if (!file.type.startsWith('image/')) {
+      setFormError('Foto pegawai CoP harus berupa berkas gambar (JPG, PNG, WEBP).');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_SIZE_BYTES) {
+      setFormError(
+        `Ukuran foto (${formatFileSize(file.size)}) melebihi batas maksimal ${MAX_UPLOAD_SIZE_MB} MB.`
+      );
+      return;
+    }
+    setUploadingCopPhoto(true);
+    try {
+      const uploadedUrl = await uploadFileSmart({
+        file,
+        fileName: file.name,
+        storagePath: 'knowledge/cop/photos',
+        category: 'cop_evidence',
+        label: 'Foto Pegawai CoP',
+      });
+      setCopForm((prev) => ({
+        ...prev,
+        leaderPhotoUrl: uploadedUrl,
+      }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Gagal mengunggah Foto Pegawai CoP.');
+    } finally {
+      setUploadingCopPhoto(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (uploadingFile || uploadingPhotoSlot !== null) return;
+    if (uploadingFile || uploadingFlyer || uploadingCopPhoto || uploadingPhotoSlot !== null) return;
     setFormError(null);
     setSaving(true);
 
@@ -563,27 +698,41 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
         if (!ksfForm.namaPemateri.trim()) {
           throw new Error('Pilih atau isi Nama Pemateri terlebih dahulu.');
         }
+        const resolvedSpeakerPhoto = resolveEmployeePhoto(
+          ksfForm.pemateriEmployeeId,
+          ksfForm.pemateriPhotoUrl,
+          ksfForm.namaPemateri
+        );
         await saveKsf(
           {
             pemateriEmployeeId: ksfForm.pemateriEmployeeId || null,
             namaPemateri: ksfForm.namaPemateri,
             pemateriNip: ksfForm.pemateriNip || null,
             pemateriUnit: ksfForm.pemateriUnit || null,
+            pemateriPhotoUrl: resolvedSpeakerPhoto,
             judulMateri: ksfForm.judulMateri,
             tanggalPelaksanaan: ksfForm.tanggalPelaksanaan,
             lokasiPelaksanaan: ksfForm.lokasiPelaksanaan,
             metodePelaksanaan: ksfForm.metodePelaksanaan,
+            flyerUrl: ksfForm.flyerUrl || null,
+            flyerFileName: ksfForm.flyerFileName || null,
             evidenceUrl: ksfForm.evidenceUrl || null,
             evidenceFileName: ksfForm.evidenceFileName || null,
           },
           editingId || undefined
         );
       } else if (section === 'cop') {
+        const resolvedLeaderPhoto = resolveEmployeePhoto(
+          copForm.leaderEmployeeId,
+          copForm.leaderPhotoUrl,
+          copForm.namaLeader
+        );
         await saveCop(
           {
             judulTopik: copForm.judulTopik,
             leaderEmployeeId: copForm.leaderEmployeeId || null,
             namaLeader: copForm.namaLeader,
+            leaderPhotoUrl: resolvedLeaderPhoto,
             bidang: copForm.bidang,
             tanggalPelaksanaan: copForm.tanggalPelaksanaan,
             lokasi: copForm.lokasi || null,
@@ -1021,6 +1170,11 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                   ? employeeMap.get(item.pemateriEmployeeId)
                   : undefined;
                 const speakerName = syncedEmp?.fullName || item.namaPemateri;
+                const speakerPhoto = resolveEmployeePhoto(
+                  item.pemateriEmployeeId,
+                  item.pemateriPhotoUrl,
+                  speakerName
+                );
                 const speakerMeta = syncedEmp
                   ? `NIP ${syncedEmp.nip} · ${syncedEmp.unitPelaksana}`
                   : item.pemateriNip
@@ -1032,30 +1186,64 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                     key={item.id}
                     className="py-4 first:pt-0 last:pb-0 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                   >
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                        <span className="font-bold text-[#0072BC] dark:text-[#72C8F1] inline-flex items-center gap-1">
-                          {item.metodePelaksanaan === 'Online' ? (
-                            <Monitor size={12} />
-                          ) : (
-                            <MapPin size={12} />
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      {item.flyerUrl && (
+                        <div className="w-11 aspect-[9/16] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0">
+                          <StoredImage
+                            src={item.flyerUrl}
+                            alt={`Flyer ${item.judulMateri}`}
+                            className="w-full h-full object-cover"
+                            fallback={null}
+                          />
+                        </div>
+                      )}
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="font-bold text-[#0072BC] dark:text-[#72C8F1] inline-flex items-center gap-1">
+                            {item.metodePelaksanaan === 'Online' ? (
+                              <Monitor size={12} />
+                            ) : (
+                              <MapPin size={12} />
+                            )}
+                            {item.metodePelaksanaan}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">{formatDate(item.tanggalPelaksanaan)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{item.lokasiPelaksanaan}</span>
+                          {item.flyerUrl && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                                Flyer 9:16
+                              </span>
+                            </>
                           )}
-                          {item.metodePelaksanaan}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="tabular-nums">{formatDate(item.tanggalPelaksanaan)}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="truncate">{item.lokasiPelaksanaan}</span>
+                        </div>
+                        <h4 className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 leading-snug">
+                          {item.judulMateri}
+                        </h4>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <div className="w-7 h-7 rounded-full overflow-hidden bg-[#EAF6FC] dark:bg-[#0072BC]/20 border border-[#0072BC]/25 flex items-center justify-center shrink-0">
+                            <StoredImage
+                              src={speakerPhoto}
+                              alt={`Foto ${speakerName}`}
+                              className="w-full h-full object-cover"
+                              fallback={
+                                <span className="text-[10px] font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                  {getInitials(speakerName)}
+                                </span>
+                              }
+                            />
+                          </div>
+                          <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
+                            Pemateri: {speakerName}
+                            {speakerMeta && (
+                              <span className="text-slate-400 font-normal"> ({speakerMeta})</span>
+                            )}
+                          </p>
+                        </div>
                       </div>
-                      <h4 className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 leading-snug">
-                        {item.judulMateri}
-                      </h4>
-                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Pemateri: {speakerName}
-                        {speakerMeta && (
-                          <span className="text-slate-400 font-normal"> ({speakerMeta})</span>
-                        )}
-                      </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1110,6 +1298,11 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                   ? employeeMap.get(item.leaderEmployeeId)
                   : undefined;
                 const leaderName = syncedLeader?.fullName || item.namaLeader;
+                const leaderPhoto = resolveEmployeePhoto(
+                  item.leaderEmployeeId,
+                  item.leaderPhotoUrl,
+                  leaderName
+                );
                 return (
                   <div
                     key={item.id}
@@ -1132,9 +1325,23 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                       <h4 className="text-sm font-extrabold text-[#173B65] dark:text-slate-100 leading-snug">
                         {item.judulTopik}
                       </h4>
-                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                        Fasilitator / Leader: {leaderName}
-                      </p>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        <div className="w-7 h-7 rounded-full overflow-hidden bg-[#EAF6FC] dark:bg-[#0072BC]/20 border border-[#0072BC]/25 flex items-center justify-center shrink-0">
+                          <StoredImage
+                            src={leaderPhoto}
+                            alt={`Foto ${leaderName}`}
+                            className="w-full h-full object-cover"
+                            fallback={
+                              <span className="text-[10px] font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                {getInitials(leaderName)}
+                              </span>
+                            }
+                          />
+                        </div>
+                        <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 truncate">
+                          Fasilitator / Leader: {leaderName}
+                        </p>
+                      </div>
                       {item.ringkasan && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
                           {item.ringkasan}
@@ -1451,7 +1658,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
 
                 {section === 'knowledge-sharing' && (
                   <>
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                           Nama Pemateri (Sinkron Data Pegawai)
@@ -1464,6 +1671,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                                 ...p,
                                 manualPemateri: !p.manualPemateri,
                                 pemateriEmployeeId: !p.manualPemateri ? '' : p.pemateriEmployeeId,
+                                pemateriPhotoUrl: !p.manualPemateri ? '' : p.pemateriPhotoUrl,
                               }))
                             }
                             className="text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
@@ -1487,6 +1695,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                               namaPemateri: emp?.fullName || '',
                               pemateriNip: emp?.nip || '',
                               pemateriUnit: emp?.unitPelaksana || '',
+                              pemateriPhotoUrl: emp?.photoUrl || '',
                             }));
                           }}
                           className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
@@ -1510,11 +1719,45 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                               pemateriEmployeeId: '',
                               pemateriNip: '',
                               pemateriUnit: '',
+                              pemateriPhotoUrl: '',
                             }))
                           }
                           placeholder="Masukkan nama lengkap pemateri"
                           className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
                         />
+                      )}
+
+                      {ksfForm.namaPemateri && (
+                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80">
+                          <div className="w-10 h-10 rounded-full overflow-hidden bg-white dark:bg-slate-900 border border-[#0072BC]/30 flex items-center justify-center shrink-0">
+                            <StoredImage
+                              src={
+                                resolveEmployeePhoto(
+                                  ksfForm.pemateriEmployeeId,
+                                  ksfForm.pemateriPhotoUrl,
+                                  ksfForm.namaPemateri
+                                ) || null
+                              }
+                              alt={`Foto ${ksfForm.namaPemateri}`}
+                              className="w-full h-full object-cover"
+                              fallback={
+                                <span className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                  {getInitials(ksfForm.namaPemateri)}
+                                </span>
+                              }
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
+                              {ksfForm.namaPemateri}
+                            </p>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {ksfForm.pemateriEmployeeId
+                                ? 'Foto pemateri otomatis disinkronkan dari Data Pegawai ke Landing Page'
+                                : 'Pemateri non-pegawai (inisial ditampilkan jika belum memiliki foto)'}
+                            </p>
+                          </div>
+                        </div>
                       )}
                     </div>
 
@@ -1585,6 +1828,98 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                         className="w-full px-3.5 py-2.5 bg-[#F4F8FB] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-semibold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
                       />
                     </div>
+
+                    {/* Upload Flyer / Banner Knowledge Sharing 9:16 */}
+                    <div className="p-3.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                          Upload Flyer / Banner Knowledge Sharing (Rasio 9:16)
+                        </label>
+                        <span className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1]">
+                          Tampil di Landing Page
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                        <div className="w-24 aspect-[9/16] rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 flex flex-col items-center justify-center shrink-0 text-center p-1">
+                          {ksfForm.flyerUrl ? (
+                            <StoredImage
+                              src={ksfForm.flyerUrl}
+                              alt="Preview Flyer Knowledge Sharing 9:16"
+                              className="w-full h-full object-cover rounded-lg"
+                              fallback={
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  9:16
+                                </span>
+                              }
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-1 text-slate-400">
+                              <ImageIcon size={18} />
+                              <span className="text-[10px] font-bold leading-tight">
+                                Flyer
+                                <br />
+                                9:16
+                              </span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex-1 space-y-2 min-w-0">
+                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            Unggah poster/banner kegiatan dengan rasio portrait <strong>9:16</strong> (mis. 1080×1920 px, format JPG/PNG/WEBP) untuk ditampilkan pada Landing Page.
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#EAF6FC] dark:hover:bg-slate-800 cursor-pointer transition-colors">
+                              {uploadingFlyer ? (
+                                <>
+                                  <Loader2 size={13} className="animate-spin" />
+                                  Mengunggah {flyerUploadProgress}%
+                                </>
+                              ) : (
+                                <>
+                                  <ImageIcon size={13} />
+                                  {ksfForm.flyerUrl ? 'Ganti Flyer 9:16' : 'Pilih Flyer 9:16'}
+                                </>
+                              )}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={uploadingFlyer}
+                                className="sr-only"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) handleUploadKsfFlyer(f);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                            {ksfForm.flyerUrl && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setKsfForm((p) => ({ ...p, flyerUrl: '', flyerFileName: '' }));
+                                  setFlyerDimensionInfo(null);
+                                }}
+                                className="px-3 py-2 rounded-xl text-xs font-bold text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                              >
+                                Hapus Flyer
+                              </button>
+                            )}
+                          </div>
+                          {ksfForm.flyerFileName && (
+                            <p className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">
+                              {ksfForm.flyerFileName}
+                            </p>
+                          )}
+                          {flyerDimensionInfo && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {flyerDimensionInfo}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
                   </>
                 )}
 
@@ -1607,7 +1942,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1.5">
                         <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                          Nama Leader / Fasilitator
+                          Nama Leader / Fasilitator (Pegawai)
                         </label>
                         {sortedEmployees.length > 0 && (
                           <select
@@ -1619,14 +1954,19 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                                   ...p,
                                   leaderEmployeeId: e.target.value,
                                   namaLeader: emp.fullName,
+                                  leaderPhotoUrl: emp.photoUrl || '',
                                 }));
                               } else {
-                                setCopForm((p) => ({ ...p, leaderEmployeeId: '' }));
+                                setCopForm((p) => ({
+                                  ...p,
+                                  leaderEmployeeId: '',
+                                  leaderPhotoUrl: '',
+                                }));
                               }
                             }}
                             className="w-full px-3 py-2 mb-1.5 bg-[#EAF6FC]/60 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-[#173B65] dark:text-slate-200 outline-none"
                           >
-                            <option value="">-- Pilih dari Data Pegawai (Opsional) --</option>
+                            <option value="">-- Pilih Pegawai dari Data SIMAP --</option>
                             {sortedEmployees.map((emp) => (
                               <option key={emp.id} value={emp.id}>
                                 {emp.fullName} ({emp.nip})
@@ -1665,6 +2005,78 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                             </option>
                           ))}
                         </select>
+                      </div>
+                    </div>
+
+                    {/* Preview & Upload Foto Pegawai CoP */}
+                    <div className="p-3.5 bg-[#F4F8FB] dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0">
+                          <StoredImage
+                            src={
+                              resolveEmployeePhoto(
+                                copForm.leaderEmployeeId,
+                                copForm.leaderPhotoUrl,
+                                copForm.namaLeader
+                              ) || null
+                            }
+                            alt={`Foto ${copForm.namaLeader || 'Pegawai CoP'}`}
+                            className="w-full h-full object-cover"
+                            fallback={
+                              <span className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                                {copForm.namaLeader ? getInitials(copForm.namaLeader) : 'CP'}
+                              </span>
+                            }
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#173B65] dark:text-slate-100 truncate">
+                            Foto Pegawai (Tampil di Landing Page)
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {copForm.leaderEmployeeId && employeeMap.get(copForm.leaderEmployeeId)?.photoUrl
+                              ? 'Foto otomatis disinkronkan dari Data Pegawai SIMAP'
+                              : copForm.leaderPhotoUrl
+                              ? 'Foto kustom pegawai terunggah'
+                              : 'Pilih pegawai untuk sinkronisasi foto otomatis atau unggah foto'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:bg-[#EAF6FC] dark:hover:bg-slate-800 cursor-pointer transition-colors">
+                          {uploadingCopPhoto ? (
+                            <>
+                              <Loader2 size={12} className="animate-spin" />
+                              Mengunggah...
+                            </>
+                          ) : (
+                            <>
+                              <Camera size={12} />
+                              {copForm.leaderPhotoUrl ? 'Ganti Foto' : 'Upload Foto'}
+                            </>
+                          )}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingCopPhoto}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleUploadCopPhoto(f);
+                              e.target.value = '';
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                        {copForm.leaderPhotoUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setCopForm((p) => ({ ...p, leaderPhotoUrl: '' }))}
+                            className="text-[11px] font-bold text-red-500 hover:underline px-1"
+                          >
+                            Hapus
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -2105,7 +2517,13 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={saving || uploadingFile || uploadingPhotoSlot !== null}
+                    disabled={
+                      saving ||
+                      uploadingFile ||
+                      uploadingFlyer ||
+                      uploadingCopPhoto ||
+                      uploadingPhotoSlot !== null
+                    }
                     className="inline-flex items-center gap-2 px-5 py-2.5 pln-cta-gradient text-white rounded-xl text-xs font-extrabold uppercase tracking-wider shadow-sm hover:brightness-105 disabled:opacity-50"
                   >
                     {saving && <Loader2 size={14} className="animate-spin" />}
@@ -2197,13 +2615,31 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4 border-y border-slate-100 dark:border-slate-800 text-xs">
                 {section === 'knowledge-sharing' && (
                   <>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Nama Pemateri</p>
-                      <p className="font-bold text-[#173B65] dark:text-slate-100 mt-0.5">
-                        {(detailItem.pemateriEmployeeId &&
-                          employeeMap.get(detailItem.pemateriEmployeeId)?.fullName) ||
-                          detailItem.namaPemateri}
-                      </p>
+                    <div className="sm:col-span-2 flex items-center gap-3 p-3 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <div className="w-12 h-12 rounded-full overflow-hidden bg-white dark:bg-slate-900 border border-[#0072BC]/25 flex items-center justify-center shrink-0">
+                        <StoredImage
+                          src={resolveEmployeePhoto(
+                            detailItem.pemateriEmployeeId,
+                            detailItem.pemateriPhotoUrl,
+                            detailItem.namaPemateri
+                          )}
+                          alt={`Foto ${detailItem.namaPemateri}`}
+                          className="w-full h-full object-cover"
+                          fallback={
+                            <span className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                              {getInitials(detailItem.namaPemateri)}
+                            </span>
+                          }
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Nama Pemateri</p>
+                        <p className="font-bold text-[#173B65] dark:text-slate-100 mt-0.5">
+                          {(detailItem.pemateriEmployeeId &&
+                            employeeMap.get(detailItem.pemateriEmployeeId)?.fullName) ||
+                            detailItem.namaPemateri}
+                        </p>
+                      </div>
                     </div>
                     <div>
                       <p className="text-[10px] font-bold uppercase text-slate-400">
@@ -2221,7 +2657,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                         {detailItem.metodePelaksanaan}
                       </p>
                     </div>
-                    <div>
+                    <div className="sm:col-span-2">
                       <p className="text-[10px] font-bold uppercase text-slate-400">
                         Lokasi Pelaksanaan
                       </p>
@@ -2229,18 +2665,53 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                         {detailItem.lokasiPelaksanaan}
                       </p>
                     </div>
+                    {detailItem.flyerUrl && (
+                      <div className="sm:col-span-2 space-y-1.5">
+                        <p className="text-[10px] font-bold uppercase text-slate-400">
+                          Flyer / Banner Knowledge Sharing (9:16)
+                        </p>
+                        <div className="w-40 aspect-[9/16] rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                          <StoredImage
+                            src={detailItem.flyerUrl}
+                            alt={`Flyer ${detailItem.judulMateri}`}
+                            className="w-full h-full object-cover"
+                            fallback={null}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 
                 {section === 'cop' && (
                   <>
-                    <div>
-                      <p className="text-[10px] font-bold uppercase text-slate-400">
-                        Leader / Fasilitator
-                      </p>
-                      <p className="font-bold text-[#173B65] dark:text-slate-100 mt-0.5">
-                        {detailItem.namaLeader}
-                      </p>
+                    <div className="sm:col-span-2 flex items-center gap-3 p-3 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70">
+                      <div className="w-12 h-12 rounded-full overflow-hidden bg-white dark:bg-slate-900 border border-[#0072BC]/25 flex items-center justify-center shrink-0">
+                        <StoredImage
+                          src={resolveEmployeePhoto(
+                            detailItem.leaderEmployeeId,
+                            detailItem.leaderPhotoUrl,
+                            detailItem.namaLeader
+                          )}
+                          alt={`Foto ${detailItem.namaLeader}`}
+                          className="w-full h-full object-cover"
+                          fallback={
+                            <span className="text-xs font-extrabold text-[#0072BC] dark:text-[#72C8F1]">
+                              {getInitials(detailItem.namaLeader)}
+                            </span>
+                          }
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase text-slate-400">
+                          Leader / Fasilitator (Pegawai)
+                        </p>
+                        <p className="font-bold text-[#173B65] dark:text-slate-100 mt-0.5">
+                          {(detailItem.leaderEmployeeId &&
+                            employeeMap.get(detailItem.leaderEmployeeId)?.fullName) ||
+                            detailItem.namaLeader}
+                        </p>
+                      </div>
                     </div>
                     <div>
                       <p className="text-[10px] font-bold uppercase text-slate-400">Bidang</p>
@@ -2255,7 +2726,7 @@ const KnowledgeGovernanceView: React.FC<KnowledgeGovernanceViewProps> = ({
                       </p>
                     </div>
                     {detailItem.lokasi && (
-                      <div>
+                      <div className="sm:col-span-2">
                         <p className="text-[10px] font-bold uppercase text-slate-400">Lokasi</p>
                         <p className="font-bold text-[#173B65] dark:text-slate-100 mt-0.5">
                           {detailItem.lokasi}

@@ -36,10 +36,13 @@ export interface KsfInput {
   namaPemateri: string;
   pemateriNip?: string | null;
   pemateriUnit?: string | null;
+  pemateriPhotoUrl?: string | null;
   judulMateri: string;
   tanggalPelaksanaan: string;
   lokasiPelaksanaan: string;
   metodePelaksanaan: KsfExecutionMethod;
+  flyerUrl?: string | null;
+  flyerFileName?: string | null;
   evidenceUrl?: string | null;
   evidenceFileName?: string | null;
 }
@@ -48,6 +51,7 @@ export interface CopInput {
   judulTopik: string;
   leaderEmployeeId?: string | null;
   namaLeader: string;
+  leaderPhotoUrl?: string | null;
   bidang: string;
   tanggalPelaksanaan: string;
   lokasi?: string | null;
@@ -103,16 +107,18 @@ export interface BoardRegulationInput {
 
 export const usePublicKnowledgeShowcase = () => {
   const [ksfList, setKsfList] = useState<KnowledgeSharingForum[]>([]);
+  const [copList, setCopList] = useState<CommunityOfPractice[]>([]);
   const [innovationList, setInnovationList] = useState<InnovationRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let ksfLoaded = false;
+    let copLoaded = false;
     let inoLoaded = false;
 
     const finishLoading = () => {
-      if (ksfLoaded && inoLoaded) setLoading(false);
+      if (ksfLoaded && copLoaded && inoLoaded) setLoading(false);
     };
 
     const unsubKsf = onSnapshot(
@@ -126,6 +132,21 @@ export const usePublicKnowledgeShowcase = () => {
         console.warn('Public KSF snapshot warning:', err.message);
         setError('Sebagian data forum belum dapat dimuat.');
         ksfLoaded = true;
+        finishLoading();
+      }
+    );
+
+    const unsubCop = onSnapshot(
+      query(collection(db, 'community_of_practices'), orderBy('tanggalPelaksanaan', 'desc')),
+      (snap) => {
+        setCopList(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as CommunityOfPractice[]);
+        copLoaded = true;
+        finishLoading();
+      },
+      (err) => {
+        console.warn('Public CoP snapshot warning:', err.message);
+        setError('Sebagian data Community Of Practice belum dapat dimuat.');
+        copLoaded = true;
         finishLoading();
       }
     );
@@ -147,11 +168,12 @@ export const usePublicKnowledgeShowcase = () => {
 
     return () => {
       unsubKsf();
+      unsubCop();
       unsubIno();
     };
   }, []);
 
-  return { ksfList, innovationList, loading, error };
+  return { ksfList, copList, innovationList, loading, error };
 };
 
 export const useKnowledgeGovernance = (enabled: boolean) => {
@@ -252,10 +274,13 @@ export const useKnowledgeGovernance = (enabled: boolean) => {
       namaPemateri: clampStr(input.namaPemateri, 256),
       pemateriNip: clampNullable(input.pemateriNip, 64),
       pemateriUnit: clampNullable(input.pemateriUnit, 256),
+      pemateriPhotoUrl: clampNullable(input.pemateriPhotoUrl, 1024),
       judulMateri: clampStr(input.judulMateri, 300),
       tanggalPelaksanaan: clampStr(input.tanggalPelaksanaan, 32),
       lokasiPelaksanaan: clampStr(input.lokasiPelaksanaan, 256),
       metodePelaksanaan: input.metodePelaksanaan,
+      flyerUrl: clampNullable(input.flyerUrl, 1024),
+      flyerFileName: clampNullable(input.flyerFileName, 256),
       evidenceUrl: clampNullable(input.evidenceUrl, 1024),
       evidenceFileName: clampNullable(input.evidenceFileName, 256),
     };
@@ -319,6 +344,7 @@ export const useKnowledgeGovernance = (enabled: boolean) => {
       judulTopik: clampStr(input.judulTopik, 300),
       leaderEmployeeId: clampNullable(input.leaderEmployeeId, 128),
       namaLeader: clampStr(input.namaLeader, 256),
+      leaderPhotoUrl: clampNullable(input.leaderPhotoUrl, 1024),
       bidang: clampStr(input.bidang, 128),
       tanggalPelaksanaan: clampStr(input.tanggalPelaksanaan, 32),
       lokasi: clampNullable(input.lokasi, 256),

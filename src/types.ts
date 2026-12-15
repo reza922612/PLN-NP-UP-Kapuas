@@ -348,10 +348,13 @@ export interface KnowledgeSharingForum {
   namaPemateri: string;
   pemateriNip?: string | null;
   pemateriUnit?: string | null;
+  pemateriPhotoUrl?: string | null;
   judulMateri: string;
   tanggalPelaksanaan: string;
   lokasiPelaksanaan: string;
   metodePelaksanaan: KsfExecutionMethod;
+  flyerUrl?: string | null;
+  flyerFileName?: string | null;
   evidenceUrl?: string | null;
   evidenceFileName?: string | null;
   createdByUid: string;
@@ -364,6 +367,7 @@ export interface CommunityOfPractice {
   judulTopik: string;
   leaderEmployeeId?: string | null;
   namaLeader: string;
+  leaderPhotoUrl?: string | null;
   bidang: string;
   tanggalPelaksanaan: string;
   lokasi?: string | null;
