@@ -4,6 +4,7 @@ import { createServer as createViteServer } from "vite";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { registerSimapAiRoutes } from "./server/aiRoutes.js";
 
 dotenv.config();
 if (fs.existsSync(path.join(process.cwd(), ".env.local"))) {
@@ -529,8 +530,15 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  // JSON parsing middleware
-  app.use(express.json({ limit: "64kb" }));
+  // JSON parsing middleware (skip /api/ai/* which mounts its own 2mb parser)
+  const defaultJsonParser = express.json({ limit: "64kb" });
+  app.use((req, res, next) => {
+    if (req.path.startsWith("/api/ai/") || req.path === "/api/ai") {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
 
   // Explicit CORS support for /api/* when frontend calls from an external or static host
   const configuredOrigins = (process.env.CORS_ALLOWED_ORIGIN || "")
@@ -566,6 +574,8 @@ async function startServer() {
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok", time: new Date().toISOString() });
   });
+
+  registerSimapAiRoutes(app, verifyFirebaseIdToken);
 
   // WhatsApp Gateway readiness status (no secrets exposed)
   app.get("/api/whatsapp/status", async (req, res) => {

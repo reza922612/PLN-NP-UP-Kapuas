@@ -46,6 +46,7 @@ import { useActivityLogs } from './hooks/useActivityLogs';
 import { extractEvaluatedCertifications } from './lib/certificationStatus';
 import { formatDistanceToNow } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
+import SimapAiAssistant from './components/ai/SimapAiAssistant';
 
 const TAB_TITLES: Record<string, string> = {
   dashboard: 'Dashboard Executive',
@@ -748,6 +749,25 @@ const MainApp: React.FC = () => {
         }}
       />
       <BroadcastToastContainer enabled={!!user && !!profile && !biometricEnrollmentActive} />
+      {isDashboardUser && !biometricEnrollmentActive && user && profile && (
+        <SimapAiAssistant
+          role={profile.role}
+          userUid={user.uid}
+          userEmail={user.email || profile.email}
+          userName={profile.displayName || user.email || 'Pengguna SIMAP'}
+          employeeId={profile.employeeId}
+          employees={employees}
+          units={units}
+          activeTab={activeTab}
+          onNavigateTab={(tab) => {
+            if (tab === 'dashboard' || TAB_TITLES[tab]) {
+              setSelectedEmployee(null);
+              setEditingEmployee(null);
+              setActiveTab(tab);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -162,7 +162,8 @@ export type ActivityEntityType =
   | 'land_record'
   | 'employee_history'
   | 'power_plant'
-  | 'social_media';
+  | 'social_media'
+  | 'ai_assistant';
 
 export type PowerPlantSystem =
   | 'Sistem Khatulistiwa'
@@ -1948,4 +1949,167 @@ export interface SocialMediaPost {
   updatedByName?: string;
   createdAt?: any;
   updatedAt?: any;
+}
+
+// --- SIMAP AI Assistant Types ---
+
+export type AiModelId = 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
+
+export type AiQuickCategory =
+  | 'DATA_PEGAWAI'
+  | 'WORKFORCE_PLANNING'
+  | 'ADMINISTRASI'
+  | 'GENERAL_AFFAIRS'
+  | 'CSR_TJSL'
+  | 'ANALISIS_MANAJEMEN';
+
+export type AiIntentType =
+  | 'qa'
+  | 'analytics'
+  | 'document_draft'
+  | 'knowledge_search'
+  | 'attachment_qa';
+
+export type AiDocumentDraftType =
+  | 'Surat Penugasan'
+  | 'Nota Dinas'
+  | 'Undangan Rapat'
+  | 'Pengumuman WhatsApp Group'
+  | 'Berita Acara'
+  | 'TOR / KAK Kegiatan'
+  | 'RAB'
+  | 'Laporan Kegiatan'
+  | 'Laporan Evaluasi'
+  | 'Laporan Kajian FTK dan WLA'
+  | 'Laporan TJSL / CSR'
+  | 'Materi Presentasi';
+
+export interface AiChartSeries {
+  dataKey: string;
+  label: string;
+  color?: string;
+}
+
+export interface AiChartSpec {
+  title: string;
+  subtitle?: string;
+  type: 'bar' | 'line' | 'pie';
+  xKey: string;
+  series: AiChartSeries[];
+  data: Array<Record<string, string | number>>;
+}
+
+export interface AiTableSpec {
+  title?: string;
+  columns: string[];
+  rows: string[][];
+}
+
+export interface AiSourceReference {
+  module: string;
+  title: string;
+  detail?: string;
+  targetTab?: string;
+  url?: string;
+  documentNumber?: string;
+  documentDate?: string;
+}
+
+export interface AiDocumentDraft {
+  documentType: AiDocumentDraftType | string;
+  title: string;
+  subtitle?: string;
+  recipient?: string;
+  senderUnit?: string;
+  bodyMarkdown: string;
+  placeholdersNote?: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAtIso: string;
+  category?: AiQuickCategory;
+  intent?: AiIntentType;
+  model?: string;
+  attachmentName?: string;
+  chart?: AiChartSpec | null;
+  table?: AiTableSpec | null;
+  sources?: AiSourceReference[];
+  documentDraft?: AiDocumentDraft | null;
+  followUpPrompts?: string[];
+  feedback?: 'helpful' | 'not_helpful' | null;
+  isError?: boolean;
+}
+
+export interface AiSettingsConfig {
+  settingId: 'config';
+  enabled: boolean;
+  model: AiModelId;
+  systemPrompt: string;
+  allowedRoles: Record<UserRole, boolean>;
+  knowledgeScopes: {
+    sop: boolean;
+    regulasi: boolean;
+    perdir: boolean;
+    publications: boolean;
+    ksf: boolean;
+    cop: boolean;
+    inovasi: boolean;
+  };
+  dailyQuotaPerUser: number;
+  maxInputChars: number;
+  retentionDays: number;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: any;
+}
+
+export interface AiConversationRecord {
+  id?: string;
+  conversationId: string;
+  ownerUid: string;
+  ownerEmail: string;
+  ownerRole: UserRole;
+  title: string;
+  messageCount: number;
+  lastMessagePreview?: string;
+  messagesJson: string;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface AiFeedbackRecord {
+  id?: string;
+  feedbackId: string;
+  conversationId: string;
+  messageId: string;
+  rating: 'helpful' | 'not_helpful';
+  comment?: string | null;
+  userPromptSnippet: string;
+  assistantResponseSnippet: string;
+  model: string;
+  category: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: UserRole;
+  createdAt?: any;
+}
+
+export interface AiUsageLogRecord {
+  id?: string;
+  logId: string;
+  actorUid: string;
+  actorName: string;
+  actorRole: UserRole;
+  model: string;
+  category: string;
+  intent: AiIntentType;
+  status: 'success' | 'error' | 'blocked';
+  latencyMs: number;
+  estimatedTokens: number;
+  errorMessage?: string | null;
+  dateKey: string;
+  createdAt?: any;
 }

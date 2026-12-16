@@ -31,9 +31,10 @@ import KnowledgeGovernanceView from '../knowledge/KnowledgeGovernanceView';
 import VehicleLoanManagement from '../vehicle/VehicleLoanManagement';
 import LetterNumberManagement from '../letter/LetterNumberManagement';
 import AtkManagement from '../atk/AtkManagement';
+import SimapAiAssistant from '../ai/SimapAiAssistant';
 
 const EmployeeDashboard: React.FC = () => {
-  const { profile, refreshProfile } = useAuth();
+  const { user, profile, refreshProfile } = useAuth();
   const [employeeData, setEmployeeData] = useState<Employee | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -388,6 +389,50 @@ const EmployeeDashboard: React.FC = () => {
         </div>
         </div>
       </div>
+
+      {user && profile && (
+        <SimapAiAssistant
+          role="employee"
+          userUid={user.uid}
+          userEmail={user.email || profile.email}
+          userName={employeeData.fullName || profile.displayName || user.email || 'Pegawai SIMAP'}
+          employeeId={profile.employeeId || employeeData.id}
+          employees={[employeeData]}
+          singleEmployeeData={employeeData}
+          units={[]}
+          activeTab={activeTab}
+          onNavigateTab={(tab) => {
+            if (
+              tab === 'knowledge-sharing' ||
+              tab === 'cop' ||
+              tab === 'inovasi' ||
+              tab === 'sop' ||
+              tab === 'regulasi' ||
+              tab === 'peraturan-direksi'
+            ) {
+              setKnowledgeSection(tab as KnowledgeSectionType);
+              setActiveTab('knowledge');
+              return;
+            }
+            if (tab === 'employees' || tab === 'dashboard' || tab === 'certifications') {
+              setActiveTab('overview');
+              return;
+            }
+            if (
+              tab === 'overview' ||
+              tab === 'edit' ||
+              tab === 'biometric' ||
+              tab === 'sppd' ||
+              tab === 'letter-numbers' ||
+              tab === 'vehicles' ||
+              tab === 'atk' ||
+              tab === 'knowledge'
+            ) {
+              setActiveTab(tab);
+            }
+          }}
+        />
+      )}
     </div>
   );
 };

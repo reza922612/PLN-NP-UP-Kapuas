@@ -135,7 +135,7 @@
       "type": "object",
       "properties": {
         "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE"] },
-        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record", "employee_history", "power_plant", "social_media"] },
+        "entityType": { "type": "string", "enum": ["employee", "mutation", "unit", "system", "sppd", "knowledge", "publikasi", "vehicle", "letter_number", "atk", "org_structure", "ftk_ideal", "workforce_planning", "wla", "tad", "land_record", "employee_history", "power_plant", "social_media", "ai_assistant"] },
         "entityId": { "type": "string", "maxLength": 128 },
         "entityName": { "type": "string", "maxLength": 256 },
         "description": { "type": "string", "maxLength": 512 },
@@ -1873,6 +1873,86 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["postId", "accountId", "platform", "mediaType", "title", "caption", "postUrl", "publishedAt", "sourceType", "isPublished", "updatedByUid", "updatedByName", "createdAt", "updatedAt"]
+    },
+    "AiSettingsConfig": {
+      "title": "AiSettingsConfig",
+      "description": "Konfigurasi operasional SIMAP AI Assistant oleh Admin/Super Admin tanpa menyimpan API key",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "enum": ["config"] },
+        "enabled": { "type": "boolean" },
+        "model": { "type": "string", "enum": ["gemini-4-hydrogen", "gemini-3.5-flash-lite"] },
+        "systemPrompt": { "type": "string", "maxLength": 4000 },
+        "allowedRoles": { "type": "object" },
+        "knowledgeScopes": { "type": "object" },
+        "dailyQuotaPerUser": { "type": "number" },
+        "maxInputChars": { "type": "number" },
+        "retentionDays": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "enabled", "model", "systemPrompt", "allowedRoles", "knowledgeScopes", "dailyQuotaPerUser", "maxInputChars", "retentionDays", "updatedByUid", "updatedByName", "updatedAt"]
+    },
+    "AiConversation": {
+      "title": "AiConversation",
+      "description": "Riwayat sesi percakapan SIMAP AI Assistant milik pengguna terautentikasi",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "ownerRole": { "type": "string", "enum": ["super_admin", "admin", "viewer", "employee"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "messageCount": { "type": "number" },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "messagesJson": { "type": "string", "maxLength": 300000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["conversationId", "ownerUid", "ownerEmail", "ownerRole", "title", "messageCount", "messagesJson", "createdAt", "updatedAt"]
+    },
+    "AiFeedback": {
+      "title": "AiFeedback",
+      "description": "Penilaian Helpful / Not Helpful terhadap jawaban SIMAP AI Assistant",
+      "type": "object",
+      "properties": {
+        "feedbackId": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "rating": { "type": "string", "enum": ["helpful", "not_helpful"] },
+        "comment": { "type": "string", "maxLength": 500 },
+        "userPromptSnippet": { "type": "string", "maxLength": 300 },
+        "assistantResponseSnippet": { "type": "string", "maxLength": 500 },
+        "model": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 64 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "viewer", "employee"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["feedbackId", "conversationId", "messageId", "rating", "userPromptSnippet", "assistantResponseSnippet", "model", "category", "actorUid", "actorName", "actorRole", "createdAt"]
+    },
+    "AiUsageLog": {
+      "title": "AiUsageLog",
+      "description": "Log penggunaan, latensi, estimasi token, dan status galat SIMAP AI Assistant",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 256 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "viewer", "employee"] },
+        "model": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 64 },
+        "intent": { "type": "string", "enum": ["qa", "analytics", "document_draft", "knowledge_search", "attachment_qa"] },
+        "status": { "type": "string", "enum": ["success", "error", "blocked"] },
+        "latencyMs": { "type": "number" },
+        "estimatedTokens": { "type": "number" },
+        "errorMessage": { "type": "string", "maxLength": 400 },
+        "dateKey": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "actorName", "actorRole", "model", "category", "intent", "status", "latencyMs", "estimatedTokens", "dateKey", "createdAt"]
     }
   },
   "firestore": {
@@ -2139,6 +2219,22 @@
     "social_media_posts/{postId}": {
       "schema": "SocialMediaPost",
       "description": "Cache dan kurasi metadata konten media sosial resmi untuk Landing Page Social Hub"
+    },
+    "ai_settings/{settingId}": {
+      "schema": "AiSettingsConfig",
+      "description": "Konfigurasi operasional SIMAP AI Assistant"
+    },
+    "ai_conversations/{conversationId}": {
+      "schema": "AiConversation",
+      "description": "Sesi percakapan pribadi pengguna dengan SIMAP AI Assistant"
+    },
+    "ai_feedback/{feedbackId}": {
+      "schema": "AiFeedback",
+      "description": "Umpan balik kualitas jawaban SIMAP AI Assistant"
+    },
+    "ai_usage_logs/{logId}": {
+      "schema": "AiUsageLog",
+      "description": "Log monitoring penggunaan dan kuota SIMAP AI Assistant"
     }
   }
 }

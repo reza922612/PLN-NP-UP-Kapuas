@@ -51,6 +51,7 @@ import { ATK_UNIT_OPTIONS } from '../../data/atkConstants';
 import { PageHeader, SectionCard } from '../common/DashboardUI';
 import BiometricSettingsCard from '../common/BiometricSettingsCard';
 import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
+import { SimapAiAdminPanel } from '../ai/SimapAiAdminPanel';
 import {
   SIMAP_WHATSAPP_DISPLAY,
   SIMAP_WHATSAPP_NUMBER_LOCAL,
@@ -1505,6 +1506,8 @@ const SettingsView: React.FC = () => {
           )}
         </SectionCard>
       )}
+
+      {isAdmin && <SimapAiAdminPanel />}
 
       {/* Modal Tautkan Akun dengan Data Pegawai */}
       {isAdmin && linkingTargetUser && (
