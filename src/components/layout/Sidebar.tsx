@@ -30,6 +30,7 @@ import {
   UserCheck,
   MapPin,
   Share2,
+  HeartHandshake,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import SimapLogo from '../common/SimapLogo';
@@ -97,6 +98,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       group: 'Publikasi Landing Page',
       items: [
         { id: 'publications', label: 'Berita, Pengumuman & TJSL', icon: Newspaper },
+        { id: 'csr-gallery', label: 'CSR Gallery', icon: HeartHandshake },
         {
           id: 'social-media',
           label: 'Social Media Hub',

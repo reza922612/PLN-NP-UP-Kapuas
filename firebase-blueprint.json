@@ -1953,6 +1953,59 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["logId", "actorUid", "actorName", "actorRole", "model", "category", "intent", "status", "latencyMs", "estimatedTokens", "dateKey", "createdAt"]
+    },
+    "CsrProgram": {
+      "title": "CsrProgram",
+      "description": "Dokumentasi kegiatan Corporate Social Responsibility (CSR) dan TJSL PT PLN Nusantara Power UP Kapuas",
+      "type": "object",
+      "properties": {
+        "csrId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 180 },
+        "judul": { "type": "string", "maxLength": 240 },
+        "kategori": { "type": "string", "enum": ["Sosial", "Pendidikan", "Lingkungan", "Pemberdayaan UMK", "Lainnya"] },
+        "tanggalKegiatan": { "type": "string", "maxLength": 32 },
+        "tahun": { "type": "number" },
+        "lokasi": { "type": "string", "maxLength": 200 },
+        "ringkasan": { "type": "string", "maxLength": 500 },
+        "deskripsi": { "type": "string", "maxLength": 6000 },
+        "latarBelakang": { "type": "string", "maxLength": 3000 },
+        "tujuanProgram": { "type": "string", "maxLength": 3000 },
+        "penerimaManfaat": { "type": "string", "maxLength": 500 },
+        "jumlahPenerimaManfaat": { "type": "number" },
+        "anggaranTerealisasi": { "type": "number" },
+        "bentukBantuan": { "type": "string", "maxLength": 1000 },
+        "hasilKegiatan": { "type": "string", "maxLength": 3000 },
+        "mitraPelaksana": { "type": "string", "maxLength": 500 },
+        "coverImageUrl": { "type": "string", "maxLength": 1024 },
+        "coverAltText": { "type": "string", "maxLength": 300 },
+        "videoUrl": { "type": "string", "maxLength": 1024 },
+        "videoThumbnailUrl": { "type": "string", "maxLength": 1024 },
+        "mediaItems": { "type": "array", "description": "Maksimal 15 item foto/video tervalidasi per kegiatan CSR" },
+        "consentApproved": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "isFeatured": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["csrId", "slug", "judul", "kategori", "tanggalKegiatan", "tahun", "lokasi", "ringkasan", "deskripsi", "mediaItems", "consentApproved", "status", "isFeatured", "sortOrder", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CsrGallerySettings": {
+      "title": "CsrGallerySettings",
+      "description": "Pengaturan tampilan CSR Gallery pada Landing Page SIMAP UP Kapuas",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "enum": ["config"] },
+        "landingLimit": { "type": "number" },
+        "featuredCsrId": { "type": "string", "maxLength": 128 },
+        "showStatistics": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 256 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "landingLimit", "showStatistics", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -2235,6 +2288,14 @@
     "ai_usage_logs/{logId}": {
       "schema": "AiUsageLog",
       "description": "Log monitoring penggunaan dan kuota SIMAP AI Assistant"
+    },
+    "csr_programs/{csrId}": {
+      "schema": "CsrProgram",
+      "description": "Dokumentasi kegiatan CSR/TJSL PT PLN Nusantara Power UP Kapuas untuk galeri publik dan pengelolaan admin"
+    },
+    "csr_settings/{settingId}": {
+      "schema": "CsrGallerySettings",
+      "description": "Konfigurasi jumlah tampilan, program unggulan, dan visibilitas statistik CSR Gallery"
     }
   }
 }

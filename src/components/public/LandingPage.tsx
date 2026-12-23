@@ -39,6 +39,7 @@ import { StoredFileLink, StoredImage } from '../common/StoredFileUI';
 import LandingInfographic from './LandingInfographic';
 import PowerNetworkMapSection from './PowerNetworkMapSection';
 import { SocialMediaHubSection } from './SocialMediaHubSection';
+import { CsrGallerySection } from './CsrGallerySection';
 import UnitLocationMap from './UnitLocationMap';
 import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import { usePublicStats } from '../../hooks/usePublicStats';
@@ -70,9 +71,14 @@ const COMMAND_IMAGE = '/src/assets/images/kapuas_grid_control_1794932209715.jpg'
 interface LandingPageProps {
   onStart: () => void;
   onVerifyEmployee?: (employeeId: string) => void;
+  onOpenCsrGallery?: (slug?: string) => void;
 }
 
-const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) => {
+const LandingPage: React.FC<LandingPageProps> = ({
+  onStart,
+  onVerifyEmployee,
+  onOpenCsrGallery,
+}) => {
   const { stats, loading: statsLoading, error: statsError, refresh: refreshStats } = usePublicStats();
   const { ksfList, copList, innovationList, loading: publicKnowledgeLoading } =
     usePublicKnowledgeShowcase();
@@ -476,6 +482,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
               { label: 'Quick Access', target: '#quick-access' },
               { label: 'Peta Pembangkit', target: '#peta-pembangkit' },
               { label: 'Unit Layanan', target: '#unit-layanan' },
+              { label: 'CSR Gallery', target: '#csr-gallery' },
               { label: 'Informasi', target: '#informasi' },
               { label: 'Media Sosial', target: '#social-hub' },
             ].map((nav) => (
@@ -652,6 +659,7 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
                 { label: 'Infografis Data', target: '#infografis' },
                 { label: 'Peta Pembangkit Kalbar', target: '#peta-pembangkit' },
                 { label: 'Unit Layanan UP Kapuas', target: '#unit-layanan' },
+                { label: 'CSR Gallery', target: '#csr-gallery' },
                 { label: 'Knowledge Sharing & Inovasi', target: '#knowledge' },
                 { label: 'Berita & Agenda', target: '#informasi' },
                 { label: 'Social Media Hub', target: '#social-hub' },
@@ -1199,6 +1207,19 @@ const LandingPage: React.FC<LandingPageProps> = ({ onStart, onVerifyEmployee }) 
           </div>
         </div>
       </section>
+
+      {/* Corporate Social Responsibility (CSR / TJSL) Gallery */}
+      <CsrGallerySection
+        onOpenFullGallery={(slug) => {
+          if (onOpenCsrGallery) {
+            onOpenCsrGallery(slug);
+          } else {
+            const url = new URL(window.location.href);
+            url.searchParams.set('csr', slug || 'gallery');
+            window.location.href = url.toString();
+          }
+        }}
+      />
 
       {/* Public Showcase: Knowledge Sharing Forum, Community Of Practice & Inovasi */}
       <section

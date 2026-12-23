@@ -163,7 +163,8 @@ export type ActivityEntityType =
   | 'employee_history'
   | 'power_plant'
   | 'social_media'
-  | 'ai_assistant';
+  | 'ai_assistant'
+  | 'csr_gallery';
 
 export type PowerPlantSystem =
   | 'Sistem Khatulistiwa'
@@ -2113,3 +2114,82 @@ export interface AiUsageLogRecord {
   dateKey: string;
   createdAt?: any;
 }
+
+// --- Corporate Social Responsibility (CSR) Gallery Types ---
+
+export type CsrCategory =
+  | 'Sosial'
+  | 'Pendidikan'
+  | 'Lingkungan'
+  | 'Pemberdayaan UMK'
+  | 'Lainnya';
+
+export const CSR_CATEGORIES: CsrCategory[] = [
+  'Sosial',
+  'Pendidikan',
+  'Lingkungan',
+  'Pemberdayaan UMK',
+  'Lainnya',
+];
+
+export type CsrPublishStatus = 'draft' | 'published' | 'archived';
+
+export type CsrMediaType = 'image' | 'video';
+
+export interface CsrMediaItem {
+  id: string;
+  type: CsrMediaType;
+  url: string;
+  fileName?: string | null;
+  thumbnailUrl?: string | null;
+  altText: string;
+  caption?: string | null;
+  order: number;
+  isCover?: boolean;
+  durationLabel?: string | null;
+}
+
+export interface CsrProgram {
+  id?: string;
+  csrId: string;
+  slug: string;
+  judul: string;
+  kategori: CsrCategory;
+  tanggalKegiatan: string;
+  tahun: number;
+  lokasi: string;
+  ringkasan: string;
+  deskripsi: string;
+  latarBelakang?: string | null;
+  tujuanProgram?: string | null;
+  penerimaManfaat?: string | null;
+  jumlahPenerimaManfaat?: number | null;
+  anggaranTerealisasi?: number | null;
+  bentukBantuan?: string | null;
+  hasilKegiatan?: string | null;
+  mitraPelaksana?: string | null;
+  coverImageUrl?: string | null;
+  coverAltText?: string | null;
+  videoUrl?: string | null;
+  videoThumbnailUrl?: string | null;
+  mediaItems: CsrMediaItem[];
+  consentApproved: boolean;
+  status: CsrPublishStatus;
+  isFeatured: boolean;
+  sortOrder: number;
+  createdByUid: string;
+  createdByName?: string | null;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+export interface CsrGallerySettings {
+  settingId: 'config';
+  landingLimit: number;
+  featuredCsrId?: string | null;
+  showStatistics: boolean;
+  updatedByUid?: string;
+  updatedByName?: string;
+  updatedAt?: any;
+}
+

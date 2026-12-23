@@ -28,6 +28,7 @@ import BroadcastManagement from './components/dashboard/BroadcastManagement';
 import BroadcastToastContainer from './components/common/BroadcastToastContainer';
 import KnowledgeGovernanceView from './components/knowledge/KnowledgeGovernanceView';
 import PublicationManagementView from './components/dashboard/PublicationManagementView';
+import { CsrManagementView } from './components/dashboard/CsrManagementView';
 import SocialMediaAdminView from './components/dashboard/SocialMediaAdminView';
 import VehicleLoanManagement from './components/vehicle/VehicleLoanManagement';
 import LetterNumberManagement from './components/letter/LetterNumberManagement';
@@ -38,6 +39,7 @@ import WlaModule from './components/wla/WlaModule';
 import TadModule from './components/tad/TadModule';
 import LandModule from './components/land/LandModule';
 import LandingPage from './components/public/LandingPage';
+import { CsrGalleryPage } from './components/public/CsrGalleryPage';
 import PublicEmployeeVerify from './components/public/PublicEmployeeVerify';
 import EmployeeDashboard from './components/employee/EmployeeDashboard';
 import SimapLogo from './components/common/SimapLogo';
@@ -70,6 +72,7 @@ const TAB_TITLES: Record<string, string> = {
   regulasi: 'Data Regulasi',
   'peraturan-direksi': 'Peraturan Direksi',
   publications: 'Berita, Pengumuman & Agenda Kegiatan TJSL',
+  'csr-gallery': 'Corporate Social Responsibility (CSR) Gallery',
   'social-media': 'Social Media Integration Hub',
   'land-records': 'Data Pertanahan UP Kapuas',
   units: 'Peta & Data Pembangkit',
@@ -85,6 +88,10 @@ const MainApp: React.FC = () => {
   const [verifyEmployeeId, setVerifyEmployeeId] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('verify');
+  });
+  const [csrRouteSlug, setCsrRouteSlug] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('csr');
   });
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -147,6 +154,7 @@ const MainApp: React.FC = () => {
     const handlePopState = () => {
       const params = new URLSearchParams(window.location.search);
       setVerifyEmployeeId(params.get('verify'));
+      setCsrRouteSlug(params.get('csr'));
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -183,6 +191,24 @@ const MainApp: React.FC = () => {
     url.searchParams.delete('verify');
     window.history.pushState({}, '', url.toString());
     setVerifyEmployeeId(null);
+  };
+
+  const openCsrGallery = (slug?: string | null) => {
+    const target = slug || 'gallery';
+    const url = new URL(window.location.href);
+    url.searchParams.delete('verify');
+    url.searchParams.set('csr', target);
+    window.history.pushState({}, '', url.toString());
+    setVerifyEmployeeId(null);
+    setCsrRouteSlug(target);
+    window.scrollTo({ top: 0 });
+  };
+
+  const closeCsrGallery = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('csr');
+    window.history.pushState({}, '', url.toString());
+    setCsrRouteSlug(null);
   };
 
   const quotaBanner = (mapsQuotaExceeded || firestoreQuotaExceeded) ? (
@@ -234,6 +260,33 @@ const MainApp: React.FC = () => {
     );
   }
 
+  if (csrRouteSlug) {
+    return (
+      <>
+        {quotaBanner}
+        <CsrGalleryPage
+          initialSlug={csrRouteSlug}
+          onBackHome={closeCsrGallery}
+          onOpenPortal={() => {
+            closeCsrGallery();
+            setShowLogin(true);
+          }}
+          onSelectSlug={(slug) => {
+            const url = new URL(window.location.href);
+            if (slug) {
+              url.searchParams.set('csr', slug);
+              setCsrRouteSlug(slug);
+            } else {
+              url.searchParams.delete('csr');
+              setCsrRouteSlug(null);
+            }
+            window.history.replaceState({}, '', url.toString());
+          }}
+        />
+      </>
+    );
+  }
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F4F8FB] dark:bg-[#071120]">
@@ -249,6 +302,7 @@ const MainApp: React.FC = () => {
         <LandingPage
           onStart={() => setShowLogin(true)}
           onVerifyEmployee={openPublicVerification}
+          onOpenCsrGallery={openCsrGallery}
         />
       </>
     );
@@ -423,6 +477,8 @@ const MainApp: React.FC = () => {
             canManage={profile?.role === 'admin' || profile?.role === 'super_admin'}
           />
         );
+      case 'csr-gallery':
+        return <CsrManagementView />;
       case 'social-media':
         return (
           <SocialMediaAdminView

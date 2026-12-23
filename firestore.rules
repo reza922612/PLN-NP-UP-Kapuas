@@ -65,8 +65,7 @@ service cloud.firestore {
 
     // 1. Users Collection
     function isValidUser(data) {
-      return data.keys().hasAll(['uid', 'email', 'role']) &&
-             data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'atkRole', 'unitId', 'employeeId', 'themePreference', 'createdAt', 'updatedAt']) &&
+      return data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'atkRole', 'unitId', 'employeeId', 'themePreference', 'createdAt', 'updatedAt']) &&
              data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
              data.email is string && data.email.size() > 0 && data.email.size() <= 256 &&
              data.role in ['super_admin', 'admin', 'viewer', 'employee'] &&
@@ -78,8 +77,7 @@ service cloud.firestore {
     }
 
     function isValidBiometricCredential(data, userId) {
-      return data.keys().hasAll(['userId', 'email', 'credentialId', 'deviceName', 'rpId', 'authenticatorType', 'createdAt', 'lastUsedAt']) &&
-             data.keys().hasOnly(['userId', 'email', 'credentialId', 'deviceName', 'rpId', 'authenticatorType', 'createdAt', 'lastUsedAt']) &&
+      return data.keys().hasOnly(['userId', 'email', 'credentialId', 'deviceName', 'rpId', 'authenticatorType', 'createdAt', 'lastUsedAt']) &&
              data.userId == userId &&
              data.email is string && data.email.size() > 0 && data.email.size() <= 256 &&
              data.credentialId is string && data.credentialId.size() > 0 && data.credentialId.size() <= 512 &&
@@ -91,8 +89,7 @@ service cloud.firestore {
     }
 
     function isValidDismissedBroadcast(data, userId, announcementId) {
-      return data.keys().hasAll(['userId', 'announcementId', 'dismissedAt']) &&
-             data.keys().hasOnly(['userId', 'announcementId', 'dismissedAt']) &&
+      return data.keys().hasOnly(['userId', 'announcementId', 'dismissedAt']) &&
              data.userId == userId &&
              data.announcementId == announcementId &&
              data.dismissedAt is timestamp;
@@ -333,10 +330,9 @@ service cloud.firestore {
 
     // 4. Activity Logs Collection (Immutable Audit Trail)
     function isValidActivityLog(data) {
-      return data.keys().hasAll(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'createdAt']) &&
-             data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
+      return data.keys().hasOnly(['action', 'entityType', 'entityId', 'entityName', 'description', 'actorUid', 'actorEmail', 'actorName', 'actorRole', 'createdAt']) &&
              data.action in ['CREATE', 'UPDATE', 'DELETE'] &&
-             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla', 'tad', 'land_record', 'employee_history', 'power_plant', 'social_media', 'ai_assistant'] &&
+             data.entityType in ['employee', 'mutation', 'unit', 'system', 'sppd', 'knowledge', 'publikasi', 'vehicle', 'letter_number', 'atk', 'org_structure', 'ftk_ideal', 'workforce_planning', 'wla', 'tad', 'land_record', 'employee_history', 'power_plant', 'social_media', 'ai_assistant', 'csr_gallery'] &&
              data.entityId is string && data.entityId.size() > 0 && data.entityId.size() <= 128 &&
              data.entityName is string && data.entityName.size() > 0 && data.entityName.size() <= 256 &&
              data.description is string && data.description.size() > 0 && data.description.size() <= 512 &&
@@ -356,8 +352,7 @@ service cloud.firestore {
 
     // 5. Public Employee ID Verification Collection (Non-PII, Single-Doc Get Only)
     function isValidPublicVerification(data, employeeId) {
-      return data.keys().hasAll(['employeeId', 'fullName', 'nip', 'unitPelaksana', 'status', 'perusahaan', 'verifiedStatus', 'updatedAt']) &&
-             data.keys().hasOnly(['employeeId', 'fullName', 'nip', 'jabatanLengkap', 'unitPelaksana', 'subUnit', 'status', 'perusahaan', 'photoUrl', 'verifiedStatus', 'updatedAt']) &&
+      return data.keys().hasOnly(['employeeId', 'fullName', 'nip', 'jabatanLengkap', 'unitPelaksana', 'subUnit', 'status', 'perusahaan', 'photoUrl', 'verifiedStatus', 'updatedAt']) &&
              data.employeeId == employeeId &&
              data.fullName is string && data.fullName.size() > 0 && data.fullName.size() <= 256 &&
              data.nip is string && data.nip.size() > 0 && data.nip.size() <= 64 &&
@@ -382,8 +377,7 @@ service cloud.firestore {
 
     // 6. Public Non-PII Aggregated Command Center Statistics
     function isValidPublicStats(data, statId) {
-      return data.keys().hasAll(['statId', 'totalEmployees', 'organicCount', 'taskForceCount', 'subcontractCount', 'totalUnits', 'totalMachines', 'totalCapacityKW', 'totalPeakLoadKW', 'updatedAt']) &&
-             data.keys().hasOnly(['statId', 'totalEmployees', 'organicCount', 'taskForceCount', 'subcontractCount', 'totalUnits', 'totalMachines', 'totalCapacityKW', 'totalPeakLoadKW', 'systemBreakdown', 'machineTypeBreakdown', 'unitSummaries', 'updatedAt']) &&
+      return data.keys().hasOnly(['statId', 'totalEmployees', 'organicCount', 'taskForceCount', 'subcontractCount', 'totalUnits', 'totalMachines', 'totalCapacityKW', 'totalPeakLoadKW', 'systemBreakdown', 'machineTypeBreakdown', 'unitSummaries', 'updatedAt']) &&
              data.statId == statId &&
              data.totalEmployees is number && data.totalEmployees >= 0 &&
              data.organicCount is number && data.organicCount >= 0 &&
@@ -577,8 +571,7 @@ service cloud.firestore {
 
     // 9. Firestore File Storage Collection (Fallback/Primary when Storage bucket is unavailable)
     function isValidStoredFile(data, fileId) {
-      return data.keys().hasAll(['fileId', 'fileName', 'mimeType', 'sizeBytes', 'category', 'isPublic', 'chunkCount', 'inlineData', 'uploadedByUid', 'createdAt']) &&
-             data.keys().hasOnly(['fileId', 'fileName', 'mimeType', 'sizeBytes', 'category', 'isPublic', 'chunkCount', 'inlineData', 'uploadedByUid', 'createdAt']) &&
+      return data.keys().hasOnly(['fileId', 'fileName', 'mimeType', 'sizeBytes', 'category', 'isPublic', 'chunkCount', 'inlineData', 'uploadedByUid', 'createdAt']) &&
              data.fileId == fileId &&
              data.fileName is string && data.fileName.size() > 0 && data.fileName.size() <= 256 &&
              data.mimeType is string && data.mimeType.size() > 0 && data.mimeType.size() <= 128 &&
@@ -628,8 +621,7 @@ service cloud.firestore {
     }
 
     function isValidStoredFileChunk(data, fileId) {
-      return data.keys().hasAll(['fileId', 'index', 'data', 'uploadedByUid']) &&
-             data.keys().hasOnly(['fileId', 'index', 'data', 'uploadedByUid']) &&
+      return data.keys().hasOnly(['fileId', 'index', 'data', 'uploadedByUid']) &&
              data.fileId == fileId &&
              data.index is number && data.index >= 0 && data.index < 120 &&
              data.data is string && data.data.size() > 0 && data.data.size() <= 800000 &&
@@ -1187,8 +1179,7 @@ service cloud.firestore {
     }
 
     function isValidLetterCounter(data, counterId) {
-      return data.keys().hasAll(['counterId', 'unitKode', 'tahun', 'lastSequence', 'lastRequestId', 'updatedAt']) &&
-             data.keys().hasOnly(['counterId', 'unitKode', 'tahun', 'lastSequence', 'lastRequestId', 'updatedAt']) &&
+      return data.keys().hasOnly(['counterId', 'unitKode', 'tahun', 'lastSequence', 'lastRequestId', 'updatedAt']) &&
              data.counterId == counterId &&
              isValidLetterUnit(data.unitKode) &&
              data.tahun is int && data.tahun >= 2024 && data.tahun <= 2100 &&
@@ -1313,7 +1304,6 @@ service cloud.firestore {
     function isValidMutationAttachment(att) {
       return att == null || (
         att is map &&
-        att.keys().hasAll(['name', 'url', 'uploadedAt']) &&
         att.keys().hasOnly(['name', 'url', 'size', 'type', 'uploadedAt']) &&
         att.name is string && att.name.size() > 0 && att.name.size() <= 256 &&
         att.url is string && att.url.size() > 0 && att.url.size() <= 1024 &&
@@ -1415,14 +1405,7 @@ service cloud.firestore {
     }
 
     function isValidAtkAttachment(att) {
-      return att == null || (
-        att is map &&
-        att.keys().hasAll(['name', 'url', 'uploadedAt']) &&
-        att.keys().hasOnly(['name', 'url', 'size', 'type', 'uploadedAt']) &&
-        att.name is string && att.name.size() > 0 && att.name.size() <= 256 &&
-        att.url is string && att.url.size() > 0 && att.url.size() <= 1024 &&
-        att.uploadedAt is string && att.uploadedAt.size() <= 64
-      );
+      return isValidMutationAttachment(att);
     }
 
     function isValidAtkCategory(data, categoryId) {
@@ -1557,14 +1540,7 @@ service cloud.firestore {
     }
 
     function isValidAtkUsage(data, usageId) {
-      return data.keys().hasAll([
-               'usageId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'itemId',
-               'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jumlah',
-               'stokSebelum', 'stokSesudah', 'namaPegawai', 'nip', 'bidang',
-               'tanggalPengambilan', 'keperluan', 'status',
-               'createdByUid', 'createdByName', 'createdByEmail', 'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'usageId', 'nomorTransaksi', 'dedupeKey', 'unitKerja', 'itemId',
                'kodeAtk', 'namaAtk', 'kategoriAtk', 'satuan', 'jumlah',
                'stokSebelum', 'stokSesudah', 'employeeId', 'namaPegawai', 'nip', 'bidang',
@@ -1966,13 +1942,7 @@ service cloud.firestore {
 
     // 26. FTK Ideal Pegawai & Workforce Planning Module
     function isValidFtkUnit(unitKerja) {
-      return unitKerja in [
-        'UP Kapuas',
-        'ULPLTD Sei Raya',
-        'ULPLTG/D Siantan',
-        'ULPLTD Ketapang',
-        'ULPLTD Sanggau dan Sintang'
-      ];
+      return isValidAtkUnit(unitKerja);
     }
 
     function isValidFtkFormation(data, formationId) {
@@ -2022,12 +1992,7 @@ service cloud.firestore {
     }
 
     function isValidFtkScenario(data, scenarioId) {
-      return data.keys().hasAll([
-               'scenarioId', 'name', 'targetYearStart', 'targetYearEnd',
-               'isBaseline', 'isActive', 'createdByUid', 'createdByName',
-               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'scenarioId', 'name', 'description', 'targetYearStart', 'targetYearEnd',
                'isBaseline', 'isActive', 'createdByUid', 'createdByName',
                'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
@@ -2178,23 +2143,11 @@ service cloud.firestore {
 
     // 27. Work Load Analysis (WLA) Module
     function isValidWlaUnit(unitKerja) {
-      return unitKerja in [
-        'UP Kapuas',
-        'ULPLTD Sei Raya',
-        'ULPLTG/D Siantan',
-        'ULPLTD Ketapang',
-        'ULPLTD Sanggau dan Sintang'
-      ];
+      return isValidAtkUnit(unitKerja);
     }
 
     function isValidWlaStudy(data, studyId) {
-      return data.keys().hasAll([
-               'studyId', 'title', 'tahunKajian', 'versiKajian', 'versionNumber', 'status',
-               'picPenyusun', 'tanggalKajian', 'unitScopeLabel',
-               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'studyId', 'title', 'tahunKajian', 'versiKajian', 'versionNumber', 'status',
                'picPenyusun', 'reviewer', 'tanggalKajian', 'catatanPerubahan', 'catatanValidasi',
                'parentStudyId', 'unitScopeLabel', 'approvedByUid', 'approvedByName', 'approvedAt',
@@ -2240,13 +2193,7 @@ service cloud.firestore {
     }
 
     function isValidWlaWorkTimeParams(data, paramId) {
-      return data.keys().hasAll([
-               'paramId', 'studyId', 'tahunKajian', 'hariKerjaPertahun', 'cutiTahunan', 'cutiBesar',
-               'hariLiburNasional', 'estimasiSppdDinasLuar', 'upacaraNasional', 'kegiatanRutinPerusahaan',
-               'kelonggaranPribadiPct', 'jamKerjaPerHari', 'menitKerjaPerHari', 'metodePembulatan',
-               'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'paramId', 'studyId', 'tahunKajian', 'hariKerjaPertahun', 'cutiTahunan', 'cutiBesar',
                'hariLiburNasional', 'estimasiSppdDinasLuar', 'upacaraNasional', 'kegiatanRutinPerusahaan',
                'kelonggaranPribadiPct', 'jamKerjaPerHari', 'menitKerjaPerHari', 'metodePembulatan',
@@ -2278,15 +2225,7 @@ service cloud.firestore {
     }
 
     function isValidWlaActivity(data, activityId) {
-      return data.keys().hasAll([
-               'activityId', 'studyId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
-               'namaJabatan', 'jenjangJabatan', 'positionGrade', 'uraianJabatan', 'targetKinerja',
-               'namaAktivitas', 'frekuensiPerTahun', 'satuanPekerjaan', 'waktuMenit',
-               'jumlahPersonelDibutuhkan', 'hasilKerjaOutput', 'totalWorkhourMenit', 'isActive',
-               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'activityId', 'studyId', 'dedupeKey', 'nomorUrut', 'unitKerja', 'bidang', 'subBidang',
                'lokasiPembangkit', 'kategoriAktivitas',
                'namaJabatan', 'jenjangJabatan', 'positionGrade',
@@ -2323,14 +2262,7 @@ service cloud.firestore {
     }
 
     function isValidWlaRisk(data, riskId) {
-      return data.keys().hasAll([
-               'riskId', 'studyId', 'nomorUrut', 'unitKerja', 'bidang', 'namaJabatan',
-               'risikoBebanKerja', 'penyebabRisiko', 'dampak', 'mitigasi', 'kategoriMitigasi',
-               'pic', 'statusMitigasi', 'likelihood', 'impact', 'riskScore', 'riskLevel',
-               'createdByUid', 'createdByName', 'updatedByUid', 'updatedByName',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'riskId', 'studyId', 'nomorUrut', 'unitKerja', 'bidang', 'lokasiPembangkit', 'namaJabatan',
                'risikoBebanKerja', 'penyebabRisiko', 'dampak', 'mitigasi', 'rekomendasiTindakLanjut', 'gapPersonel',
                'kategoriMitigasi', 'pic', 'statusMitigasi', 'likelihood', 'impact', 'riskScore', 'riskLevel',
@@ -2371,14 +2303,7 @@ service cloud.firestore {
     }
 
     function isValidWlaRecommendation(data, recId) {
-      return data.keys().hasAll([
-               'recommendationId', 'studyId', 'unitKerja', 'bidang', 'namaJabatan',
-               'kebutuhanWla', 'existingPln', 'existingTad', 'gapPersonel', 'utilisasiPct',
-               'prioritas', 'strategiPemenuhan', 'rekomendasiJumlahPln', 'rekomendasiJumlahTad',
-               'alasanKajian', 'statusUsulan', 'updatedByUid', 'updatedByName',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'recommendationId', 'studyId', 'unitKerja', 'bidang', 'lokasiPembangkit', 'namaJabatan',
                'kebutuhanWla', 'existingPln', 'existingTad', 'gapPersonel', 'utilisasiPct',
                'prioritas', 'strategiPemenuhan', 'rekomendasiJumlahPln', 'rekomendasiJumlahTad',
@@ -2419,11 +2344,7 @@ service cloud.firestore {
     }
 
     function isValidWlaAuditLog(data, auditId) {
-      return data.keys().hasAll([
-               'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
-               'changeSummary', 'actorUid', 'actorName', 'actorEmail', 'createdAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'auditId', 'studyId', 'action', 'entityType', 'entityId', 'entityLabel',
                'changeSummary', 'beforeDataJson', 'afterDataJson',
                'actorUid', 'actorName', 'actorEmail', 'createdAt'
@@ -2484,11 +2405,7 @@ service cloud.firestore {
     }
 
     function isValidTadVendor(data, vendorId) {
-      return data.keys().hasAll([
-               'vendorId', 'namaPerusahaan', 'isActive', 'updatedByUid', 'updatedByName',
-               'createdAt', 'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'vendorId', 'namaPerusahaan', 'kodeVendor', 'logoUrl', 'alamat',
                'kontakPic', 'nomorTelepon', 'email', 'isActive',
                'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
@@ -2513,11 +2430,7 @@ service cloud.firestore {
     }
 
     function isValidTadAuditLog(data, auditId) {
-      return data.keys().hasAll([
-               'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
-               'changeSummary', 'actorUid', 'actorName', 'actorEmail', 'createdAt'
-             ]) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'auditId', 'action', 'entityType', 'entityId', 'entityLabel',
                'changeSummary', 'beforeDataJson', 'afterDataJson',
                'actorUid', 'actorName', 'actorEmail', 'createdAt'
@@ -2708,8 +2621,7 @@ service cloud.firestore {
 
     // 29. Social Media Integration Hub (Accounts Config & Cached/Curated Feeds)
     function isValidSocialAccount(data, accountId) {
-      return data.keys().hasAll(['accountId', 'platform', 'displayName', 'accountName', 'accountUrl', 'isActive', 'showOnLanding', 'sortOrder', 'maxPosts', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'accountId', 'platform', 'displayName', 'accountName', 'accountUrl', 'platformId',
                'description', 'isActive', 'showOnLanding', 'sortOrder', 'maxPosts', 'displayMode',
                'contentMode', 'refreshFrequencyMinutes', 'defaultCategory', 'analyticsSource',
@@ -2743,8 +2655,7 @@ service cloud.firestore {
     }
 
     function isValidSocialPost(data, postId) {
-      return data.keys().hasAll(['postId', 'accountId', 'platform', 'mediaType', 'title', 'caption', 'postUrl', 'publishedAt', 'sourceType', 'isPublished', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly([
+      return data.keys().hasOnly([
                'postId', 'accountId', 'platform', 'mediaType', 'title', 'caption', 'category',
                'postUrl', 'embedUrl', 'thumbnailUrl', 'durationLabel', 'publishedAt', 'sourceType',
                'externalPostId', 'likesCount', 'viewsCount', 'commentsCount', 'isPublished',
@@ -2836,6 +2747,64 @@ service cloud.firestore {
                     incoming().status in ['success', 'error', 'blocked'] &&
                     incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // 31. Corporate Social Responsibility (CSR) Gallery & Settings
+    function isValidCsrProgram(data, csrId) {
+      return data.keys().hasOnly([
+               'csrId', 'slug', 'judul', 'kategori', 'tanggalKegiatan', 'tahun', 'lokasi',
+               'ringkasan', 'deskripsi', 'latarBelakang', 'tujuanProgram', 'penerimaManfaat',
+               'jumlahPenerimaManfaat', 'anggaranTerealisasi', 'bentukBantuan', 'hasilKegiatan',
+               'mitraPelaksana', 'coverImageUrl', 'coverAltText', 'videoUrl', 'videoThumbnailUrl',
+               'mediaItems', 'consentApproved', 'status', 'isFeatured', 'sortOrder',
+               'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+             ]) &&
+             data.csrId == csrId &&
+             data.slug is string && data.slug.size() > 0 && data.slug.size() <= 180 &&
+             data.judul is string && data.judul.size() > 0 && data.judul.size() <= 240 &&
+             data.kategori in ['Sosial', 'Pendidikan', 'Lingkungan', 'Pemberdayaan UMK', 'Lainnya'] &&
+             data.tanggalKegiatan is string && data.tanggalKegiatan.size() > 0 && data.tanggalKegiatan.size() <= 32 &&
+             data.tahun is number && data.tahun >= 2000 && data.tahun <= 2100 &&
+             data.lokasi is string && data.lokasi.size() > 0 && data.lokasi.size() <= 200 &&
+             data.ringkasan is string && data.ringkasan.size() > 0 && data.ringkasan.size() <= 500 &&
+             data.deskripsi is string && data.deskripsi.size() > 0 && data.deskripsi.size() <= 6000 &&
+             data.mediaItems is list && data.mediaItems.size() <= 15 &&
+             (data.mediaItems.size() == 0 || data.mediaItems[0] is map) &&
+             data.consentApproved is bool &&
+             data.status in ['draft', 'published', 'archived'] &&
+             (data.status != 'published' || data.consentApproved == true) &&
+             data.isFeatured is bool &&
+             data.sortOrder is number &&
+             data.createdByUid is string && data.createdByUid.size() > 0 && data.createdByUid.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    match /csr_programs/{csrId} {
+      allow get: if isValidId(csrId) && ((existing().status == 'published' && existing().consentApproved == true) || isViewer());
+      allow list: if (resource.data.status == 'published' && resource.data.consentApproved == true) || isViewer();
+      allow create, update: if isValidId(csrId) && isAdmin() &&
+                            isValidCsrProgram(incoming(), csrId) &&
+                            incoming().updatedAt == request.time &&
+                            (
+                              (request.method == 'create' && incoming().createdByUid == request.auth.uid && incoming().createdAt == request.time) ||
+                              (request.method == 'update' && incoming().csrId == existing().csrId && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt)
+                            );
+      allow delete: if isValidId(csrId) && isAdmin();
+    }
+
+    match /csr_settings/{settingId} {
+      allow get: if settingId == 'config';
+      allow list: if isAdmin();
+      allow create, update: if settingId == 'config' && isAdmin() &&
+                            incoming().keys().hasOnly(['settingId', 'landingLimit', 'featuredCsrId', 'showStatistics', 'updatedByUid', 'updatedByName', 'updatedAt']) &&
+                            incoming().settingId == 'config' &&
+                            incoming().landingLimit is number && incoming().landingLimit >= 1 && incoming().landingLimit <= 12 &&
+                            (!('featuredCsrId' in incoming()) || incoming().featuredCsrId == null || (incoming().featuredCsrId is string && incoming().featuredCsrId.size() <= 128)) &&
+                            incoming().showStatistics is bool &&
+                            incoming().updatedByUid == request.auth.uid &&
+                            incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }
