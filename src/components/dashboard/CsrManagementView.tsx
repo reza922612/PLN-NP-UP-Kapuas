@@ -248,20 +248,54 @@ export const CsrManagementView: React.FC = () => {
       );
     }
 
+    const validFiles: File[] = [];
+    for (const file of selected) {
+      const validation = validateCsrMediaFile(file, 'image');
+      if (!validation.valid) {
+        errors.push(`${file.name}: ${validation.error}`);
+      } else {
+        validFiles.push(file);
+      }
+    }
+
+    if (validFiles.length === 0) {
+      if (errors.length > 0) setFormError(errors.join(' · '));
+      if (photoInputRef.current) photoInputRef.current.value = '';
+      return;
+    }
+
     setFormError(null);
     setUploading(true);
+    setUploadProgress(2);
 
-    try {
-      let existingImageCount = form.mediaItems.filter((m) => m.type === 'image').length;
-      for (let i = 0; i < selected.length; i += 1) {
-        const file = selected[i];
-        const validation = validateCsrMediaFile(file, 'image');
-        if (!validation.valid) {
-          errors.push(`${file.name}: ${validation.error}`);
-          continue;
-        }
-        setUploadLabel(`Mengunggah foto ${i + 1}/${selected.length}: ${file.name}`);
-        setUploadProgress(5);
+    const total = validFiles.length;
+    const currentJudul = form.judul.trim();
+    const progressByIdx = new Array<number>(total).fill(0);
+    let completedCount = 0;
+    let nextIdx = 0;
+
+    const updateAggregateProgress = (activeName?: string, stage?: 'optimizing' | 'uploading') => {
+      const sum = progressByIdx.reduce((acc, v) => acc + v, 0);
+      const pct = Math.min(100, Math.round(sum / total));
+      setUploadProgress(pct);
+      if (total === 1 && activeName) {
+        setUploadLabel(
+          stage === 'optimizing'
+            ? `Mengoptimalkan foto: ${activeName}`
+            : `Mengunggah foto: ${activeName}`
+        );
+      } else {
+        setUploadLabel(`Mengunggah foto: ${completedCount}/${total} selesai...`);
+      }
+    };
+
+    updateAggregateProgress(validFiles[0].name, 'optimizing');
+
+    const uploadWorker = async () => {
+      while (nextIdx < total) {
+        const idx = nextIdx;
+        nextIdx += 1;
+        const file = validFiles[idx];
         try {
           const url = await uploadFileSmart({
             file,
@@ -269,33 +303,49 @@ export const CsrManagementView: React.FC = () => {
             storagePath: 'csr_gallery/images',
             category: 'publication_media',
             label: file.name,
-            onProgress: (pct) => setUploadProgress(pct),
+            onProgress: (pct, stage) => {
+              progressByIdx[idx] = pct;
+              updateAggregateProgress(file.name, stage);
+            },
           });
-          const makeCover = existingImageCount === 0;
-          existingImageCount += 1;
+          progressByIdx[idx] = 100;
+          completedCount += 1;
+          updateAggregateProgress(file.name);
+
           const newItem: CsrMediaItem = {
-            id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            id: `img_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 7)}`,
             type: 'image',
             url,
             fileName: file.name,
             thumbnailUrl: null,
-            altText: form.judul.trim() || file.name.replace(/\.[^.]+$/, ''),
+            altText: currentJudul || file.name.replace(/\.[^.]+$/, ''),
             caption: '',
             order: 0,
-            isCover: makeCover,
+            isCover: false,
           };
+
+          // Assign cover atomically to avoid race conditions across concurrent uploads
           setForm((prev) => {
-            const next = [...prev.mediaItems, newItem];
+            const hasCover = prev.mediaItems.some((m) => m.type === 'image' && m.isCover);
+            const itemToAdd = hasCover ? newItem : { ...newItem, isCover: true };
+            const next = [...prev.mediaItems, itemToAdd];
             return {
               ...prev,
-              mediaItems: next.map((m, idx) => ({ ...m, order: idx })),
+              mediaItems: next.map((m, mIdx) => ({ ...m, order: mIdx })),
             };
           });
         } catch (err: any) {
+          progressByIdx[idx] = 100;
+          completedCount += 1;
+          updateAggregateProgress(file.name);
           errors.push(`${file.name}: ${err?.message || 'gagal diunggah'}`);
         }
       }
+    };
 
+    try {
+      const workerCount = Math.min(4, total);
+      await Promise.all(Array.from({ length: workerCount }, () => uploadWorker()));
       if (errors.length > 0) {
         setFormError(errors.join(' · '));
       }

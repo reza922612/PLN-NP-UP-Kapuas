@@ -173,8 +173,8 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
               <span className="hidden sm:inline">Beranda</span>
             </button>
             <span className="h-5 w-px bg-slate-200 dark:bg-slate-700 hidden sm:inline-block" />
-            <div className="hidden sm:block">
-              <SimapLogo />
+            <div className="hidden sm:flex items-center shrink-0">
+              <SimapLogo className="h-9 sm:h-10" />
             </div>
           </div>
 

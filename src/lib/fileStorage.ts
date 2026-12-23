@@ -56,24 +56,58 @@ export interface ResolvedStoredFile {
   mimeType: string;
 }
 
-const INLINE_THRESHOLD_BYTES = 450 * 1024; // ~600 KB base64 -> fits safely in 1 Firestore doc
+const INLINE_THRESHOLD_BYTES = 540 * 1024; // ~720 KB base64 -> fits safely under 750 KB rule limit
 const CHUNK_SIZE_BYTES = 500 * 1024; // ~667 KB base64 per chunk -> < 800 KB rule limit
-const CHUNK_UPLOAD_CONCURRENCY = 6;
+const CHUNK_UPLOAD_CONCURRENCY = 4;
 const CHUNK_DOWNLOAD_BATCH = 8;
-const COMPRESSION_TIMEOUT_MS = 1800;
+const COMPRESSION_TIMEOUT_MS = 10000;
 const STORAGE_STALL_TIMEOUT_MS = 5000;
-const STORAGE_BUCKET_SESSION_KEY = 'simap_storage_bucket_ok_v1';
+const STORAGE_BUCKET_CACHE_KEY = 'simap_storage_bucket_ok_v2';
+const BUCKET_UNAVAILABLE_TTL_MS = 24 * 60 * 60 * 1000; // 24h
+const BUCKET_AVAILABLE_TTL_MS = 60 * 60 * 1000; // 1h
 
-let bucketAvailableCache: boolean | null = (() => {
+// Serialize CPU-bound canvas decode/encode so multi-photo uploads pipeline cleanly
+// (photo N compresses while photos 1..N-1 upload to Firestore in parallel)
+let compressionQueue: Promise<void> = Promise.resolve();
+const runWithCompressionLock = <T,>(task: () => Promise<T>): Promise<T> => {
+  const result = compressionQueue.then(task, task);
+  compressionQueue = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+};
+
+const readCachedBucketAvailability = (): boolean | null => {
   try {
-    const saved = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(STORAGE_BUCKET_SESSION_KEY) : null;
-    if (saved === '1') return true;
-    if (saved === '0') return false;
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_BUCKET_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ok?: boolean; ts?: number };
+    if (typeof parsed.ok !== 'boolean' || typeof parsed.ts !== 'number') return null;
+    const ttl = parsed.ok ? BUCKET_AVAILABLE_TTL_MS : BUCKET_UNAVAILABLE_TTL_MS;
+    if (Date.now() - parsed.ts > ttl) return null;
+    return parsed.ok;
   } catch {
-    // ignore storage errors
+    return null;
   }
-  return null;
-})();
+};
+
+const writeCachedBucketAvailability = (exists: boolean): void => {
+  bucketAvailableCache = exists;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(
+        STORAGE_BUCKET_CACHE_KEY,
+        JSON.stringify({ ok: exists, ts: Date.now() })
+      );
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+let bucketAvailableCache: boolean | null = readCachedBucketAvailability();
 let bucketCheckPromise: Promise<boolean> | null = null;
 
 const resolvedFileCache = new Map<string, Promise<ResolvedStoredFile>>();
@@ -101,13 +135,18 @@ const withTimeout = <T,>(promise: Promise<T>, ms: number, timeoutMessage: string
 
 const arrayBufferToBase64 = (buffer: ArrayBuffer): string => {
   const bytes = new Uint8Array(buffer);
-  const sliceSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += sliceSize) {
-    const chunk = bytes.subarray(i, i + sliceSize);
-    binary += String.fromCharCode.apply(null, Array.from(chunk));
+  const len = bytes.length;
+  const parts: string[] = [];
+  const chunkSize = 0x4000;
+  for (let i = 0; i < len; i += chunkSize) {
+    const end = Math.min(len, i + chunkSize);
+    let str = '';
+    for (let j = i; j < end; j += 1) {
+      str += String.fromCharCode(bytes[j]);
+    }
+    parts.push(str);
   }
-  return btoa(binary);
+  return btoa(parts.join(''));
 };
 
 const base64ToUint8Array = (base64: string): Uint8Array => {
@@ -119,41 +158,234 @@ const base64ToUint8Array = (base64: string): Uint8Array => {
   return bytes;
 };
 
+const canvasToBlob = (
+  canvas: HTMLCanvasElement,
+  mimeType: string,
+  quality: number
+): Promise<Blob | null> =>
+  new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+  });
+
+const decodeImageForCanvas = async (
+  file: File | Blob
+): Promise<{ source: CanvasImageSource; width: number; height: number; cleanup: () => void }> => {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => {
+          try {
+            bitmap.close();
+          } catch {
+            // ignore
+          }
+        },
+      };
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
+
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      resolve({
+        source: img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        cleanup: () => URL.revokeObjectURL(objectUrl),
+      });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Image decode failed'));
+    };
+    img.src = objectUrl;
+  });
+};
+
+const compressImageNative = async (
+  file: File | Blob,
+  maxDimension: number,
+  targetBytes: number,
+  initialQuality: number
+): Promise<Blob | null> => {
+  let decoded: { source: CanvasImageSource; width: number; height: number; cleanup: () => void } | null = null;
+  try {
+    decoded = await decodeImageForCanvas(file);
+    const { source, width, height } = decoded;
+    if (!width || !height) return null;
+
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const drawAndEncode = async (
+      maxDim: number,
+      quality: number,
+      mime: 'image/webp' | 'image/jpeg'
+    ): Promise<Blob | null> => {
+      const scale = Math.min(1, maxDim / Math.max(width, height));
+      const targetW = Math.max(1, Math.round(width * scale));
+      const targetH = Math.max(1, Math.round(height * scale));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      if (mime === 'image/jpeg') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, targetW, targetH);
+      } else {
+        ctx.clearRect(0, 0, targetW, targetH);
+      }
+      ctx.drawImage(source, 0, 0, targetW, targetH);
+      return canvasToBlob(canvas, mime, quality);
+    };
+
+    // Fast path: encode WebP once; fall back to JPEG if browser cannot emit WebP
+    const preferredMime: 'image/webp' | 'image/jpeg' = 'image/webp';
+    let blob = await drawAndEncode(maxDimension, initialQuality, preferredMime);
+    let usedMime: 'image/webp' | 'image/jpeg' =
+      blob && blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+
+    if (usedMime === 'image/jpeg' || !blob) {
+      blob = await drawAndEncode(maxDimension, initialQuality, 'image/jpeg');
+    }
+    if (!blob) return null;
+
+    // Step down quality/resolution at most twice so photo lands in 1 Firestore doc (<540 KB)
+    if (blob.size > targetBytes) {
+      const second = await drawAndEncode(
+        Math.min(maxDimension, 1440),
+        0.72,
+        usedMime
+      );
+      if (second && second.size < blob.size) blob = second;
+    }
+    if (blob.size > targetBytes) {
+      const third = await drawAndEncode(
+        Math.min(maxDimension, 1280),
+        0.64,
+        usedMime
+      );
+      if (third && third.size < blob.size) blob = third;
+    }
+
+    return blob;
+  } finally {
+    decoded?.cleanup();
+  }
+};
+
+const isDocumentImageCategory = (category: FileCategory): boolean =>
+  category === 'dossier' ||
+  category === 'training_cert' ||
+  category === 'certification_cert' ||
+  category === 'scan_doc' ||
+  category === 'sppd_attachment' ||
+  category === 'mutation_doc' ||
+  category === 'atk_nota' ||
+  category === 'atk_transfer' ||
+  category === 'land_cert' ||
+  category === 'land_legal' ||
+  category === 'land_support' ||
+  category === 'land_scan' ||
+  category === 'emp_education_doc' ||
+  category === 'emp_training_cert' ||
+  category === 'emp_evaluation_doc' ||
+  category === 'emp_position_sk' ||
+  category === 'emp_grade_sk' ||
+  category === 'tad_cert' ||
+  category === 'sop_doc' ||
+  category === 'regulasi_doc' ||
+  category === 'perdir_doc';
+
 export const optimizeImageFast = async (
   file: File | Blob,
   category: FileCategory
 ): Promise<File | Blob> => {
-  const mime = file.type || '';
-  if (!mime.startsWith('image/') || file.size > 15 * 1024 * 1024) {
+  const mime = (file.type || '').toLowerCase();
+  if (!mime.startsWith('image/') || mime === 'image/gif' || mime === 'image/svg+xml') {
     return file;
   }
 
-  const isAvatar = category === 'photo' || category === 'unit_photo';
-  const minThreshold = isAvatar ? 180 * 1024 : 500 * 1024;
+  const isAvatar =
+    category === 'photo' ||
+    category === 'unit_photo' ||
+    category === 'tad_photo' ||
+    category === 'tad_vendor_logo';
+  const isDocImage = isDocumentImageCategory(category);
+  const minThreshold = isAvatar ? 110 * 1024 : isDocImage ? 320 * 1024 : 200 * 1024;
   if (file.size <= minThreshold) {
     return file;
   }
 
-  try {
-    const asFile =
-      file instanceof File
-        ? file
-        : new File([file], `image_${Date.now()}.jpg`, { type: mime || 'image/jpeg' });
+  // Pick smart first-pass dimensions & quality so most photos finish in a single encode pass
+  const maxDimension = isAvatar
+    ? 800
+    : isDocImage
+    ? 1800
+    : file.size > 5 * 1024 * 1024
+    ? 1440
+    : 1600;
+  // Target compact single-document WebP payloads (~160 KB avatar, ~280 KB gallery, ~490 KB doc)
+  const targetBytes = isAvatar ? 160 * 1024 : isDocImage ? 490 * 1024 : 280 * 1024;
+  const initialQuality = isAvatar ? 0.78 : isDocImage ? 0.8 : 0.76;
 
-    const compressed = await withTimeout(
-      imageCompression(asFile, {
-        maxSizeMB: isAvatar ? 0.3 : 0.85,
-        maxWidthOrHeight: isAvatar ? 1024 : 1600,
-        useWebWorker: false,
-        initialQuality: isAvatar ? 0.78 : 0.8,
-      }),
-      COMPRESSION_TIMEOUT_MS,
-      'Image compression timeout'
-    );
-    return compressed.size < file.size ? compressed : file;
-  } catch {
-    return file;
-  }
+  return runWithCompressionLock(async () => {
+    try {
+      const nativeCompressed = await withTimeout(
+        compressImageNative(file, maxDimension, targetBytes, initialQuality),
+        COMPRESSION_TIMEOUT_MS,
+        'Native image compression timeout'
+      );
+      if (nativeCompressed && nativeCompressed.size < file.size) {
+        return nativeCompressed;
+      }
+      if (nativeCompressed && file.size <= INLINE_THRESHOLD_BYTES) {
+        return file;
+      }
+    } catch (err) {
+      // Only fall back to browser-image-compression on decode errors (not timeouts)
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('timeout')) {
+        return file;
+      }
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      return file;
+    }
+
+    try {
+      const asFile =
+        file instanceof File
+          ? file
+          : new File([file], `image_${Date.now()}.jpg`, { type: mime || 'image/jpeg' });
+
+      const compressed = await withTimeout(
+        imageCompression(asFile, {
+          maxSizeMB: isAvatar ? 0.16 : isDocImage ? 0.48 : 0.28,
+          maxWidthOrHeight: maxDimension,
+          useWebWorker: false,
+          initialQuality,
+        }),
+        COMPRESSION_TIMEOUT_MS,
+        'Image compression timeout'
+      );
+      return compressed.size < file.size ? compressed : file;
+    } catch {
+      return file;
+    }
+  });
 };
 
 const isFirebaseStorageBucketAvailable = async (): Promise<boolean> => {
@@ -162,12 +394,7 @@ const isFirebaseStorageBucketAvailable = async (): Promise<boolean> => {
 
   const bucket = (firebaseConfig as { storageBucket?: string }).storageBucket;
   if (!bucket) {
-    bucketAvailableCache = false;
-    try {
-      sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, '0');
-    } catch {
-      // ignore
-    }
+    writeCachedBucketAvailability(false);
     return false;
   }
 
@@ -181,20 +408,10 @@ const isFirebaseStorageBucketAvailable = async (): Promise<boolean> => {
       );
       // 404 means the Storage bucket does not exist on this Firebase project
       const exists = res.status !== 404;
-      bucketAvailableCache = exists;
-      try {
-        sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, exists ? '1' : '0');
-      } catch {
-        // ignore
-      }
+      writeCachedBucketAvailability(exists);
       return exists;
     } catch {
-      bucketAvailableCache = false;
-      try {
-        sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, '0');
-      } catch {
-        // ignore
-      }
+      writeCachedBucketAvailability(false);
       return false;
     } finally {
       clearTimeout(timer);
@@ -356,7 +573,19 @@ const uploadToFirestoreStorage = async (
     });
 
     onProgress?.(100, 'uploading');
-    return `${STORED_FILE_PREFIX}${fileId}`;
+    const storedUrl = `${STORED_FILE_PREFIX}${fileId}`;
+    // Pre-warm cache so UI previews render instantly without re-downloading from Firestore
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      resolvedFileCache.set(
+        storedUrl,
+        Promise.resolve({
+          blobUrl: URL.createObjectURL(fileToUpload),
+          fileName: cleanFileName,
+          mimeType,
+        })
+      );
+    }
+    return storedUrl;
   }
 
   // Parallel chunked upload for larger files up to 50 MB
@@ -419,7 +648,18 @@ const uploadToFirestoreStorage = async (
   }
 
   onProgress?.(100, 'uploading');
-  return `${STORED_FILE_PREFIX}${fileId}`;
+  const storedUrl = `${STORED_FILE_PREFIX}${fileId}`;
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    resolvedFileCache.set(
+      storedUrl,
+      Promise.resolve({
+        blobUrl: URL.createObjectURL(fileToUpload),
+        fileName: cleanFileName,
+        mimeType,
+      })
+    );
+  }
+  return storedUrl;
 };
 
 export const uploadFileSmart = async (options: UploadFileSmartOptions): Promise<string> => {
@@ -448,15 +688,17 @@ export const uploadFileSmart = async (options: UploadFileSmartOptions): Promise<
   const safeName = originalName.replace(/[^a-zA-Z0-9._-]/g, '_');
 
   onProgress?.(2, 'optimizing');
-  const fileToUpload = await optimizeImageFast(file, category);
+  // Overlap bucket availability probe with compression to eliminate serial wait
+  const [fileToUpload, hasBucket] = await Promise.all([
+    optimizeImageFast(file, category),
+    isFirebaseStorageBucketAvailable(),
+  ]);
 
   if (signal?.aborted) {
     throw new Error(`Unggahan ${label} dibatalkan.`);
   }
 
-  onProgress?.(8, 'uploading');
-
-  const hasBucket = await isFirebaseStorageBucketAvailable();
+  onProgress?.(15, 'uploading');
   if (hasBucket) {
     try {
       return await uploadToFirebaseStorage(
@@ -485,12 +727,7 @@ export const uploadFileSmart = async (options: UploadFileSmartOptions): Promise<
         throw err;
       }
       // Cache unavailability and transparently fall back to Firestore storage
-      bucketAvailableCache = false;
-      try {
-        sessionStorage.setItem(STORAGE_BUCKET_SESSION_KEY, '0');
-      } catch {
-        // ignore
-      }
+      writeCachedBucketAvailability(false);
     }
   }
 
