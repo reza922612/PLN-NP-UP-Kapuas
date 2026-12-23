@@ -2768,7 +2768,7 @@ service cloud.firestore {
              data.lokasi is string && data.lokasi.size() > 0 && data.lokasi.size() <= 200 &&
              data.ringkasan is string && data.ringkasan.size() > 0 && data.ringkasan.size() <= 500 &&
              data.deskripsi is string && data.deskripsi.size() > 0 && data.deskripsi.size() <= 6000 &&
-             data.mediaItems is list && data.mediaItems.size() <= 15 &&
+             data.mediaItems is list && data.mediaItems.size() <= 100 &&
              (data.mediaItems.size() == 0 || data.mediaItems[0] is map) &&
              data.consentApproved is bool &&
              data.status in ['draft', 'published', 'archived'] &&

@@ -19,13 +19,12 @@ import {
   CSR_CATEGORY_META,
   computeCsrStats,
   formatRupiahCompact,
-  getCsrCoverImage,
   getOrderedCsrMedia,
   hasCsrVideo,
 } from '../../lib/csrHelpers';
 import { usePublicCsrGallery } from '../../hooks/useCsrGallery';
-import { StoredImage } from '../common/StoredFileUI';
 import { CsrDetailModal } from './CsrDetailModal';
+import { CsrCardMediaSlider } from './CsrCardMediaSlider';
 
 interface CsrGallerySectionProps {
   onOpenFullGallery: (slug?: string) => void;
@@ -92,8 +91,15 @@ export const CsrGallerySection: React.FC<CsrGallerySectionProps> = ({
   const { programs, settings, loading } = usePublicCsrGallery();
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | CsrCategory>('ALL');
   const [activeProgram, setActiveProgram] = useState<CsrProgram | null>(null);
+  const [activeInitialIndex, setActiveInitialIndex] = useState(0);
+  const [slideIndexByKey, setSlideIndexByKey] = useState<Record<string, number>>({});
   const sectionRef = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(false);
+
+  const openProgramDetail = (program: CsrProgram, slideKey: string) => {
+    setActiveInitialIndex(slideIndexByKey[slideKey] ?? 0);
+    setActiveProgram(program);
+  };
 
   useEffect(() => {
     const node = sectionRef.current;
@@ -264,30 +270,23 @@ export const CsrGallerySection: React.FC<CsrGallerySectionProps> = ({
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.4 }}
-            onClick={() => setActiveProgram(featuredProgram)}
+            onClick={() => openProgramDetail(featuredProgram, `featured_${featuredProgram.csrId}`)}
             className="group cursor-pointer rounded-3xl overflow-hidden bg-white dark:bg-[#0E1B30] border border-slate-200/80 dark:border-slate-800 grid grid-cols-1 lg:grid-cols-12 shadow-sm hover:shadow-xl hover:border-[#0072BC]/40 transition-all"
           >
             <div className="lg:col-span-7 relative aspect-[16/10] lg:aspect-auto lg:min-h-[340px] bg-slate-900 overflow-hidden">
-              {getCsrCoverImage(featuredProgram) ? (
-                <StoredImage
-                  src={getCsrCoverImage(featuredProgram)}
-                  alt={featuredProgram.coverAltText || featuredProgram.judul}
-                  loading="lazy"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                  fallback={
-                    <div className="w-full h-full flex items-center justify-center bg-[#173B65] text-white/50">
-                      <HeartHandshake size={48} />
-                    </div>
-                  }
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#173B65] to-[#0072BC] text-white/60">
-                  <HeartHandshake size={48} />
-                </div>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#071120]/70 via-transparent to-transparent" />
-              <div className="absolute bottom-4 left-5 right-5 flex items-center justify-between text-white text-xs font-semibold">
+              <CsrCardMediaSlider
+                program={featuredProgram}
+                activeIndex={slideIndexByKey[`featured_${featuredProgram.csrId}`] ?? 0}
+                onIndexChange={(idx) =>
+                  setSlideIndexByKey((prev) => ({
+                    ...prev,
+                    [`featured_${featuredProgram.csrId}`]: idx,
+                  }))
+                }
+                controlsBottomClassName="bottom-4"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#071120]/70 via-transparent to-transparent z-10" />
+              <div className="pointer-events-none absolute bottom-4 left-5 flex items-center gap-3 text-white text-xs font-semibold z-20">
                 <span className="inline-flex items-center gap-1.5 text-[#F9D423] font-extrabold uppercase tracking-wider text-[11px]">
                   <Sparkles size={13} /> Program CSR Unggulan
                 </span>
@@ -445,8 +444,7 @@ export const CsrGallerySection: React.FC<CsrGallerySectionProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-5 auto-rows-[250px] sm:auto-rows-[270px]">
             {filteredPrograms.map((program, idx) => {
-              const coverUrl = getCsrCoverImage(program);
-              const meta = CSR_CATEGORY_META[program.kategori] || CSR_CATEGORY_META.Lainnya;
+              const cardKey = `card_${program.csrId}`;
               const isVideoCard = hasCsrVideo(program);
               const mediaCount = getOrderedCsrMedia(program).length;
 
@@ -469,51 +467,39 @@ export const CsrGallerySection: React.FC<CsrGallerySectionProps> = ({
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, amount: 0.15 }}
                   transition={{ duration: 0.35, delay: Math.min(idx * 0.05, 0.25) }}
-                  onClick={() => setActiveProgram(program)}
+                  onClick={() => openProgramDetail(program, cardKey)}
                   className={`group relative cursor-pointer rounded-2xl overflow-hidden bg-slate-900 border border-slate-200/50 dark:border-slate-800 shadow-sm hover:shadow-xl transition-all ${spanClass}`}
                 >
-                  {coverUrl ? (
-                    <StoredImage
-                      src={coverUrl}
-                      alt={program.coverAltText || program.judul}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      fallback={
-                        <div
-                          className={`w-full h-full bg-gradient-to-br ${meta.surfaceGradient} bg-[#173B65] flex items-center justify-center text-white/40`}
-                        >
-                          <HeartHandshake size={36} />
-                        </div>
-                      }
-                    />
-                  ) : (
-                    <div
-                      className={`w-full h-full bg-gradient-to-br ${meta.surfaceGradient} bg-[#173B65] flex items-center justify-center text-white/40`}
-                    >
-                      <HeartHandshake size={36} />
-                    </div>
-                  )}
+                  <CsrCardMediaSlider
+                    program={program}
+                    activeIndex={slideIndexByKey[cardKey] ?? 0}
+                    onIndexChange={(nextIdx) =>
+                      setSlideIndexByKey((prev) => ({
+                        ...prev,
+                        [cardKey]: nextIdx,
+                      }))
+                    }
+                    compact={idx !== 0 && filteredPrograms.length > 1}
+                    controlsBottomClassName="top-3"
+                  />
 
                   {/* Measured Dark Scrim for High Readability */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#050C18]/92 via-[#050C18]/38 to-black/10 group-hover:via-[#050C18]/48 transition-colors" />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050C18]/92 via-[#050C18]/36 to-black/15 group-hover:via-[#050C18]/46 transition-colors z-10" />
 
-                  {/* Top corner subtle indicators */}
-                  <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between gap-2 text-white">
+                  {/* Top left category indicator */}
+                  <div className="pointer-events-none absolute top-3.5 left-4 flex items-center gap-2 text-white z-20">
                     <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#F9D423] drop-shadow-xs">
                       {program.kategori}
                     </span>
-                    <div className="flex items-center gap-2 text-[11px] font-semibold">
-                      {isVideoCard && (
-                        <span className="w-8 h-8 rounded-full bg-[#0072BC]/90 text-white flex items-center justify-center shadow-lg">
-                          <Play size={13} className="fill-white ml-0.5" />
-                        </span>
-                      )}
-                    </div>
+                    {isVideoCard && mediaCount <= 1 && (
+                      <span className="w-7 h-7 rounded-full bg-[#0072BC]/90 text-white flex items-center justify-center shadow-lg">
+                        <Play size={12} className="fill-white ml-0.5" />
+                      </span>
+                    )}
                   </div>
 
                   {/* Bottom Text Content */}
-                  <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 space-y-2">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 p-5 sm:p-6 space-y-2 z-20">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-slate-200/90">
                       <span>{formatDateShort(program.tanggalKegiatan)}</span>
                       <span>·</span>
@@ -565,6 +551,7 @@ export const CsrGallerySection: React.FC<CsrGallerySectionProps> = ({
 
       <CsrDetailModal
         program={activeProgram}
+        initialMediaIndex={activeInitialIndex}
         onClose={() => setActiveProgram(null)}
         onBackToGallery={() => setActiveProgram(null)}
         backLabel="Tutup"

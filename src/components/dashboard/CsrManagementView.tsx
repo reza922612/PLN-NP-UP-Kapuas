@@ -231,59 +231,74 @@ export const CsrManagementView: React.FC = () => {
     }
   };
 
-  const handleUploadPhotos = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+  const handleUploadPhotos = async (files: FileList | File[] | null) => {
+    const fileArr = files ? Array.from(files) : [];
+    if (fileArr.length === 0) return;
     const remainingSlots = CSR_MAX_MEDIA_ITEMS - form.mediaItems.length;
     if (remainingSlots <= 0) {
       setFormError(`Maksimal ${CSR_MAX_MEDIA_ITEMS} media per program CSR.`);
       return;
     }
 
-    const selected = Array.from(files).slice(0, remainingSlots);
+    const selected = fileArr.slice(0, remainingSlots);
+    const errors: string[] = [];
+    if (fileArr.length > remainingSlots) {
+      errors.push(
+        `Hanya ${remainingSlots} berkas pertama yang diproses (batas ${CSR_MAX_MEDIA_ITEMS} media per program).`
+      );
+    }
+
     setFormError(null);
     setUploading(true);
 
     try {
-      const added: CsrMediaItem[] = [];
+      let existingImageCount = form.mediaItems.filter((m) => m.type === 'image').length;
       for (let i = 0; i < selected.length; i += 1) {
         const file = selected[i];
         const validation = validateCsrMediaFile(file, 'image');
         if (!validation.valid) {
-          setFormError(`${file.name}: ${validation.error}`);
+          errors.push(`${file.name}: ${validation.error}`);
           continue;
         }
         setUploadLabel(`Mengunggah foto ${i + 1}/${selected.length}: ${file.name}`);
         setUploadProgress(5);
-        const url = await uploadFileSmart({
-          file,
-          fileName: file.name,
-          storagePath: 'csr_gallery/images',
-          category: 'publication_media',
-          label: file.name,
-          onProgress: (pct) => setUploadProgress(pct),
-        });
-        added.push({
-          id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-          type: 'image',
-          url,
-          fileName: file.name,
-          thumbnailUrl: null,
-          altText: form.judul.trim() || file.name.replace(/\.[^.]+$/, ''),
-          caption: '',
-          order: form.mediaItems.length + added.length,
-          isCover:
-            form.mediaItems.filter((m) => m.type === 'image').length === 0 && added.length === 0,
-        });
+        try {
+          const url = await uploadFileSmart({
+            file,
+            fileName: file.name,
+            storagePath: 'csr_gallery/images',
+            category: 'publication_media',
+            label: file.name,
+            onProgress: (pct) => setUploadProgress(pct),
+          });
+          const makeCover = existingImageCount === 0;
+          existingImageCount += 1;
+          const newItem: CsrMediaItem = {
+            id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            type: 'image',
+            url,
+            fileName: file.name,
+            thumbnailUrl: null,
+            altText: form.judul.trim() || file.name.replace(/\.[^.]+$/, ''),
+            caption: '',
+            order: 0,
+            isCover: makeCover,
+          };
+          setForm((prev) => {
+            const next = [...prev.mediaItems, newItem];
+            return {
+              ...prev,
+              mediaItems: next.map((m, idx) => ({ ...m, order: idx })),
+            };
+          });
+        } catch (err: any) {
+          errors.push(`${file.name}: ${err?.message || 'gagal diunggah'}`);
+        }
       }
 
-      if (added.length > 0) {
-        setForm((prev) => ({
-          ...prev,
-          mediaItems: [...prev.mediaItems, ...added],
-        }));
+      if (errors.length > 0) {
+        setFormError(errors.join(' · '));
       }
-    } catch (err: any) {
-      setFormError(err?.message || 'Gagal mengunggah foto dokumentasi.');
     } finally {
       setUploading(false);
       setUploadLabel('');
@@ -1197,7 +1212,7 @@ export const CsrManagementView: React.FC = () => {
                       Dokumentasi Foto & Video ({form.mediaItems.length}/{CSR_MAX_MEDIA_ITEMS})
                     </h4>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Foto JPG/PNG/WebP maks 10 MB · Video MP4/WebM/MOV maks 45 MB atau link resmi YouTube/Vimeo.
+                      Foto JPG/PNG/WebP (bisa pilih banyak sekaligus) &amp; Video MP4/WebM/MOV maks 50 MB per berkas, atau link resmi YouTube/Vimeo.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1222,7 +1237,7 @@ export const CsrManagementView: React.FC = () => {
                       onClick={() => photoInputRef.current?.click()}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EAF6FC] dark:bg-[#0072BC]/25 text-[#0072BC] dark:text-[#72C8F1] text-xs font-bold hover:opacity-90 disabled:opacity-50"
                     >
-                      <Upload size={13} /> Unggah Foto
+                      <Upload size={13} /> Unggah Foto (Banyak)
                     </button>
                     <button
                       type="button"
@@ -1233,6 +1248,32 @@ export const CsrManagementView: React.FC = () => {
                       <Video size={13} /> Unggah Video
                     </button>
                   </div>
+                </div>
+
+                {/* Drag & Drop Multi-Photo Zone */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (uploading) return;
+                    const dropped = Array.from<File>(e.dataTransfer.files);
+                    const images = dropped.filter((f) => f.type.startsWith('image/'));
+                    if (images.length > 0) {
+                      void handleUploadPhotos(images);
+                    }
+                  }}
+                  onClick={() => !uploading && photoInputRef.current?.click()}
+                  className="cursor-pointer px-4 py-3.5 rounded-xl border border-dashed border-[#0072BC]/45 bg-[#F8FBFD] dark:bg-[#081322] hover:bg-[#EAF6FC]/50 dark:hover:bg-[#0072BC]/10 transition-colors flex flex-col sm:flex-row items-center justify-center gap-2 text-center text-xs text-slate-600 dark:text-slate-300"
+                >
+                  <Upload size={15} className="text-[#0072BC] dark:text-[#72C8F1] shrink-0" />
+                  <span>
+                    <strong className="text-[#0072BC] dark:text-[#72C8F1]">Seret &amp; lepas banyak foto di sini</strong>{' '}
+                    atau klik untuk memilih banyak berkas (JPG/PNG/WebP, maks 50 MB per berkas).
+                  </span>
                 </div>
 
                 {/* Official Video URL Adder */}

@@ -37,6 +37,7 @@ import { StoredImage, useResolvedFileUrl } from '../common/StoredFileUI';
 
 interface CsrDetailModalProps {
   program: CsrProgram | null;
+  initialMediaIndex?: number;
   onClose: () => void;
   onBackToGallery?: () => void;
   backLabel?: string;
@@ -142,6 +143,7 @@ const CsrMediaStage: React.FC<{ item: CsrMediaItem; programTitle: string }> = ({
 
 export const CsrDetailModal: React.FC<CsrDetailModalProps> = ({
   program,
+  initialMediaIndex = 0,
   onClose,
   onBackToGallery,
   backLabel = 'Kembali ke Galeri',
@@ -152,9 +154,13 @@ export const CsrDetailModal: React.FC<CsrDetailModalProps> = ({
   const mediaList = useMemo(() => (program ? getOrderedCsrMedia(program) : []), [program]);
 
   useEffect(() => {
-    setActiveIndex(0);
+    const safeIdx =
+      mediaList.length > 0
+        ? Math.min(Math.max(0, initialMediaIndex), mediaList.length - 1)
+        : 0;
+    setActiveIndex(safeIdx);
     setCopied(false);
-  }, [program?.csrId]);
+  }, [program?.csrId, initialMediaIndex, mediaList.length]);
 
   useEffect(() => {
     if (!program) return;

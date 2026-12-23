@@ -20,9 +20,9 @@ export const DEFAULT_CSR_SETTINGS: CsrGallerySettings = {
   showStatistics: true,
 };
 
-export const CSR_MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB per photo
-export const CSR_MAX_VIDEO_BYTES = 45 * 1024 * 1024; // 45 MB per uploaded video
-export const CSR_MAX_MEDIA_ITEMS = 15;
+export const CSR_MAX_IMAGE_BYTES = 50 * 1024 * 1024; // 50 MB per photo
+export const CSR_MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB per uploaded video
+export const CSR_MAX_MEDIA_ITEMS = 100;
 
 export const CSR_ALLOWED_IMAGE_TYPES = [
   'image/jpeg',
@@ -146,7 +146,7 @@ export function validateCsrMediaFile(
     if (file.size > CSR_MAX_IMAGE_BYTES) {
       return {
         valid: false,
-        error: 'Ukuran foto maksimal 10 MB per berkas.',
+        error: 'Ukuran foto maksimal 50 MB per berkas.',
       };
     }
     return { valid: true };
@@ -161,7 +161,7 @@ export function validateCsrMediaFile(
   if (file.size > CSR_MAX_VIDEO_BYTES) {
     return {
       valid: false,
-      error: 'Ukuran video maksimal 45 MB per berkas.',
+      error: 'Ukuran video maksimal 50 MB per berkas.',
     };
   }
   return { valid: true };

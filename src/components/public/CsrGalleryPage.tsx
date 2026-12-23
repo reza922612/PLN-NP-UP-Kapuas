@@ -20,7 +20,6 @@ import {
   CSR_CATEGORY_META,
   computeCsrStats,
   formatRupiahCompact,
-  getCsrCoverImage,
   getOrderedCsrMedia,
   hasCsrVideo,
   updateCsrSeoMeta,
@@ -28,8 +27,8 @@ import {
 import { usePublicCsrGallery } from '../../hooks/useCsrGallery';
 import SimapLogo from '../common/SimapLogo';
 import ThemeToggle from '../common/ThemeToggle';
-import { StoredImage } from '../common/StoredFileUI';
 import { CsrDetailModal } from './CsrDetailModal';
+import { CsrCardMediaSlider } from './CsrCardMediaSlider';
 
 interface CsrGalleryPageProps {
   initialSlug?: string | null;
@@ -52,6 +51,8 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
   const [partner, setPartner] = useState<string>('ALL');
   const [mediaType, setMediaType] = useState<'ALL' | 'PHOTO' | 'VIDEO'>('ALL');
   const [activeProgram, setActiveProgram] = useState<CsrProgram | null>(null);
+  const [activeInitialIndex, setActiveInitialIndex] = useState(0);
+  const [slideIndexByKey, setSlideIndexByKey] = useState<Record<string, number>>({});
 
   useEffect(() => {
     updateCsrSeoMeta({
@@ -135,7 +136,8 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
     setMediaType('ALL');
   };
 
-  const handleOpenProgram = (program: CsrProgram) => {
+  const handleOpenProgram = (program: CsrProgram, slideKey?: string) => {
+    setActiveInitialIndex(slideKey ? (slideIndexByKey[slideKey] ?? 0) : 0);
     setActiveProgram(program);
     onSelectSlug?.(program.slug);
   };
@@ -266,24 +268,23 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
           <motion.article
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            onClick={() => handleOpenProgram(featuredProgram)}
+            onClick={() => handleOpenProgram(featuredProgram, `featured_${featuredProgram.csrId}`)}
             className="group cursor-pointer rounded-3xl overflow-hidden bg-white dark:bg-[#0E1B30] border border-slate-200/80 dark:border-slate-800 grid grid-cols-1 lg:grid-cols-12 hover:border-[#0072BC]/45 hover:shadow-xl transition-all"
           >
             <div className="lg:col-span-7 relative aspect-[16/9] lg:aspect-auto lg:min-h-[320px] bg-slate-900 overflow-hidden">
-              {getCsrCoverImage(featuredProgram) ? (
-                <StoredImage
-                  src={getCsrCoverImage(featuredProgram)}
-                  alt={featuredProgram.coverAltText || featuredProgram.judul}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-[#173B65] text-white/40">
-                  <HeartHandshake size={48} />
-                </div>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#06101E]/75 via-transparent to-transparent" />
-              <span className="absolute bottom-4 left-5 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#F9D423]">
+              <CsrCardMediaSlider
+                program={featuredProgram}
+                activeIndex={slideIndexByKey[`featured_${featuredProgram.csrId}`] ?? 0}
+                onIndexChange={(idx) =>
+                  setSlideIndexByKey((prev) => ({
+                    ...prev,
+                    [`featured_${featuredProgram.csrId}`]: idx,
+                  }))
+                }
+                controlsBottomClassName="bottom-4"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#06101E]/75 via-transparent to-transparent z-10" />
+              <span className="pointer-events-none absolute bottom-4 left-5 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#F9D423] z-20">
                 <Sparkles size={13} /> Program Unggulan
               </span>
             </div>
@@ -477,7 +478,7 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
         ) : (
           <div className="columns-1 sm:columns-2 lg:columns-3 gap-5 space-y-5">
             {filteredPrograms.map((program, idx) => {
-              const cover = getCsrCoverImage(program);
+              const cardKey = `masonry_${program.csrId}`;
               const meta = CSR_CATEGORY_META[program.kategori] || CSR_CATEGORY_META.Lainnya;
               const isVideo = hasCsrVideo(program);
               const media = getOrderedCsrMedia(program);
@@ -496,38 +497,32 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
                   initial={{ opacity: 0, y: 14 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: Math.min(idx * 0.03, 0.25) }}
-                  onClick={() => handleOpenProgram(program)}
+                  onClick={() => handleOpenProgram(program, cardKey)}
                   className="break-inside-avoid group cursor-pointer rounded-2xl overflow-hidden bg-white dark:bg-[#0E1B30] border border-slate-200/80 dark:border-slate-800 hover:border-[#0072BC]/45 hover:shadow-xl transition-all"
                 >
                   <div className={`relative ${aspectClass} w-full bg-slate-900 overflow-hidden`}>
-                    {cover ? (
-                      <StoredImage
-                        src={cover}
-                        alt={program.coverAltText || program.judul}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        fallback={
-                          <div className={`w-full h-full bg-gradient-to-br ${meta.surfaceGradient} bg-[#173B65] flex items-center justify-center text-white/40`}>
-                            <HeartHandshake size={32} />
-                          </div>
-                        }
-                      />
-                    ) : (
-                      <div className={`w-full h-full bg-gradient-to-br ${meta.surfaceGradient} bg-[#173B65] flex items-center justify-center text-white/40`}>
-                        <HeartHandshake size={32} />
-                      </div>
-                    )}
+                    <CsrCardMediaSlider
+                      program={program}
+                      activeIndex={slideIndexByKey[cardKey] ?? 0}
+                      onIndexChange={(nextIdx) =>
+                        setSlideIndexByKey((prev) => ({
+                          ...prev,
+                          [cardKey]: nextIdx,
+                        }))
+                      }
+                      compact
+                      controlsBottomClassName="top-3"
+                    />
 
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-80 group-hover:opacity-95 transition-opacity" />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-80 group-hover:opacity-95 transition-opacity z-10" />
 
-                    {isVideo && (
-                      <div className="absolute top-3 right-3 w-9 h-9 rounded-full bg-[#0072BC]/90 text-white flex items-center justify-center shadow-lg">
+                    {isVideo && media.length <= 1 && (
+                      <div className="pointer-events-none absolute top-3 right-3 w-9 h-9 rounded-full bg-[#0072BC]/90 text-white flex items-center justify-center shadow-lg z-20">
                         <Play size={14} className="fill-white ml-0.5" />
                       </div>
                     )}
 
-                    <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-semibold text-white">
+                    <div className="pointer-events-none absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-semibold text-white z-20">
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar size={11} /> {formatDate(program.tanggalKegiatan)}
                       </span>
@@ -597,6 +592,7 @@ export const CsrGalleryPage: React.FC<CsrGalleryPageProps> = ({
 
       <CsrDetailModal
         program={activeProgram}
+        initialMediaIndex={activeInitialIndex}
         onClose={handleCloseProgram}
         onBackToGallery={handleCloseProgram}
         backLabel="Kembali ke CSR Gallery"

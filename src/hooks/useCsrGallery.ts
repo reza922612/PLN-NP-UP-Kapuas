@@ -15,6 +15,7 @@ import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { logActivity } from '../lib/activityLogger';
 import { useAuth } from '../context/AuthContext';
 import {
+  CSR_MAX_MEDIA_ITEMS,
   DEFAULT_CSR_SETTINGS,
   createCsrSlug,
 } from '../lib/csrHelpers';
@@ -187,7 +188,7 @@ export function useAdminCsrGallery(enabled: boolean) {
           : new Date().getFullYear();
 
       const sanitizedMedia = (input.mediaItems || [])
-        .slice(0, 15)
+        .slice(0, CSR_MAX_MEDIA_ITEMS)
         .map((m, idx) => ({
           id: m.id || `m_${idx}_${Date.now()}`,
           type: m.type,
