@@ -28,10 +28,13 @@ import {
   Link2,
   Unlink,
   Search,
+  Pencil,
+  Save,
+  Trash2,
 } from 'lucide-react';
 import { deleteApp, getApps, initializeApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, getAuth, signOut, updateProfile } from 'firebase/auth';
-import { collection, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import firebaseConfig from '../../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
 import { logActivity } from '../../lib/activityLogger';
@@ -173,6 +176,18 @@ const SettingsView: React.FC<SettingsViewProps> = ({
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{
+    displayName: string;
+    role: UserRole;
+    atkRole: AtkRole;
+    unitId: string;
+    themePreference: ThemeMode;
+  } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deleteTargetUser, setDeleteTargetUser] = useState<UserProfile | null>(null);
+  const [deletingUid, setDeletingUid] = useState<string | null>(null);
+  const [rowActionError, setRowActionError] = useState<string | null>(null);
   const [bulkSyncing, setBulkSyncing] = useState(false);
   const [isBulkRegisterOpen, setIsBulkRegisterOpen] = useState(false);
   const [linkingTargetUser, setLinkingTargetUser] = useState<UserProfile | null>(null);
@@ -331,80 +346,194 @@ const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const handleChangeUserRole = async (targetUser: UserProfile, newRole: UserRole) => {
-    if (!isSuperAdmin || targetUser.uid === user?.uid) return;
+  const resolveAtkRoleForUserRole = (role: UserRole, preferredAtkRole?: AtkRole): AtkRole => {
+    if (role === 'super_admin') return 'super_admin';
+    if (role === 'admin') return preferredAtkRole === 'admin_unit' ? 'admin_unit' : 'admin_up';
+    if (role === 'viewer') return 'manager';
+    return 'pegawai';
+  };
+
+  const formatUserActionError = (err: unknown, fallbackMessage: string): string => {
+    const msg = err instanceof Error ? err.message : String(err);
+    const code = (err as { code?: string })?.code || '';
+    if (
+      code === 'resource-exhausted' ||
+      msg.includes('resource-exhausted') ||
+      msg.includes('Quota limit exceeded')
+    ) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
+      }
+      return 'Kuota harian Firestore tercapai sehingga perubahan belum dapat disimpan.';
+    }
+    if (code === 'permission-denied' || msg.includes('permissions')) {
+      return 'Akses ditolak oleh izin Firestore. Pastikan akun Anda terdaftar sebagai Super Admin di database.';
+    }
+    return fallbackMessage;
+  };
+
+  const startEditUser = (targetUser: UserProfile) => {
+    if (!isSuperAdmin) return;
+    setRowActionError(null);
+    setErrorMsg(null);
+    setEditingUid(targetUser.uid);
+    setEditDraft({
+      displayName: targetUser.displayName || '',
+      role: targetUser.role,
+      atkRole: resolveAtkRoleForUserRole(targetUser.role, targetUser.atkRole),
+      unitId: targetUser.unitId || 'UP Kapuas',
+      themePreference: targetUser.themePreference === 'dark' ? 'dark' : 'light',
+    });
+  };
+
+  const cancelEditUser = () => {
+    if (savingEdit) return;
+    setEditingUid(null);
+    setEditDraft(null);
+    setRowActionError(null);
+  };
+
+  const saveEditUser = async (targetUser: UserProfile) => {
+    if (!isSuperAdmin || !editDraft || editingUid !== targetUser.uid) return;
+    const trimmedName = editDraft.displayName.trim().slice(0, 256);
+    if (!trimmedName) {
+      setRowActionError('Nama tampilan pengguna tidak boleh kosong.');
+      return;
+    }
+
+    const isSelf = targetUser.uid === user?.uid;
+    const nextRole: UserRole = isSelf ? targetUser.role : editDraft.role;
+    const nextAtkRole: AtkRole = isSelf
+      ? resolveAtkRoleForUserRole(targetUser.role, targetUser.atkRole)
+      : resolveAtkRoleForUserRole(nextRole, editDraft.atkRole);
+    const nextUnitId = (editDraft.unitId || 'UP Kapuas').trim().slice(0, 128) || 'UP Kapuas';
+    const nextTheme: ThemeMode = editDraft.themePreference === 'dark' ? 'dark' : 'light';
+
+    const patch: Record<string, unknown> = {};
+    const changedFields: string[] = [];
+
+    if (trimmedName !== (targetUser.displayName || '')) {
+      patch.displayName = trimmedName;
+      changedFields.push('nama');
+    }
+    if (nextTheme !== (targetUser.themePreference || 'light')) {
+      patch.themePreference = nextTheme;
+      changedFields.push('tema');
+    }
+    if (!isSelf) {
+      if (nextRole !== targetUser.role) {
+        patch.role = nextRole;
+        changedFields.push('peran');
+      }
+      if (nextAtkRole !== targetUser.atkRole) {
+        patch.atkRole = nextAtkRole;
+        changedFields.push('scope ATK');
+      }
+      if (nextUnitId !== (targetUser.unitId || 'UP Kapuas')) {
+        patch.unitId = nextUnitId;
+        changedFields.push('unit');
+      }
+    }
+
+    if (changedFields.length === 0) {
+      setEditingUid(null);
+      setEditDraft(null);
+      setRowActionError(null);
+      setSavedNotice(`Tidak ada perubahan pada akun ${targetUser.email}.`);
+      setTimeout(() => setSavedNotice(null), 3000);
+      return;
+    }
+
+    setSavingEdit(true);
     setUpdatingUid(targetUser.uid);
+    setRowActionError(null);
     setErrorMsg(null);
     try {
-      const defaultAtkRole: AtkRole =
-        newRole === 'super_admin'
-          ? 'super_admin'
-          : newRole === 'admin'
-          ? targetUser.atkRole === 'admin_unit'
-            ? 'admin_unit'
-            : 'admin_up'
-          : newRole === 'viewer'
-          ? 'manager'
-          : 'pegawai';
+      if (isSelf) {
+        if (patch.displayName !== undefined) {
+          await updateUserProfile({ displayName: trimmedName });
+        }
+        if (patch.themePreference !== undefined) {
+          await setTheme(nextTheme);
+        }
+      } else {
+        await updateDoc(doc(db, 'users', targetUser.uid), {
+          ...patch,
+          updatedAt: serverTimestamp(),
+        });
+      }
 
-      await updateDoc(doc(db, 'users', targetUser.uid), {
-        role: newRole,
-        atkRole: defaultAtkRole,
-        updatedAt: serverTimestamp(),
-      });
       await logActivity({
         action: 'UPDATE',
         entityType: 'system',
         entityId: targetUser.uid,
         entityName: targetUser.email,
-        description: `Mengubah hak akses akun ${targetUser.email} menjadi ${newRole.replace('_', ' ')}`,
+        description: `Memperbarui profil akun ${targetUser.email} (${changedFields.join(', ')})`,
       });
+
       setUsersList((prev) =>
         prev.map((u) =>
-          u.uid === targetUser.uid ? { ...u, role: newRole, atkRole: defaultAtkRole } : u
+          u.uid === targetUser.uid
+            ? {
+                ...u,
+                displayName: trimmedName,
+                themePreference: nextTheme,
+                ...(isSelf ? {} : { role: nextRole, atkRole: nextAtkRole, unitId: nextUnitId }),
+              }
+            : u
         )
       );
-      setSavedNotice(`Hak akses ${targetUser.email} diperbarui menjadi ${ROLE_LABELS[newRole].name}.`);
-      setTimeout(() => setSavedNotice(null), 3500);
+      setEditingUid(null);
+      setEditDraft(null);
+      setSavedNotice(`Perubahan akun ${targetUser.email} berhasil disimpan.`);
+      setTimeout(() => setSavedNotice(null), 4000);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
-      setErrorMsg('Gagal memperbarui peran pengguna.');
+      const message = formatUserActionError(err, 'Gagal menyimpan perubahan akun pengguna.');
+      setRowActionError(message);
+      setErrorMsg(message);
     } finally {
+      setSavingEdit(false);
       setUpdatingUid(null);
     }
   };
 
-  const handleChangeUserAtkScope = async (
-    targetUser: UserProfile,
-    atkRole: AtkRole,
-    unitId: string
-  ) => {
-    if (!isSuperAdmin || targetUser.uid === user?.uid) return;
-    setUpdatingUid(targetUser.uid);
+  const confirmDeleteUser = async () => {
+    if (!isSuperAdmin || !deleteTargetUser) return;
+    if (deleteTargetUser.uid === user?.uid) {
+      setRowActionError('Akun Super Admin yang sedang aktif tidak dapat dihapus.');
+      setDeleteTargetUser(null);
+      return;
+    }
+
+    const target = deleteTargetUser;
+    setDeletingUid(target.uid);
+    setRowActionError(null);
     setErrorMsg(null);
     try {
-      await updateDoc(doc(db, 'users', targetUser.uid), {
-        atkRole,
-        unitId,
-        updatedAt: serverTimestamp(),
-      });
+      await deleteDoc(doc(db, 'users', target.uid));
       await logActivity({
-        action: 'UPDATE',
+        action: 'DELETE',
         entityType: 'system',
-        entityId: targetUser.uid,
-        entityName: targetUser.email,
-        description: `Mengatur kewenangan ATK ${targetUser.email}: ${atkRole} (${unitId}).`,
+        entityId: target.uid,
+        entityName: target.email,
+        description: `Menghapus profil akun SIMAP ${target.email} (peran sebelumnya: ${target.role.replace('_', ' ')})`,
       });
-      setUsersList((prev) =>
-        prev.map((u) => (u.uid === targetUser.uid ? { ...u, atkRole, unitId } : u))
+      setUsersList((prev) => prev.filter((u) => u.uid !== target.uid));
+      if (editingUid === target.uid) {
+        setEditingUid(null);
+        setEditDraft(null);
+      }
+      setDeleteTargetUser(null);
+      setSavedNotice(
+        `Profil akun ${target.email} berhasil dihapus dari SIMAP dan akses portal dicabut.`
       );
-      setSavedNotice(`Kewenangan ATK ${targetUser.email} diperbarui (${unitId}).`);
-      setTimeout(() => setSavedNotice(null), 3500);
+      setTimeout(() => setSavedNotice(null), 5000);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
-      setErrorMsg('Gagal memperbarui kewenangan unit ATK.');
+      const message = formatUserActionError(err, 'Gagal menghapus akun pengguna dari Firestore.');
+      setRowActionError(message);
+      setErrorMsg(message);
     } finally {
-      setUpdatingUid(null);
+      setDeletingUid(null);
     }
   };
 
@@ -1420,6 +1549,22 @@ const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           }
         >
+          {rowActionError && (
+            <div className="mb-4 flex items-start justify-between gap-2.5 p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs font-semibold text-red-700 dark:text-red-300">
+              <div className="flex items-start gap-2">
+                <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                <span>{rowActionError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRowActionError(null)}
+                className="p-0.5 rounded hover:bg-red-100 dark:hover:bg-red-900/50 shrink-0"
+                aria-label="Tutup pesan error"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
           {loadingUsers ? (
             <div className="py-10 flex items-center justify-center gap-2 text-xs text-slate-400 font-semibold">
               <Loader2 size={16} className="animate-spin text-[#0072BC]" />
@@ -1434,16 +1579,24 @@ const SettingsView: React.FC<SettingsViewProps> = ({
               <table className="w-full text-left border-collapse">
                 <thead className="bg-[#F4F8FB] dark:bg-[#0B172A] border-b border-slate-100 dark:border-slate-800">
                   <tr className="text-[11px] uppercase font-bold text-slate-500 dark:text-slate-400 tracking-wider">
-                    <th className="px-6 py-3.5">Pengguna</th>
-                    <th className="px-6 py-3.5">Data Pegawai Terhubung</th>
-                    <th className="px-6 py-3.5">Unit &amp; Scope ATK</th>
-                    <th className="px-6 py-3.5">Tema</th>
-                    <th className="px-6 py-3.5 text-right">Peran Akses</th>
+                    <th className="px-3.5 sm:px-4 py-3.5">Pengguna</th>
+                    <th className="px-3.5 sm:px-4 py-3.5">Data Pegawai Terhubung</th>
+                    <th className="px-3.5 sm:px-4 py-3.5 whitespace-nowrap">Unit &amp; Scope ATK</th>
+                    <th className="px-3.5 sm:px-4 py-3.5 whitespace-nowrap">Tema</th>
+                    <th className="px-3.5 sm:px-4 py-3.5 whitespace-nowrap">Peran Akses</th>
+                    {isSuperAdmin && (
+                      <th className="px-3.5 sm:px-4 py-3.5 text-right whitespace-nowrap">Aksi</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                   {usersList.map((u) => {
                     const isSelf = u.uid === user?.uid;
+                    const isEditing = editingUid === u.uid && editDraft !== null;
+                    const isRowBusy = updatingUid === u.uid || deletingUid === u.uid;
+                    const isOtherBusy =
+                      (savingEdit && editingUid !== u.uid) ||
+                      (deletingUid !== null && deletingUid !== u.uid);
                     const roleInfo = ROLE_LABELS[u.role] || ROLE_LABELS.viewer;
                     const linkedEmp = u.employeeId
                       ? sortedEmployees.find((e) => e.id === u.employeeId)
@@ -1454,19 +1607,47 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                       (linkedEmp?.emailKorporat || '').trim().toLowerCase() !==
                         (u.email || '').trim().toLowerCase();
                     return (
-                      <tr key={u.uid} className="hover:bg-[#EAF6FC]/40 dark:hover:bg-[#0072BC]/10">
-                        <td className="px-6 py-3.5">
-                          <p className="font-bold text-[#173B65] dark:text-slate-100">
-                            {u.displayName || 'Tanpa Nama'}{' '}
-                            {isSelf && (
-                              <span className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1]">
-                                (Anda)
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-[11px] text-slate-400">{u.email}</p>
+                      <tr
+                        key={u.uid}
+                        className={cn(
+                          'transition-colors',
+                          isEditing
+                            ? 'bg-[#EAF6FC]/70 dark:bg-[#0072BC]/15'
+                            : 'hover:bg-[#EAF6FC]/40 dark:hover:bg-[#0072BC]/10'
+                        )}
+                      >
+                        <td className="px-3.5 sm:px-4 py-3 align-top">
+                          {isEditing ? (
+                            <div className="space-y-1 min-w-[170px]">
+                              <input
+                                type="text"
+                                value={editDraft.displayName}
+                                disabled={isRowBusy}
+                                onChange={(e) =>
+                                  setEditDraft((prev) =>
+                                    prev ? { ...prev, displayName: e.target.value } : prev
+                                  )
+                                }
+                                placeholder="Nama tampilan"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#0B172A] border border-[#0072BC]/60 dark:border-[#72C8F1]/50 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                              />
+                              <p className="text-[11px] text-slate-400 truncate">{u.email}</p>
+                            </div>
+                          ) : (
+                            <>
+                              <p className="font-bold text-[#173B65] dark:text-slate-100">
+                                {u.displayName || 'Tanpa Nama'}{' '}
+                                {isSelf && (
+                                  <span className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1]">
+                                    (Anda)
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-slate-400">{u.email}</p>
+                            </>
+                          )}
                         </td>
-                        <td className="px-6 py-3.5">
+                        <td className="px-3.5 sm:px-4 py-3 align-top">
                           {linkedEmp ? (
                             <div className="space-y-1">
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -1483,7 +1664,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                               {emailMismatch && (
                                 <button
                                   type="button"
-                                  disabled={updatingUid === u.uid}
+                                  disabled={isRowBusy}
                                   onClick={() => handleLinkUserEmployee(u, linkedEmp, true)}
                                   className="text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline block"
                                 >
@@ -1493,7 +1674,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                               <div className="flex items-center gap-2 pt-0.5">
                                 <button
                                   type="button"
-                                  disabled={updatingUid === u.uid}
+                                  disabled={isRowBusy}
                                   onClick={() => {
                                     setLinkingTargetUser(u);
                                     setLinkSearch(u.displayName || u.email.split('@')[0] || '');
@@ -1505,7 +1686,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  disabled={updatingUid === u.uid}
+                                  disabled={isRowBusy}
                                   onClick={() => handleLinkUserEmployee(u, null, false)}
                                   className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-500 hover:underline"
                                 >
@@ -1529,7 +1710,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                                 {suggestedEmp && (
                                   <button
                                     type="button"
-                                    disabled={updatingUid === u.uid}
+                                    disabled={isRowBusy}
                                     onClick={() => handleLinkUserEmployee(u, suggestedEmp, true)}
                                     className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold transition-colors disabled:opacity-50"
                                   >
@@ -1539,7 +1720,7 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                                 )}
                                 <button
                                   type="button"
-                                  disabled={updatingUid === u.uid || employees.length === 0}
+                                  disabled={isRowBusy || sortedEmployees.length === 0}
                                   onClick={() => {
                                     setLinkingTargetUser(u);
                                     setLinkSearch(
@@ -1558,35 +1739,18 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                             </div>
                           )}
                         </td>
-                        <td className="px-6 py-3.5 text-slate-600 dark:text-slate-300 font-medium">
-                          {isSuperAdmin && !isSelf && u.role === 'admin' ? (
-                            <div className="flex flex-wrap items-center gap-1.5">
+                        <td className="px-3.5 sm:px-4 py-3 align-top text-slate-600 dark:text-slate-300 font-medium">
+                          {isEditing && !isSelf ? (
+                            <div className="flex flex-col gap-1.5 min-w-[145px]">
                               <select
-                                value={u.atkRole === 'admin_unit' ? 'admin_unit' : 'admin_up'}
-                                disabled={updatingUid === u.uid}
+                                value={editDraft.unitId}
+                                disabled={isRowBusy}
                                 onChange={(e) =>
-                                  handleChangeUserAtkScope(
-                                    u,
-                                    e.target.value as AtkRole,
-                                    u.unitId || 'UP Kapuas'
+                                  setEditDraft((prev) =>
+                                    prev ? { ...prev, unitId: e.target.value } : prev
                                   )
                                 }
-                                className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold"
-                              >
-                                <option value="admin_up">Admin UP Kapuas (Semua Unit)</option>
-                                <option value="admin_unit">Admin Unit Layanan</option>
-                              </select>
-                              <select
-                                value={u.unitId || 'UP Kapuas'}
-                                disabled={updatingUid === u.uid}
-                                onChange={(e) =>
-                                  handleChangeUserAtkScope(
-                                    u,
-                                    u.atkRole === 'admin_unit' ? 'admin_unit' : 'admin_up',
-                                    e.target.value
-                                  )
-                                }
-                                className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold"
+                                className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
                               >
                                 {ATK_UNIT_OPTIONS.map((unitName) => (
                                   <option key={unitName} value={unitName}>
@@ -1594,40 +1758,147 @@ const SettingsView: React.FC<SettingsViewProps> = ({
                                   </option>
                                 ))}
                               </select>
+                              {editDraft.role === 'admin' && (
+                                <select
+                                  value={editDraft.atkRole === 'admin_unit' ? 'admin_unit' : 'admin_up'}
+                                  disabled={isRowBusy}
+                                  onChange={(e) =>
+                                    setEditDraft((prev) =>
+                                      prev ? { ...prev, atkRole: e.target.value as AtkRole } : prev
+                                    )
+                                  }
+                                  className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                                >
+                                  <option value="admin_up">Admin UP (Semua)</option>
+                                  <option value="admin_unit">Admin Unit</option>
+                                </select>
+                              )}
                             </div>
                           ) : (
-                            <span>{u.unitId || 'UP Kapuas'}</span>
+                            <div className="space-y-0.5 whitespace-nowrap">
+                              <span className="block">{u.unitId || 'UP Kapuas'}</span>
+                              {u.role === 'admin' && (
+                                <span className="text-[10px] font-semibold text-slate-400 block">
+                                  {u.atkRole === 'admin_unit' ? 'Admin Unit Layanan' : 'Admin UP (Semua Unit)'}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </td>
-                        <td className="px-6 py-3.5 text-slate-500 dark:text-slate-400 capitalize">
-                          {u.themePreference || 'light'}
-                        </td>
-                        <td className="px-6 py-3.5 text-right">
-                          {isSuperAdmin && !isSelf ? (
-                            <div className="inline-flex items-center gap-2">
-                              {updatingUid === u.uid && (
-                                <Loader2 size={13} className="animate-spin text-[#0072BC]" />
-                              )}
-                              <select
-                                value={u.role}
-                                disabled={updatingUid === u.uid}
-                                onChange={(e) =>
-                                  handleChangeUserRole(u, e.target.value as UserRole)
-                                }
-                                className="px-2.5 py-1.5 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-                              >
-                                <option value="super_admin">Super Admin</option>
-                                <option value="admin">Admin SDM</option>
-                                <option value="viewer">Viewer</option>
-                                <option value="employee">Pegawai</option>
-                              </select>
-                            </div>
+                        <td className="px-3.5 sm:px-4 py-3 align-top text-slate-500 dark:text-slate-400 capitalize whitespace-nowrap">
+                          {isEditing ? (
+                            <select
+                              value={editDraft.themePreference}
+                              disabled={isRowBusy}
+                              onChange={(e) =>
+                                setEditDraft((prev) =>
+                                  prev
+                                    ? { ...prev, themePreference: e.target.value as ThemeMode }
+                                    : prev
+                                )
+                              }
+                              className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                            >
+                              <option value="light">Light</option>
+                              <option value="dark">Dark</option>
+                            </select>
                           ) : (
-                            <span className={cn('px-2.5 py-1 rounded-md text-[11px] font-bold', roleInfo.color)}>
+                            u.themePreference || 'light'
+                          )}
+                        </td>
+                        <td className="px-3.5 sm:px-4 py-3 align-top whitespace-nowrap">
+                          {isEditing && !isSelf ? (
+                            <select
+                              value={editDraft.role}
+                              disabled={isRowBusy}
+                              onChange={(e) => {
+                                const nextRole = e.target.value as UserRole;
+                                setEditDraft((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        role: nextRole,
+                                        atkRole: resolveAtkRoleForUserRole(nextRole, prev.atkRole),
+                                      }
+                                    : prev
+                                );
+                              }}
+                              className="px-2 py-1 bg-white dark:bg-[#0B172A] border border-slate-200 dark:border-slate-700 rounded-lg text-[11px] font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                            >
+                              <option value="super_admin">Super Admin</option>
+                              <option value="admin">Admin SDM</option>
+                              <option value="viewer">Viewer</option>
+                              <option value="employee">Pegawai</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={cn(
+                                'inline-flex px-2.5 py-1 rounded-md text-[11px] font-bold',
+                                roleInfo.color
+                              )}
+                            >
                               {roleInfo.name}
                             </span>
                           )}
                         </td>
+                        {isSuperAdmin && (
+                          <td className="px-3.5 sm:px-4 py-3 align-top text-right whitespace-nowrap">
+                            {isEditing ? (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={() => void saveEditUser(u)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-xs transition-colors disabled:opacity-60"
+                                >
+                                  {savingEdit ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : (
+                                    <Save size={12} />
+                                  )}
+                                  Simpan
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy}
+                                  onClick={cancelEditUser}
+                                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-bold transition-colors disabled:opacity-60"
+                                >
+                                  <X size={12} />
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="inline-flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isRowBusy || isOtherBusy}
+                                  onClick={() => startEditUser(u)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#EAF6FC] hover:bg-[#D4ECFA] dark:bg-[#0072BC]/20 dark:hover:bg-[#0072BC]/35 text-[#0072BC] dark:text-[#72C8F1] border border-[#72C8F1]/40 text-[11px] font-bold transition-colors disabled:opacity-50"
+                                  title="Edit akun pengguna"
+                                >
+                                  <Pencil size={12} />
+                                  Edit
+                                </button>
+                                {!isSelf && (
+                                  <button
+                                    type="button"
+                                    disabled={isRowBusy || isOtherBusy}
+                                    onClick={() => {
+                                      setRowActionError(null);
+                                      setDeleteTargetUser(u);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/60 text-[11px] font-bold transition-colors disabled:opacity-50"
+                                    title="Hapus profil akun pengguna"
+                                  >
+                                    <Trash2 size={12} />
+                                    Hapus
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1639,6 +1910,93 @@ const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {isAdmin && <SimapAiAdminPanel />}
+
+      {/* Modal Konfirmasi Hapus Akun Pengguna (Super Admin only) */}
+      {isSuperAdmin && deleteTargetUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs"
+          onClick={() => {
+            if (!deletingUid) setDeleteTargetUser(null);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-white dark:bg-[#0E1A2E] rounded-2xl border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-gradient-to-r from-rose-700 to-rose-600 border-b-4 border-[#F9D423] px-6 py-4 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center text-white shrink-0">
+                  <Trash2 size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-white truncate">
+                    Hapus Profil Akun SIMAP
+                  </h3>
+                  <p className="text-[11px] text-rose-100/90 truncate">
+                    Tindakan ini akan mencabut hak akses pengguna
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(deletingUid)}
+                onClick={() => setDeleteTargetUser(null)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="p-3.5 rounded-xl bg-[#F4F8FB] dark:bg-[#0B172A] border border-slate-200/80 dark:border-slate-800 space-y-1 text-xs">
+                <p className="font-extrabold text-[#173B65] dark:text-slate-100">
+                  {deleteTargetUser.displayName || 'Tanpa Nama'}
+                </p>
+                <p className="text-slate-500 dark:text-slate-400 font-mono text-[11px]">
+                  {deleteTargetUser.email}
+                </p>
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 pt-1">
+                  Peran saat ini:{' '}
+                  <span className="font-extrabold">
+                    {(ROLE_LABELS[deleteTargetUser.role] || ROLE_LABELS.viewer).name}
+                  </span>{' '}
+                  · {deleteTargetUser.unitId || 'UP Kapuas'}
+                </p>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Yakin ingin menghapus profil akun ini dari daftar pengguna SIMAP? Kredensial login di
+                <strong> Firebase Authentication</strong> tetap perlu dihapus dari Firebase Console
+                jika ingin memblokir email secara permanen.
+              </p>
+              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  disabled={Boolean(deletingUid)}
+                  onClick={() => setDeleteTargetUser(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(deletingUid)}
+                  onClick={() => void confirmDeleteUser()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-60"
+                >
+                  {deletingUid === deleteTargetUser.uid ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" /> Menghapus...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 size={13} /> Ya, Hapus Akun
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Tautkan Akun dengan Data Pegawai */}
       {isAdmin && linkingTargetUser && (

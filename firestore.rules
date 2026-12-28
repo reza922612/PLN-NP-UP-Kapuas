@@ -201,6 +201,7 @@ service cloud.firestore {
         ) ||
         hasRole('super_admin')
       );
+      allow delete: if isValidId(userId) && hasRole('super_admin') && request.auth.uid != userId;
 
       // WebAuthn Biometric Credentials (Owner-only)
       match /biometric_credentials/{credDocId} {
