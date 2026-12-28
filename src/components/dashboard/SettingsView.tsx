@@ -52,6 +52,7 @@ import { PageHeader, SectionCard } from '../common/DashboardUI';
 import BiometricSettingsCard from '../common/BiometricSettingsCard';
 import CompanyProfileVideoPlayer from '../common/CompanyProfileVideoPlayer';
 import { SimapAiAdminPanel } from '../ai/SimapAiAdminPanel';
+import BulkRegisterEmployeesModal from './BulkRegisterEmployeesModal';
 import {
   SIMAP_WHATSAPP_DISPLAY,
   SIMAP_WHATSAPP_NUMBER_LOCAL,
@@ -99,6 +100,7 @@ const SettingsView: React.FC = () => {
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
   const [bulkSyncing, setBulkSyncing] = useState(false);
+  const [isBulkRegisterOpen, setIsBulkRegisterOpen] = useState(false);
   const [linkingTargetUser, setLinkingTargetUser] = useState<UserProfile | null>(null);
   const [linkSearch, setLinkSearch] = useState('');
   const [syncEmailOnLink, setSyncEmailOnLink] = useState(true);
@@ -1272,6 +1274,17 @@ const SettingsView: React.FC = () => {
                   {bulkSyncing ? 'Menyinkronkan...' : 'Sinkronkan Otomatis'}
                 </button>
               )}
+              {isSuperAdmin && employees.length > 0 && (
+                <button
+                  type="button"
+                  disabled={loadingUsers}
+                  onClick={() => setIsBulkRegisterOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#173B65] hover:bg-[#0F2A4A] text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-50"
+                >
+                  <Users size={14} />
+                  Daftarkan Semua Pegawai
+                </button>
+              )}
               {isSuperAdmin && (
                 <button
                   type="button"
@@ -1832,6 +1845,40 @@ const SettingsView: React.FC = () => {
             </form>
           </div>
         </div>
+      )}
+      {isSuperAdmin && (
+        <BulkRegisterEmployeesModal
+          isOpen={isBulkRegisterOpen}
+          onClose={() => setIsBulkRegisterOpen(false)}
+          employees={employees}
+          usersList={usersList}
+          onAccountsCreated={(newUsers, updatedLinks) => {
+            setUsersList((prev) => {
+              const linkMap = new Map<
+                string,
+                { uid: string; employeeId: string; unitId: string }
+              >(updatedLinks.map((l) => [l.uid, l]));
+              const updatedExisting = prev.map((u) => {
+                const link = linkMap.get(u.uid);
+                return link
+                  ? { ...u, employeeId: link.employeeId, unitId: link.unitId }
+                  : u;
+              });
+              const existingUids = new Set(updatedExisting.map((u) => u.uid));
+              const merged = [
+                ...updatedExisting,
+                ...newUsers.filter((nu) => !existingUids.has(nu.uid)),
+              ];
+              return merged.sort((a, b) => (a.email || '').localeCompare(b.email || ''));
+            });
+            if (newUsers.length > 0 || updatedLinks.length > 0) {
+              setSavedNotice(
+                `Registrasi massal selesai: ${newUsers.length} akun pegawai baru dibuat, ${updatedLinks.length} akun ditautkan.`
+              );
+              setTimeout(() => setSavedNotice(null), 6000);
+            }
+          }}
+        />
       )}
     </div>
   );
