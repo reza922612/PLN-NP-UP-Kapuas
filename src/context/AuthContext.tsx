@@ -39,7 +39,10 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext);
 
-const SUPER_ADMIN_EMAILS = ['rzardiansyah92@gmail.com'];
+const SUPER_ADMIN_EMAILS = [
+  'rzardiansyah92@gmail.com',
+  'reza.ardiansyah2@plnnusantarapower.co.id',
+];
 const DESIGNATED_ADMIN_EMAILS = [
   'hardiyanto@plnnpupks.co.id',
   'diah@plnnpupks.co.id',
@@ -106,9 +109,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const profileData = docSnap.data() as UserProfile;
       const updatedData: Partial<UserProfile> = {};
 
-      // Auto-upgrade designated super_admin / admin emails if still viewer/employee
-      if (isSuperAdminEmail && profileData.role === 'viewer') {
+      // Auto-upgrade designated super_admin / admin emails if not yet at target role
+      if (isSuperAdminEmail && profileData.role !== 'super_admin') {
         updatedData.role = 'super_admin';
+        updatedData.atkRole = 'super_admin';
       } else if (
         isDesignatedAdminEmail &&
         (profileData.role === 'viewer' || profileData.role === 'employee')
@@ -197,7 +201,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: currentUser.email || '',
       displayName: (currentUser.displayName || currentUser.email?.split('@')[0] || 'User').slice(0, 256),
       role: baseRole,
-      ...(isDesignatedAdminEmail ? { atkRole: 'admin_up' } : {}),
+      ...(isSuperAdminEmail
+        ? { atkRole: 'super_admin' }
+        : isDesignatedAdminEmail
+        ? { atkRole: 'admin_up' }
+        : {}),
       unitId: 'UP Kapuas',
       ...(savedLocalTheme === 'light' || savedLocalTheme === 'dark'
         ? { themePreference: savedLocalTheme }

@@ -105,6 +105,20 @@ service cloud.firestore {
       ];
     }
 
+    function isSuperAdminEmail() {
+      return request.auth.token.email != null &&
+             request.auth.token.email.lower() in ['rzardiansyah92@gmail.com', 'reza.ardiansyah2@plnnusantarapower.co.id'];
+    }
+
+    function matchesEmployeeEmail(empId) {
+      return empId is string && empId.size() > 0 && empId.size() <= 128 &&
+             isValidId(empId) &&
+             exists(/databases/$(database)/documents/employees/$(empId)) &&
+             'emailKorporat' in get(/databases/$(database)/documents/employees/$(empId)).data &&
+             get(/databases/$(database)/documents/employees/$(empId)).data.emailKorporat is string &&
+             get(/databases/$(database)/documents/employees/$(empId)).data.emailKorporat.lower() == request.auth.token.email.lower();
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
       // Users can see their own role to bootstrap UI
@@ -116,21 +130,14 @@ service cloud.firestore {
         (
           request.auth.uid == userId && (
             incoming().role == 'viewer' || 
-            (request.auth.token.email == 'rzardiansyah92@gmail.com' && incoming().role == 'super_admin') ||
+            (isSuperAdminEmail() && incoming().role == 'super_admin') ||
             (isDesignatedAdminAccount() && incoming().role == 'admin') ||
             (
               incoming().role == 'employee' &&
               request.auth.token.email != null &&
               'employeeId' in incoming() &&
-              incoming().employeeId is string &&
-              incoming().employeeId.size() > 0 &&
-              incoming().employeeId.size() <= 128 &&
-              isValidId(incoming().employeeId) &&
               (!('atkRole' in incoming()) || incoming().atkRole == 'pegawai') &&
-              exists(/databases/$(database)/documents/employees/$(incoming().employeeId)) &&
-              'emailKorporat' in get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data &&
-              get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat is string &&
-              get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat.lower() == request.auth.token.email.lower()
+              matchesEmployeeEmail(incoming().employeeId)
             )
           )
         ) ||
@@ -150,14 +157,7 @@ service cloud.firestore {
           incoming().uid == existing().uid &&
           incoming().email == existing().email &&
           'employeeId' in incoming() &&
-          incoming().employeeId is string &&
-          incoming().employeeId.size() > 0 &&
-          incoming().employeeId.size() <= 128 &&
-          isValidId(incoming().employeeId) &&
-          exists(/databases/$(database)/documents/employees/$(incoming().employeeId)) &&
-          'emailKorporat' in get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data &&
-          get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat is string &&
-          get(/databases/$(database)/documents/employees/$(incoming().employeeId)).data.emailKorporat.lower() == request.auth.token.email.lower() &&
+          matchesEmployeeEmail(incoming().employeeId) &&
           (
             (
               incoming().role == existing().role &&
@@ -178,6 +178,14 @@ service cloud.firestore {
           incoming().uid == existing().uid &&
           incoming().email == existing().email &&
           incoming().diff(existing()).affectedKeys().hasOnly(['role', 'atkRole', 'unitId', 'displayName', 'updatedAt'])
+        ) ||
+        (
+          request.auth.uid == userId &&
+          isSuperAdminEmail() &&
+          incoming().role == 'super_admin' &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'atkRole', 'updatedAt'])
         ) ||
         (
           isAdmin() &&
