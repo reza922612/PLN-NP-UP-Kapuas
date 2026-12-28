@@ -94,7 +94,26 @@ const SettingsView: React.FC = () => {
 
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
   const isSuperAdmin = profile?.role === 'super_admin';
-  const { employees, updateEmployee } = useEmployees(isAdmin);
+  const { employees, loading: loadingEmployees, updateEmployee } = useEmployees(isAdmin);
+  const [fallbackEmployees, setFallbackEmployees] = useState<Employee[]>([]);
+  const [loadingFallbackEmployees, setLoadingFallbackEmployees] = useState(false);
+
+  const loadEmployeesFallback = async () => {
+    if (!isAdmin) return;
+    setLoadingFallbackEmployees(true);
+    try {
+      const snap = await getDocs(collection(db, 'employees'));
+      const fetched = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<Employee, 'id'>),
+      }));
+      setFallbackEmployees(fetched);
+    } catch (err) {
+      console.error('Fallback employee fetch failed:', err);
+    } finally {
+      setLoadingFallbackEmployees(false);
+    }
+  };
 
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -118,13 +137,23 @@ const SettingsView: React.FC = () => {
   const [creatingUser, setCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
 
-  const sortedEmployees = useMemo(
-    () =>
-      [...employees].sort((a, b) =>
-        (a.fullName || '').localeCompare(b.fullName || '', 'id', { sensitivity: 'base' })
-      ),
-    [employees]
-  );
+  const sortedEmployees = useMemo(() => {
+    const byId = new Map<string, Employee>();
+    for (const emp of fallbackEmployees) {
+      if (emp.id) byId.set(emp.id, emp);
+    }
+    for (const emp of employees) {
+      if (emp.id) byId.set(emp.id, emp);
+    }
+    const merged = Array.from(byId.values());
+    return merged.sort((a, b) =>
+      (a.fullName || a.nip || '').localeCompare(b.fullName || b.nip || '', 'id', {
+        sensitivity: 'base',
+      })
+    );
+  }, [employees, fallbackEmployees]);
+
+  const isEmployeesLoading = loadingEmployees || loadingFallbackEmployees;
 
   const employeeEmailOptions = useMemo(() => {
     const registeredEmails = new Set(
@@ -1290,7 +1319,7 @@ const SettingsView: React.FC = () => {
           icon={Users}
           action={
             <div className="flex flex-wrap items-center gap-2">
-              {employees.length > 0 && (
+              {sortedEmployees.length > 0 && (
                 <button
                   type="button"
                   disabled={bulkSyncing || loadingUsers}
@@ -1323,6 +1352,9 @@ const SettingsView: React.FC = () => {
                     setManualNameInput(false);
                     setManualEmailInput(false);
                     setIsCreateUserOpen(true);
+                    if (sortedEmployees.length === 0) {
+                      void loadEmployeesFallback();
+                    }
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#005E9D] text-white text-xs font-bold shadow-xs transition-colors"
                 >
@@ -1718,7 +1750,18 @@ const SettingsView: React.FC = () => {
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Nama Pegawai / Tampilan <span className="text-red-500">*</span>
                   </label>
-                  {sortedEmployees.length > 0 && (
+                  <div className="flex items-center gap-2.5">
+                    {!manualNameInput && sortedEmployees.length === 0 && (
+                      <button
+                        type="button"
+                        disabled={isEmployeesLoading}
+                        onClick={() => void loadEmployeesFallback()}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw size={10} className={isEmployeesLoading ? 'animate-spin' : ''} />
+                        {isEmployeesLoading ? 'Memuat...' : 'Muat Ulang'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1732,9 +1775,9 @@ const SettingsView: React.FC = () => {
                     >
                       {manualNameInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
                     </button>
-                  )}
+                  </div>
                 </div>
-                {sortedEmployees.length > 0 && !manualNameInput ? (
+                {!manualNameInput ? (
                   <select
                     required
                     value={newUserEmployeeId}
@@ -1763,7 +1806,13 @@ const SettingsView: React.FC = () => {
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
                   >
-                    <option value="">— Pilih Nama Pegawai dari Data Pegawai —</option>
+                    <option value="">
+                      {isEmployeesLoading
+                        ? '— Memuat Data Pegawai... —'
+                        : sortedEmployees.length === 0
+                        ? '— Belum ada Data Pegawai (klik Muat Ulang atau Input Manual) —'
+                        : `— Pilih Nama Pegawai dari Data Pegawai (${sortedEmployees.length}) —`}
+                    </option>
                     {sortedEmployees.map((emp) => (
                       <option key={emp.id} value={emp.id}>
                         {emp.fullName} — NIP {emp.nip} ({emp.unitPelaksana || 'UP Kapuas'})
@@ -1788,17 +1837,15 @@ const SettingsView: React.FC = () => {
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Email Pegawai (Login) <span className="text-red-500">*</span>
                   </label>
-                  {employeeEmailOptions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setManualEmailInput((prev) => !prev)}
-                      className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
-                    >
-                      {manualEmailInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setManualEmailInput((prev) => !prev)}
+                    className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                  >
+                    {manualEmailInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
+                  </button>
                 </div>
-                {employeeEmailOptions.length > 0 && !manualEmailInput ? (
+                {!manualEmailInput ? (
                   <select
                     required
                     value={
@@ -1823,7 +1870,13 @@ const SettingsView: React.FC = () => {
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
                   >
-                    <option value="">— Pilih Email Pegawai dari Data Pegawai —</option>
+                    <option value="">
+                      {isEmployeesLoading
+                        ? '— Memuat Email Pegawai... —'
+                        : employeeEmailOptions.length === 0
+                        ? '— Belum ada email di Data Pegawai (pilih Input Manual) —'
+                        : `— Pilih Email Pegawai dari Data Pegawai (${employeeEmailOptions.length}) —`}
+                    </option>
                     {employeeEmailOptions.map(({ emp, email, isRegistered }) => (
                       <option key={email} value={email}>
                         {email} — {emp.fullName}
@@ -1966,7 +2019,7 @@ const SettingsView: React.FC = () => {
         <BulkRegisterEmployeesModal
           isOpen={isBulkRegisterOpen}
           onClose={() => setIsBulkRegisterOpen(false)}
-          employees={employees}
+          employees={sortedEmployees}
           usersList={usersList}
           onAccountsCreated={(newUsers, updatedLinks) => {
             setUsersList((prev) => {
