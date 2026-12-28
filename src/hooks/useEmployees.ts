@@ -3,7 +3,6 @@ import {
   collection,
   onSnapshot,
   query,
-  orderBy,
   addDoc,
   updateDoc,
   deleteDoc,
@@ -120,6 +119,7 @@ const normalizeGender = (val?: string): 'Laki-laki' | 'Perempuan' | undefined =>
 export const useEmployees = (shouldFetch: boolean = true) => {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState({
     total: 0,
     organic: 0,
@@ -134,19 +134,29 @@ export const useEmployees = (shouldFetch: boolean = true) => {
   useEffect(() => {
     if (!shouldFetch) {
       setLoading(false);
+      setError(null);
       return;
     }
 
-    const q = query(collection(db, 'employees'), orderBy('fullName', 'asc'));
+    setLoading(true);
+    setError(null);
+    const q = query(collection(db, 'employees'));
 
     const unsubscribeSnap = onSnapshot(
       q,
       (snapshot) => {
-        const docs = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-        })) as Employee[];
+        const docs = snapshot.docs
+          .map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+          })) as Employee[];
+        docs.sort((a, b) =>
+          (a.fullName || a.nip || '').localeCompare(b.fullName || b.nip || '', 'id', {
+            sensitivity: 'base',
+          })
+        );
         setEmployees(docs);
+        setError(null);
         setPublicStatsEmployeesCache(docs);
 
         const headcount = computeEmployeeHeadcountSummary(docs);
@@ -164,11 +174,26 @@ export const useEmployees = (shouldFetch: boolean = true) => {
 
         setLoading(false);
       },
-      (error) => {
-        if (error.message.includes('permissions')) {
+      (err) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        const code = (err as { code?: string })?.code || '';
+        if (
+          code === 'resource-exhausted' ||
+          msg.includes('resource-exhausted') ||
+          msg.includes('Quota limit exceeded')
+        ) {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
+          }
+          setError('Kuota harian Firestore tercapai sehingga Data Pegawai gagal dimuat.');
+        } else if (code === 'permission-denied' || msg.includes('permissions')) {
           console.warn('Waiting for correct permissions/profile...');
+          setError(
+            'Akses baca Data Pegawai ditolak oleh izin Firestore. Pastikan akun Anda sudah tersinkronisasi sebagai Admin/Super Admin.'
+          );
         } else {
-          console.error('Firestore Error in useEmployees:', error);
+          console.error('Firestore Error in useEmployees:', err);
+          setError(`Gagal memuat Data Pegawai: ${msg}`);
         }
         setLoading(false);
       }
@@ -569,6 +594,7 @@ export const useEmployees = (shouldFetch: boolean = true) => {
   return {
     employees,
     loading,
+    error,
     stats,
     createEmployee,
     updateEmployee,

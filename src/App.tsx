@@ -122,6 +122,7 @@ const MainApp: React.FC = () => {
     employees,
     stats,
     loading: employeesLoading,
+    error: employeesError,
     updateEmployee,
     deleteEmployee,
     importEmployeesFromCsv,
@@ -432,7 +433,14 @@ const MainApp: React.FC = () => {
       case 'activity-log':
         return <ActivityLog />;
       case 'settings':
-        return <SettingsView />;
+        return (
+          <SettingsView
+            employees={employees}
+            employeesLoading={employeesLoading}
+            employeesError={employeesError}
+            onUpdateEmployee={updateEmployee}
+          />
+        );
       case 'certifications':
         return <CertificationList />;
       case 'sppd':

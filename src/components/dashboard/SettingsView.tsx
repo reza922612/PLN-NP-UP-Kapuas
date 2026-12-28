@@ -83,7 +83,24 @@ const ROLE_LABELS: Record<UserRole, { name: string; desc: string; color: string 
   },
 };
 
-const SettingsView: React.FC = () => {
+interface SettingsViewProps {
+  employees?: Employee[];
+  employeesLoading?: boolean;
+  employeesError?: string | null;
+  onUpdateEmployee?: (id: string, data: Partial<Employee>) => Promise<void>;
+}
+
+const getEmployeeEmail = (emp: Employee): string => {
+  const raw = emp.emailKorporat || (emp as { email?: string }).email || '';
+  return raw.trim().toLowerCase();
+};
+
+const SettingsView: React.FC<SettingsViewProps> = ({
+  employees: employeesProp,
+  employeesLoading: employeesLoadingProp,
+  employeesError: employeesErrorProp,
+  onUpdateEmployee: onUpdateEmployeeProp,
+}) => {
   const { user, profile, updateUserProfile } = useAuth();
   const { theme, setTheme, savingTheme } = useTheme();
 
@@ -94,13 +111,26 @@ const SettingsView: React.FC = () => {
 
   const isAdmin = profile?.role === 'admin' || profile?.role === 'super_admin';
   const isSuperAdmin = profile?.role === 'super_admin';
-  const { employees, loading: loadingEmployees, updateEmployee } = useEmployees(isAdmin);
+  const useLocalEmployees = employeesProp === undefined;
+  const {
+    employees: hookEmployees,
+    loading: hookLoadingEmployees,
+    error: hookEmployeesError,
+    updateEmployee: hookUpdateEmployee,
+  } = useEmployees(isAdmin && useLocalEmployees);
+  const employees = employeesProp ?? hookEmployees;
+  const loadingEmployees = employeesLoadingProp ?? hookLoadingEmployees;
+  const employeesError = employeesErrorProp ?? hookEmployeesError;
+  const updateEmployee = onUpdateEmployeeProp ?? hookUpdateEmployee;
+
   const [fallbackEmployees, setFallbackEmployees] = useState<Employee[]>([]);
   const [loadingFallbackEmployees, setLoadingFallbackEmployees] = useState(false);
+  const [employeesLoadError, setEmployeesLoadError] = useState<string | null>(null);
 
   const loadEmployeesFallback = async () => {
     if (!isAdmin) return;
     setLoadingFallbackEmployees(true);
+    setEmployeesLoadError(null);
     try {
       const snap = await getDocs(collection(db, 'employees'));
       const fetched = snap.docs.map((d) => ({
@@ -108,7 +138,32 @@ const SettingsView: React.FC = () => {
         ...(d.data() as Omit<Employee, 'id'>),
       }));
       setFallbackEmployees(fetched);
+      if (fetched.length === 0) {
+        setEmployeesLoadError(
+          'Koleksi Data Pegawai di Firestore saat ini kosong (0 dokumen ditemukan).'
+        );
+      }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const code = (err as { code?: string })?.code || '';
+      if (
+        code === 'resource-exhausted' ||
+        msg.includes('resource-exhausted') ||
+        msg.includes('Quota limit exceeded')
+      ) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('firestore-quota-exceeded'));
+        }
+        setEmployeesLoadError(
+          'Kuota harian Firestore tercapai sehingga Data Pegawai belum dapat dimuat.'
+        );
+      } else if (code === 'permission-denied' || msg.includes('permissions')) {
+        setEmployeesLoadError(
+          'Akses baca Data Pegawai ditolak (permission-denied). Pastikan peran akun Anda di database sudah Super Admin/Admin.'
+        );
+      } else {
+        setEmployeesLoadError(`Gagal memuat Data Pegawai: ${msg}`);
+      }
       console.error('Fallback employee fetch failed:', err);
     } finally {
       setLoadingFallbackEmployees(false);
@@ -154,6 +209,7 @@ const SettingsView: React.FC = () => {
   }, [employees, fallbackEmployees]);
 
   const isEmployeesLoading = loadingEmployees || loadingFallbackEmployees;
+  const activeEmployeesError = sortedEmployees.length === 0 ? (employeesLoadError || employeesError) : null;
 
   const employeeEmailOptions = useMemo(() => {
     const registeredEmails = new Set(
@@ -162,7 +218,7 @@ const SettingsView: React.FC = () => {
     const seen = new Set<string>();
     const list: Array<{ emp: Employee; email: string; isRegistered: boolean }> = [];
     for (const emp of sortedEmployees) {
-      const email = (emp.emailKorporat || '').trim().toLowerCase();
+      const email = getEmployeeEmail(emp);
       if (!email || seen.has(email)) continue;
       seen.add(email);
       list.push({ emp, email, isRegistered: registeredEmails.has(email) });
@@ -403,11 +459,10 @@ const SettingsView: React.FC = () => {
       });
 
       if (resolvedEmployeeId) {
-        const linkedEmp = employees.find((emp) => emp.id === resolvedEmployeeId);
+        const linkedEmp = sortedEmployees.find((emp) => emp.id === resolvedEmployeeId);
         if (
           linkedEmp &&
-          (!linkedEmp.emailKorporat ||
-            linkedEmp.emailKorporat.trim().toLowerCase() !== emailTrimmed)
+          getEmployeeEmail(linkedEmp) !== emailTrimmed
         ) {
           try {
             await updateEmployee(resolvedEmployeeId, { emailKorporat: emailTrimmed });
@@ -1330,7 +1385,7 @@ const SettingsView: React.FC = () => {
                   {bulkSyncing ? 'Menyinkronkan...' : 'Sinkronkan Otomatis'}
                 </button>
               )}
-              {isSuperAdmin && employees.length > 0 && (
+              {isSuperAdmin && sortedEmployees.length > 0 && (
                 <button
                   type="button"
                   disabled={loadingUsers}
@@ -1391,7 +1446,7 @@ const SettingsView: React.FC = () => {
                     const isSelf = u.uid === user?.uid;
                     const roleInfo = ROLE_LABELS[u.role] || ROLE_LABELS.viewer;
                     const linkedEmp = u.employeeId
-                      ? employees.find((e) => e.id === u.employeeId)
+                      ? sortedEmployees.find((e) => e.id === u.employeeId)
                       : undefined;
                     const suggestedEmp = !linkedEmp ? findSuggestedEmployeeForUser(u) : null;
                     const emailMismatch =
@@ -1745,6 +1800,13 @@ const SettingsView: React.FC = () => {
                 </div>
               )}
 
+              {activeEmployeesError && (
+                <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                  <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>{activeEmployeesError}</span>
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
@@ -1792,8 +1854,9 @@ const SettingsView: React.FC = () => {
                       const chosen = sortedEmployees.find((emp) => emp.id === empId);
                       if (chosen) {
                         setNewUserName(chosen.fullName || '');
-                        if (chosen.emailKorporat?.trim()) {
-                          setNewUserEmail(chosen.emailKorporat.trim().toLowerCase());
+                        const empEmail = getEmployeeEmail(chosen);
+                        if (empEmail) {
+                          setNewUserEmail(empEmail);
                           setManualEmailInput(false);
                         } else {
                           setNewUserEmail('');
@@ -1837,13 +1900,26 @@ const SettingsView: React.FC = () => {
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                     Email Pegawai (Login) <span className="text-red-500">*</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setManualEmailInput((prev) => !prev)}
-                    className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
-                  >
-                    {manualEmailInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    {!manualEmailInput && employeeEmailOptions.length === 0 && (
+                      <button
+                        type="button"
+                        disabled={isEmployeesLoading}
+                        onClick={() => void loadEmployeesFallback()}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 hover:underline disabled:opacity-50"
+                      >
+                        <RefreshCw size={10} className={isEmployeesLoading ? 'animate-spin' : ''} />
+                        {isEmployeesLoading ? 'Memuat...' : 'Muat Ulang'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setManualEmailInput((prev) => !prev)}
+                      className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                    >
+                      {manualEmailInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
+                    </button>
+                  </div>
                 </div>
                 {!manualEmailInput ? (
                   <select
