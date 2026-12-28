@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Sun,
   Moon,
@@ -113,8 +113,33 @@ const SettingsView: React.FC = () => {
   const [newUserAtkRole, setNewUserAtkRole] = useState<AtkRole>('admin_up');
   const [newUserUnit, setNewUserUnit] = useState<string>('UP Kapuas');
   const [newUserEmployeeId, setNewUserEmployeeId] = useState<string>('');
+  const [manualNameInput, setManualNameInput] = useState(false);
+  const [manualEmailInput, setManualEmailInput] = useState(false);
   const [creatingUser, setCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
+
+  const sortedEmployees = useMemo(
+    () =>
+      [...employees].sort((a, b) =>
+        (a.fullName || '').localeCompare(b.fullName || '', 'id', { sensitivity: 'base' })
+      ),
+    [employees]
+  );
+
+  const employeeEmailOptions = useMemo(() => {
+    const registeredEmails = new Set(
+      usersList.map((u) => (u.email || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const seen = new Set<string>();
+    const list: Array<{ emp: Employee; email: string; isRegistered: boolean }> = [];
+    for (const emp of sortedEmployees) {
+      const email = (emp.emailKorporat || '').trim().toLowerCase();
+      if (!email || seen.has(email)) continue;
+      seen.add(email);
+      list.push({ emp, email, isRegistered: registeredEmails.has(email) });
+    }
+    return list.sort((a, b) => a.email.localeCompare(b.email));
+  }, [sortedEmployees, usersList]);
   const [waGatewayStatus, setWaGatewayStatus] = useState<WhatsAppGatewayStatus>({
     configured: false,
     provider: null,
@@ -396,6 +421,8 @@ const SettingsView: React.FC = () => {
       setNewUserAtkRole('admin_up');
       setNewUserUnit('UP Kapuas');
       setNewUserEmployeeId('');
+      setManualNameInput(false);
+      setManualEmailInput(false);
       setSavedNotice(`Akun ${emailTrimmed} berhasil dibuat dengan peran ${ROLE_LABELS[newUserRole].name}.`);
       setTimeout(() => setSavedNotice(null), 5000);
     } catch (err: any) {
@@ -1290,7 +1317,11 @@ const SettingsView: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setCreateUserError(null);
+                    setNewUserName('');
+                    setNewUserEmail('');
                     setNewUserEmployeeId('');
+                    setManualNameInput(false);
+                    setManualEmailInput(false);
                     setIsCreateUserOpen(true);
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0072BC] hover:bg-[#005E9D] text-white text-xs font-bold shadow-xs transition-colors"
@@ -1683,31 +1714,134 @@ const SettingsView: React.FC = () => {
               )}
 
               <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  Nama Lengkap / Tampilan <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newUserName}
-                  onChange={(e) => setNewUserName(e.target.value)}
-                  placeholder="Contoh: Hardiyanto"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Nama Pegawai / Tampilan <span className="text-red-500">*</span>
+                  </label>
+                  {sortedEmployees.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextManual = !manualNameInput;
+                        setManualNameInput(nextManual);
+                        if (nextManual) {
+                          setNewUserEmployeeId('');
+                        }
+                      }}
+                      className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                    >
+                      {manualNameInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
+                    </button>
+                  )}
+                </div>
+                {sortedEmployees.length > 0 && !manualNameInput ? (
+                  <select
+                    required
+                    value={newUserEmployeeId}
+                    onChange={(e) => {
+                      const empId = e.target.value;
+                      if (empId === '__manual__') {
+                        setManualNameInput(true);
+                        setNewUserEmployeeId('');
+                        return;
+                      }
+                      setNewUserEmployeeId(empId);
+                      const chosen = sortedEmployees.find((emp) => emp.id === empId);
+                      if (chosen) {
+                        setNewUserName(chosen.fullName || '');
+                        if (chosen.emailKorporat?.trim()) {
+                          setNewUserEmail(chosen.emailKorporat.trim().toLowerCase());
+                          setManualEmailInput(false);
+                        } else {
+                          setNewUserEmail('');
+                          setManualEmailInput(true);
+                        }
+                        if (chosen.unitPelaksana) setNewUserUnit(chosen.unitPelaksana);
+                      } else {
+                        setNewUserName('');
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    <option value="">— Pilih Nama Pegawai dari Data Pegawai —</option>
+                    {sortedEmployees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.fullName} — NIP {emp.nip} ({emp.unitPelaksana || 'UP Kapuas'})
+                      </option>
+                    ))}
+                    <option value="__manual__">+ Input Nama Manual (Di Luar Data Pegawai)</option>
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                    placeholder="Contoh: Hardiyanto"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  />
+                )}
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                  Email Login <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={newUserEmail}
-                  onChange={(e) => setNewUserEmail(e.target.value)}
-                  placeholder="nama@plnnpupks.co.id"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-                />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Email Pegawai (Login) <span className="text-red-500">*</span>
+                  </label>
+                  {employeeEmailOptions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setManualEmailInput((prev) => !prev)}
+                      className="text-[10px] font-bold text-[#0072BC] dark:text-[#72C8F1] hover:underline"
+                    >
+                      {manualEmailInput ? 'Pilih dari Data Pegawai' : 'Input Manual'}
+                    </button>
+                  )}
+                </div>
+                {employeeEmailOptions.length > 0 && !manualEmailInput ? (
+                  <select
+                    required
+                    value={
+                      employeeEmailOptions.some((opt) => opt.email === newUserEmail.trim().toLowerCase())
+                        ? newUserEmail.trim().toLowerCase()
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__manual__') {
+                        setManualEmailInput(true);
+                        return;
+                      }
+                      setNewUserEmail(val);
+                      const match = employeeEmailOptions.find((opt) => opt.email === val);
+                      if (match) {
+                        setNewUserEmployeeId(match.emp.id || '');
+                        setNewUserName(match.emp.fullName || '');
+                        setManualNameInput(false);
+                        if (match.emp.unitPelaksana) setNewUserUnit(match.emp.unitPelaksana);
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  >
+                    <option value="">— Pilih Email Pegawai dari Data Pegawai —</option>
+                    {employeeEmailOptions.map(({ emp, email, isRegistered }) => (
+                      <option key={email} value={email}>
+                        {email} — {emp.fullName}
+                        {isRegistered ? ' (Sudah Terdaftar)' : ''}
+                      </option>
+                    ))}
+                    <option value="__manual__">+ Input Email Manual</option>
+                  </select>
+                ) : (
+                  <input
+                    type="email"
+                    required
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    placeholder="nama@plnnpupks.co.id"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
+                  />
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -1770,36 +1904,18 @@ const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {newUserRole === 'employee' && employees.length > 0 && (
-                <div className="space-y-1.5">
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-                    Tautkan Data Pegawai (SIMAP)
-                  </label>
-                  <select
-                    value={newUserEmployeeId}
-                    onChange={(e) => {
-                      const empId = e.target.value;
-                      setNewUserEmployeeId(empId);
-                      const chosen = employees.find((emp) => emp.id === empId);
-                      if (chosen) {
-                        if (!newUserName.trim()) setNewUserName(chosen.fullName);
-                        if (!newUserEmail.trim() && chosen.emailKorporat) {
-                          setNewUserEmail(chosen.emailKorporat);
-                        }
-                        if (chosen.unitPelaksana) setNewUserUnit(chosen.unitPelaksana);
-                      }
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F4F8FB] dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#173B65] dark:text-slate-100 outline-none focus:ring-2 focus:ring-[#0072BC]"
-                  >
-                    <option value="">— Pilih Data Pegawai (Opsional / Cocokkan Email) —</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.fullName} — NIP {emp.nip} ({emp.unitPelaksana})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              {newUserEmployeeId && (() => {
+                const linked = sortedEmployees.find((emp) => emp.id === newUserEmployeeId);
+                if (!linked) return null;
+                return (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/50 text-[11px] text-emerald-800 dark:text-emerald-200 font-semibold">
+                    <CheckCircle2 size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="truncate">
+                      Tertaut otomatis ke Data Pegawai: <strong>{linked.fullName}</strong> (NIP {linked.nip})
+                    </span>
+                  </div>
+                );
+              })()}
 
               {newUserRole === 'admin' && (
                 <div className="space-y-1.5">
